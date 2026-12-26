@@ -228,6 +228,35 @@ describe('commitNavigationPage', () => {
 		}
 	});
 
+	it('puts back a stylesheet of the next page that the release of the outgoing page removes', async () => {
+		const href = new URL('/shared.css', window.location.href).href;
+		document.head.innerHTML = `<link rel="stylesheet" href="${href}">`;
+		document.body.innerHTML = '<main>Current page</main>';
+		const reload = vi.fn();
+
+		const result = await commitNavigationPage({
+			url: new URL('https://example.test/next'),
+			direction: 'forward',
+			newDocument: parseDocument(
+				`<html><head><link rel="stylesheet" href="${href}"></head><body><main>Next page</main></body></html>`,
+			),
+			isStale: () => false,
+			viewTransitionsEnabled: false,
+			onReloadRequested: reload,
+			releaseOutgoingPage: () => {
+				document.head.querySelector('link')!.remove();
+				document.body.replaceChildren();
+			},
+			swap: () => {
+				document.body.innerHTML = '<main>Next page</main>';
+			},
+		});
+
+		expect(result).toBe('committed');
+		expect(reload).not.toHaveBeenCalled();
+		expect(document.body.textContent).toBe('Next page');
+		expect(document.head.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')?.href).toBe(href);
+	});
 	it('does not release the outgoing page when the navigation goes stale while the browser captures it', async () => {
 		let stale = false;
 		duringCapture(() => {

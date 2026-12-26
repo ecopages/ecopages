@@ -237,6 +237,18 @@ test.each([
 	['an annotated call that is not the interop', 'const value = /* @__PURE__ */ register(document.title);'],
 	['an annotated interop with extra arguments', 'const value = /* @__PURE__ */ e(a(), 1, window);'],
 	['an annotated interop of a member call', 'const value = /* @__PURE__ */ e(a.b(), 1);'],
+	[
+		'a call of an import from an Ecopages chunk',
+		"import { t } from './vendor-ecopages-core-Ab3_-xYz.js';\nconst value = t();",
+	],
+	[
+		'a call of an import from the chunk of another package',
+		"import { t } from './vendor-react-tooltip-Ab3_-xYz.js';\nconst value = t();",
+	],
+	[
+		"a call with an argument into a chunk of React's packages",
+		"import { t } from './vendor-react-dom-Ab3_-xYz.js';\nconst value = t(1);",
+	],
 ])('the side-effect check rejects %s', (_name, source) => {
 	expect(findTopLevelSideEffects('fixture.js', source)).not.toEqual([]);
 });
@@ -249,6 +261,7 @@ test.each([
 	'class Runtime extends Base { [key]() {} }',
 	'const value = /* @__PURE__ */ e(a(), 1);',
 	'const value = /* @__PURE__ */ e(a());',
+	"import { t } from './vendor-react-dom-Ab3_-xYz.js';\nconst value = t();",
 ])('the side-effect check accepts a runtime module top level (%s)', (source) => {
 	expect(findTopLevelSideEffects('fixture.js', source)).toEqual([]);
 });

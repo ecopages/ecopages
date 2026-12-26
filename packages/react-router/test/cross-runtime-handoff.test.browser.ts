@@ -1,7 +1,7 @@
 import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { createElement, useEffect, useState, type ComponentType } from 'react';
+import { createElement, use, useEffect, useState, type ComponentType } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { cleanupPageRoot, getPageState } from '@ecopages/react/page-runtime';
 import { startPageHydration } from '@ecopages/react/page-hydration';
@@ -101,6 +101,23 @@ function duringCapture(step: () => void | Promise<void>): void {
 		});
 		return { ready: done, finished: done, updateCallbackDone: done };
 	}) as unknown as typeof document.startViewTransition);
+}
+
+/**
+ * Resolves once React ran the work every root had scheduled before the call.
+ *
+ * @remarks React runs roots in the order they scheduled work, so a root of its own that commits comes last.
+ */
+async function reactWorkDone(): Promise<void> {
+	const marker = createRoot(document.createElement('div'));
+	await new Promise<void>((resolve) => {
+		const Marker = () => {
+			useEffect(resolve, []);
+			return null;
+		};
+		marker.render(createElement(Marker));
+	});
+	marker.unmount();
 }
 
 function Counter() {
@@ -245,6 +262,41 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 				expect(fetchPage).toHaveBeenCalledOnce();
 				expect(getPageState()).toBeUndefined();
 				expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
+			} finally {
+				cleanupPageRoot();
+				browserRouter.stop();
+				window.history.replaceState(null, '', initialUrl);
+				document.documentElement.removeAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
+				document.body.innerHTML = '';
+			}
+		});
+	});
+
+	describe('React → browser-router before the first React commit', () => {
+		const pageData = new Promise<string>(() => {});
+		const LeavingPage = createLinkPage('Leaving', '/browser-page', 'Outside');
+		const LoadingPage = () => createElement('p', null, use(pageData));
+
+		it.each([
+			{ state: 'has not rendered yet', Page: LeavingPage },
+			{ state: 'waits for data with no Suspense boundary', Page: LoadingPage },
+		])('keeps the next page when the React Page $state', async ({ Page }) => {
+			const initialUrl = window.location.href;
+			document.documentElement.setAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE, 'react-router');
+			document.body.innerHTML =
+				'<div data-testid="Leaving-page"><a href="/browser-page" data-testid="Leaving-link">Outside</a></div>';
+			vi.spyOn(window, 'fetch').mockImplementation(async () =>
+				htmlPageResponse('<html><body><main data-view-transition="main">Browser Page</main></body></html>'),
+			);
+			const browserRouter = createRouter({ prefetch: false });
+			try {
+				duringCapture(() => startRouterPage(Page, '/leaving.js'));
+				document.querySelector<HTMLElement>('[data-testid="Leaving-link"]')!.click();
+				await vi.waitFor(() => expect(getEcoNavigationRuntime().getOwnerState().owner).toBe('browser-router'));
+				await vi.waitFor(() => expect(window.location.pathname).toBe('/browser-page'));
+
+				await reactWorkDone();
+				expect(document.body.querySelector('main')?.textContent).toBe('Browser Page');
 			} finally {
 				cleanupPageRoot();
 				browserRouter.stop();

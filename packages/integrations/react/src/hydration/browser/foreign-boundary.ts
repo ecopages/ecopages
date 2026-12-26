@@ -13,7 +13,12 @@
 import { createElement, useState, type ComponentType } from 'react';
 import { getRegisteredRerunScript } from '@ecopages/core/client';
 import { isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
-import { ISLAND_BOOTSTRAP_SCRIPT_ID, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import {
+	ISLAND_BOOTSTRAP_SCRIPT_ID,
+	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
+} from '../../bundling/bootstrap-package-paths.ts';
 import { REACT_PLUGIN_NAME } from '../../plugin/react.constants.ts';
 import {
 	FOREIGN_SUBTREE_DISPLAY,
@@ -53,7 +58,8 @@ function readServerHtml(key: string): string {
  * templates. A custom element in that HTML, Lit's included, upgrades with its server-rendered shadow root and can
  * hydrate it instead of rendering again. A browser without `setHTMLUnsafe()` falls back to `innerHTML`, so a
  * custom element there renders itself on the client. React islands in the HTML hydrate at once when the island
- * bootstrap has run; otherwise it finds them when it does.
+ * bootstrap has run; otherwise it finds them when it does. The bootstraps search the whole document, so HTML without
+ * an island runs none.
  */
 function fillBoundary(boundary: Element | null, html: string): void {
 	if (!boundary || boundary.hasChildNodes() || !html) return;
@@ -62,8 +68,12 @@ function fillBoundary(boundary: Element | null, html: string): void {
 	} else {
 		boundary.innerHTML = html;
 	}
-	getRegisteredRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
-	getRegisteredRerunScript(LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
+	if (boundary.querySelector(`[${ISLAND_MODULE_ATTRIBUTE}]`)) {
+		getRegisteredRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
+	}
+	if (boundary.querySelector(`[${LATE_ISLAND_MODULE_ATTRIBUTE}]`)) {
+		getRegisteredRerunScript(LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
+	}
 }
 
 const BOUNDARY_STYLE = { display: FOREIGN_SUBTREE_DISPLAY };

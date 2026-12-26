@@ -129,14 +129,20 @@ export class EcoRouter {
 			handoffNavigation: async (request) => {
 				const { isStaleNavigation, isSupersededNavigation, complete } = this.beginNavigationTransaction();
 				if (isStaleNavigation()) return true;
+				const url = new URL(request.finalHref ?? request.href, window.location.origin);
 				try {
 					const committed = await this.navigationCommit.commit(
-						new URL(request.finalHref ?? request.href, window.location.origin),
+						url,
 						request.direction ?? 'forward',
 						request.document,
 						{ isStaleNavigation, isSupersededNavigation },
 					);
 					if (committed) this.shownHref = window.location.href;
+				} catch (error) {
+					if (!shouldIgnorePerformNavigationError(error, isStaleNavigation)) {
+						console.error('[ecopages] Navigation failed:', error);
+						this.options.reloadDocument(url.href);
+					}
 				} finally {
 					complete();
 				}

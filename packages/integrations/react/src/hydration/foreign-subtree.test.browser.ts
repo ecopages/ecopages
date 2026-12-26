@@ -178,10 +178,17 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 		root.unmount();
 	});
 
-	it('A boundary filled in the browser runs the island bootstrap for the islands in it', () => {
+	it.each([
+		{
+			content: 'an island',
+			island: '<eco-island data-eco-island data-eco-island-module="/like.js"></eco-island>',
+			runs: 1,
+		},
+		{ content: 'no island', island: '', runs: 0 },
+	])('A boundary filled in the browser with $content runs the island bootstrap $runs times', ({ island, runs }) => {
 		const key = getForeignSubtreeKey(LitCounter, { count: 1 });
 		const fetched = new DOMParser().parseFromString(
-			`<main>${renderForeignSubtreeBoundary(key, '<eco-island data-eco-island=""></eco-island>')}</main>`,
+			`<main>${renderForeignSubtreeBoundary(key, `<lit-counter></lit-counter>${island}`)}</main>`,
 			'text/html',
 		);
 		setPageState({ module: '/assets/next.js', props: {}, document: fetched });
@@ -197,7 +204,8 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 
 		flushSync(() => root.render(createElement(ReactPage)));
 
-		expect(islandsAtRun).toEqual([1]);
+		expect(container.querySelector('lit-counter')).not.toBeNull();
+		expect(islandsAtRun).toEqual(Array.from({ length: runs }, () => 1));
 		root.unmount();
 	});
 

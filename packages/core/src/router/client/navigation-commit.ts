@@ -30,7 +30,8 @@ export type NavigationCommitPipelineInput = {
 	 *
 	 * @remarks
 	 * The browser has captured the outgoing page by then, and the navigation is past its last stale and reload checks,
-	 * so a page that is released is always replaced, and nothing runs between the release and the swap.
+	 * so a page that is released is always replaced, and nothing runs between the release and the swap. What the release
+	 * itself does to the head, such as an effect cleanup that removes a stylesheet, does not stop the commit.
 	 */
 	releaseOutgoingPage?: () => void;
 	swap: (headUpdate: NavigationHeadUpdate) => void | boolean | Promise<void | boolean>;

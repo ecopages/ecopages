@@ -11,6 +11,7 @@ import {
 	Suspense,
 	useEffect,
 	useLayoutEffect,
+	use,
 	useState,
 	type ComponentType,
 	type ElementType,
@@ -167,7 +168,7 @@ describe('React page lifecycle', () => {
 		delete (window as TestWindow).__ECO_REACT_HYDRATION_TEST__;
 	});
 
-	it('marks a React Page root once it hydrates and removes the marker on cleanup', async () => {
+	it('hydrates a React Page as it starts, marks its root, and removes the marker on cleanup', () => {
 		document.body.innerHTML = '<main>Server Page</main>';
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 
@@ -181,8 +182,7 @@ describe('React page lifecycle', () => {
 			hmr: { importPath: '/assets/page.js' },
 		});
 
-		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
-		await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
+		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true);
 		getEcoNavigationRuntime().cleanupOwner('react-router');
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
@@ -659,13 +659,16 @@ describe('React page first hydration keeps server HTML', () => {
 	});
 
 	it.each([
-		['left before it hydrates', true, 0],
+		['left while it waits for data', true, 0],
 		['that stays', false, 1],
 	])('reports the hydration errors of a Page %s', async (_name, leaves, reports) => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		document.body.innerHTML = '<main>server</main>';
+		const data = new Promise<string>(() => {});
 
-		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'browser')));
+		startPageHydration(
+			createRealPageHydrationOptions(() => createElement('main', null, leaves ? use(data) : 'browser')),
+		);
 		if (leaves) cleanupPageRoot();
 		await flushTasks();
 		await flushTasks();
@@ -745,7 +748,8 @@ describe('React page first hydration keeps server HTML', () => {
 		};
 
 		startPageHydration(createRealPageHydrationOptions(Page));
-		await vi.waitFor(() => expect(shellCommitted).toBe(true));
+		await vi.waitFor(() => expect(rejectChunk).toBeDefined());
+		expect(shellCommitted).toBe(true);
 		const widget = document.createElement('aside');
 		document.body.appendChild(widget);
 		rejectChunk(new Error('chunk failed'));
@@ -795,7 +799,8 @@ describe('React page first hydration keeps server HTML', () => {
 			);
 		};
 		startPageHydration(createRealPageHydrationOptions(Page));
-		await vi.waitFor(() => expect(hydrated).toBe(true));
+		await vi.waitFor(() => expect(rejectChunk).toBeDefined());
+		expect(hydrated).toBe(true);
 		const typedIn = document.querySelector('form')!;
 		typedIn.querySelector<HTMLInputElement>('[name="title"]')!.value = 'a title';
 		typedIn.querySelectorAll<HTMLInputElement>('[name="tag"]')[1]!.value = 'second';

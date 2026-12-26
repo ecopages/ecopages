@@ -165,6 +165,8 @@ function readProps(target: HTMLElement): Record<string, unknown> {
  * @remarks
  * Connectivity is checked by the observer callback, after the mutation batch,
  * so moving a host within the document does not release its React root.
+ * A host that leaves before it hydrated never gets ready, so whoever waits for it, such as the recorder of early
+ * events, is let go here.
  */
 function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime): void {
 	if (target.isConnected) return;
@@ -173,6 +175,8 @@ function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime
 	runtimeState.hosts.delete(target);
 	target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
 	record.root.unmount();
+	takeEarlyEvents(target);
+	record.markReady();
 }
 
 /**

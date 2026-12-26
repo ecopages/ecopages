@@ -97,7 +97,7 @@ With `persistLayouts: false` (default `true`), `PageContent` wraps the tree in a
 
 A fetched document without a React page module resolves to `handoff`. The router passes the document it already fetched to `browser-router` through the coordinator (`requestHandoff()`), so there is no second request. If browser-router is not registered, or declines, it falls back to `location.assign`.
 
-The router does not clean up the React root when it asks. Browser-router's commit does, in the step that swaps the document (`cleanupOwner('react-router')`), so a stale or aborted handoff never blanks the current page. The cleanup unregisters the runtime, marks it inactive and unmounts the root.
+The router does not clean up the React root when it asks. Browser-router's commit does, in the step that swaps the document (`cleanupOwner('react-router')`), so a stale or aborted handoff never blanks the current page. The cleanup unregisters the runtime, marks it inactive and unmounts the root. Page hydration renders for the first time as it starts, so a root that is unmounted early has no first render left that could clear the next page.
 
 Browser-router can also commit one React Page over another, when the visitor clicks before `EcoRouter`'s effect registers `navigate`. Its commit runs the same cleanup, so the first root is unmounted before its elements are replaced and the rerun bootstrap mounts the second Page.
 

@@ -20,7 +20,15 @@ import { IS_PRODUCTION_BUILD } from '../../browser-env.ts';
 export type NavigationHeadUpdate = {
 	scriptActivations: ScriptActivation[];
 	rerunScriptActivations: ScriptActivation[];
+	/** Whether the page has to load as a full document. Read it right before anything of the live page is given up. */
 	requiresReload: boolean;
+	/**
+	 * Applies the incoming head to the live one as it is now.
+	 *
+	 * @remarks
+	 * It does not refuse a head that changed after `requiresReload` was read, because the live page may be released by
+	 * then and its cleanup may have removed a stylesheet the incoming head names. The commit puts that one back.
+	 */
 	commit(): void;
 	cancel(): void;
 };
@@ -536,7 +544,6 @@ export async function prepareNavigationHead(
 		},
 		commit() {
 			if (committed || cancelled) return;
-			if (reloadRequired()) throw new Error('Navigation head update requires a full document navigation');
 			committed = true;
 			const current = reconcileIncomingHead(incomingElements, stagedStylesheets);
 			for (const [link, stage] of pendingStylesheetLinks) {

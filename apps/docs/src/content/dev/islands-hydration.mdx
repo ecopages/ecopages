@@ -50,7 +50,7 @@ sequenceDiagram
 
 `collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (the Html shell excluded), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
 
-- **Page owner.** An Island of the Page's Integration inside another Integration's Component is left alone by the page bootstrap. The rest of the tree is hydrated by that bootstrap, if the Page hydrates. When a page root renders such a Component anew, `fillBoundary` puts its server HTML back and runs the island bootstrap again.
+- **Page owner.** An Island of the Page's Integration inside another Integration's Component is left alone by the page bootstrap. The rest of the tree is hydrated by that bootstrap, if the Page hydrates. When a page root renders such a Component anew, `fillBoundary` puts its server HTML back and runs an island bootstrap again when that HTML holds a host for it.
 - **Assets.** Core calls `buildIslandClientAssets` of the Page owner and of every other Integration with Islands on the plan (`buildPageClientBrowserAssets`). So a React Island gets hydration on a Kita Page and on a React Page alike.
 - **Lazy entries** are built once, by the first hook that includes them, or by core. Each hook returns only what it built.
 
@@ -87,7 +87,7 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 - A `click` or `submit` starts the Island whatever its trigger.
 - It waits for the module of its own host alone.
 - After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure.
-- A host that leaves the document is released.
+- A host that leaves the document is released. When it never hydrated, that also ends its recording and its load, so its listeners and held submits go with it.
 
 React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/client`.
 

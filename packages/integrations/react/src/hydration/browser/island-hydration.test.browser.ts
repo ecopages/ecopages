@@ -4,7 +4,7 @@ import {
 	hasEarlyEvents,
 	recordEarlyEvents,
 } from '../../../../../core/src/client/early-events.ts';
-import { createElement, useEffect, useLayoutEffect, useState } from 'react';
+import { createElement, use, useEffect, useLayoutEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { ECO_HYDRATED_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../../bundling/bootstrap-package-paths.ts';
@@ -42,6 +42,29 @@ it('hydrates one host while the module of a neighbour is slow and that of anothe
 
 	expect(host.getAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe('true');
 	expect(importModule.mock.calls).toEqual([['/island.js']]);
+});
+
+it('lets go of an island that leaves the page while it waits for data', async () => {
+	const data = new Promise<string>(() => {});
+	const Waiting = () => createElement('p', null, use(data));
+	const hydrateRootSpy = vi.fn(runtime.hydrateRoot);
+	const hydrateIslandHost = bootIslands({
+		runtime: { ...runtime, hydrateRoot: hydrateRootSpy },
+		importModule: async () => ({ Waiting }),
+	});
+	const host = addHost('/waiting.js');
+	host.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
+	host.innerHTML = '<p>server</p>';
+	host.querySelector('p')!.click();
+	expect(hasEarlyEvents(host)).toBe(true);
+	const ready = hydrateIslandHost(host);
+	await expect.poll(() => hydrateRootSpy).toHaveBeenCalledOnce();
+
+	host.remove();
+
+	await ready;
+	expect(host.hasAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe(false);
+	expect(hasEarlyEvents(host)).toBe(false);
 });
 
 it('hydrates in a browser without Promise.withResolvers', async () => {

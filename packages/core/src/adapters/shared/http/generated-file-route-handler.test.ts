@@ -114,6 +114,21 @@ describe('GeneratedFileRouteHandler in development', () => {
 		expect(response.headers.get('ETag')).toMatch(/^".+"$/u);
 	});
 
+	it('reads the file of an exact route by its Site Path, and nothing for a dynamic route or no match', async () => {
+		const route: TemplateRoute = {
+			pathname: '/404.html',
+			kind: 'exact',
+			role: 'file',
+			filePath: '/app/404.html.file.ts',
+			paramNames: [],
+		};
+		const exact = createHandler({ default: createGeneratedFile({ content: () => 'generated 404' }) }, { route });
+
+		expect(await exact.readFile('/404.html')).toBe('generated 404');
+		expect(await exact.readFile('/403.html')).toBeUndefined();
+		expect(await createHandler({ default: listedNotes }).readFile('/notes/listed.txt')).toBeUndefined();
+	});
+
 	it('ignores the query string, which never reaches content', async () => {
 		const plain = await request('http://localhost/notes/listed.txt');
 		const queried = await request('http://localhost/notes/listed.txt?q=other');

@@ -171,11 +171,12 @@ The Locals of a handler reach only the `props` factories of the view's Layouts. 
 1. A file such as `src/pages/404.tsx`.
 2. A view registered with `app.notFound()` and similar.
 3. The `<status>.html` file of `public/`. A production start serves the copy in `dist/client/`, for the statuses the build recorded. It cannot decide from the folder, because the exported built-in document lies in the same place.
-4. The built-in document.
+4. The Generated File at `/<status>.html`, such as `src/pages/404.html.file.ts`, read through `GeneratedFileRouteHandler.readFile()`: run in development, the written file in production. Only an exact route counts: a dynamic one matches `/403.html` even when its `paths` does not list it, and the file there can be the exported built-in document.
+5. The built-in document.
 
 If a custom page fails, the adapter calls `renderBuiltIn()`, which never tries a custom source again. Stack traces appear only for a 5xx in development, never in production.
 
-The static export writes one file per status, unless a route or a `public/` file already owns it. A custom page and a `public/` file for the same status fail the build ([Build pipeline](/dev/build-pipeline#static-html)). [Errors and utilities](/dev/errors-and-utilities) covers how an error gets its status.
+The static export writes one file per status: the custom pages first, and the built-in document last, only where no other source wrote the file. Two authored sources for the same status fail the build ([Build pipeline](/dev/build-pipeline#static-html)). [Errors and utilities](/dev/errors-and-utilities) covers how an error gets its status.
 
 ## Page cache
 

@@ -20,13 +20,15 @@ function createHeartbeat() {
 	const connect = ({ answers = false } = {}) => {
 		const socket = new EventEmitter();
 		const client = Object.assign(new EventEmitter(), {
-			ping: vi.fn(() => {
-				if (answers) client.emit('pong');
+			ping: vi.fn((data: string) => {
+				if (answers) client.emit('pong', Buffer.from(data));
 			}),
 			terminate: vi.fn(),
 		});
 		const sent = heartbeat.watch(client, socket);
-		return { client, socket, sent };
+		/** Answers the ping last sent. */
+		const pong = () => client.emit('pong', Buffer.from(client.ping.mock.lastCall![0]));
+		return { client, socket, sent, pong };
 	};
 	return { lifetime, connect };
 }
@@ -73,36 +75,61 @@ describe('startWebSocketHeartbeat', () => {
 	});
 
 	it('does not judge a ping sent behind more than the judged bytes, and judges again once it is answered', async () => {
-		const { client, sent } = createHeartbeat().connect();
+		const { client, sent, pong } = createHeartbeat().connect();
 
 		sent(HEARTBEAT_JUDGED_BYTES + 1);
 		await rounds(5);
 		expect(client.terminate).not.toHaveBeenCalled();
-		client.emit('pong');
+		pong();
 		await rounds(2);
 
 		expect(client.terminate).toHaveBeenCalledOnce();
 	});
 
-	it('judges a ping behind at most the judged bytes, counting only what no answered ping came after', async () => {
+	it('repeats the ping of a connection it does not judge every round, until that ping is answered', async () => {
+		const { client, sent, pong } = createHeartbeat().connect();
+		const data = () => client.ping.mock.calls.map(([id]) => id);
+
+		sent(HEARTBEAT_JUDGED_BYTES + 1);
+		await rounds(3);
+		expect(data()).toEqual([data()[0], data()[0], data()[0]]);
+		pong();
+		await rounds(1);
+
+		expect(data()[3]).not.toBe(data()[0]);
+	});
+
+	it('ignores a pong that does not carry the data of the waiting ping', async () => {
 		const { client, sent } = createHeartbeat().connect();
+
+		sent(HEARTBEAT_JUDGED_BYTES + 1);
+		await rounds(1);
+		client.emit('pong', Buffer.alloc(0));
+		client.emit('pong', Buffer.from('another'));
+		await rounds(2);
+
+		expect(client.terminate).not.toHaveBeenCalled();
+	});
+
+	it('judges a ping behind at most the judged bytes, counting only what no answered ping came after', async () => {
+		const { client, sent, pong } = createHeartbeat().connect();
 
 		sent(HEARTBEAT_JUDGED_BYTES * 2);
 		await rounds(1);
 		sent(HEARTBEAT_JUDGED_BYTES);
-		client.emit('pong');
+		pong();
 		await rounds(2);
 
 		expect(client.terminate).toHaveBeenCalledOnce();
 	});
 
 	it('reads what waits in the socket before it judges, after the event loop was blocked', async () => {
-		const { client, socket } = createHeartbeat().connect();
+		const { client, socket, pong } = createHeartbeat().connect();
 		await rounds(1);
 
 		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
 		socket.emit('data');
-		client.emit('pong');
+		pong();
 		await judged();
 
 		expect(client.terminate).not.toHaveBeenCalled();

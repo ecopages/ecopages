@@ -3,6 +3,22 @@ import { expect, test } from '../../../e2e/app-fixture.ts';
 import { fetchRoute } from '../../../e2e/base-test.ts';
 import { hydrate, watch } from './helpers';
 
+const MISSING = "[ecopages] Part of a server component's output did not arrive with the page";
+
+/** The Page is interactive around and inside the part, and what the server left out keeps its fallback. */
+async function expectFallbackAndControls(page: Page, problems: string[]): Promise<void> {
+	await hydrate(page);
+	const stepper = page.getByTestId('stepper-timed-out');
+	await expect(async () => {
+		await stepper.click();
+		await expect(stepper).not.toHaveText('timed-out: 0', { timeout: 200 });
+	}).toPass();
+	await expect(page.getByTestId('timeout-fallback')).toBeVisible();
+	await expect(page.locator('body')).toHaveAttribute('data-eco-hydrated', 'true');
+	expect(problems.filter((problem) => problem.includes(MISSING))).toHaveLength(1);
+	expect(problems.join('\n')).not.toMatch(/#412|Connection closed|Uncaught error in the React Page/);
+}
+
 /** Clicks the island of each part, which answers only on a hydrated Page. */
 async function expectEveryPartToRespond(page: Page): Promise<void> {
 	await hydrate(page);
@@ -52,8 +68,26 @@ export function defineLatePartCases(): void {
 			await route.fulfill({ response, body: cut });
 		});
 		await page.goto('/late/');
-		await expect
-			.poll(() => problems.join('\n'))
-			.toContain('[ecopages] A server component cannot become interactive');
+		await expect.poll(() => problems.join('\n')).toContain(MISSING);
 	});
+
+	for (const [path, link, when] of [
+		['/timed-out/', 'Timed out', 'a finished page'],
+		['/timed-out-streamed/', 'Timed out, streamed', 'a streamed page'],
+	] as const) {
+		test(`the time limit leaves a fallback on ${when}, and the rest responds`, async ({ page }) => {
+			const problems = await watch(page);
+			await page.goto(path);
+			await expectFallbackAndControls(page, problems);
+		});
+
+		test(`the time limit leaves a fallback after a client navigation to ${when}`, async ({ page }) => {
+			const problems = await watch(page);
+			await page.goto('/control/');
+			await hydrate(page);
+			await page.getByRole('link', { name: link, exact: true }).click();
+			await page.waitForURL(`**${path}`, { timeout: 30_000 });
+			await expectFallbackAndControls(page, problems);
+		});
+	}
 }

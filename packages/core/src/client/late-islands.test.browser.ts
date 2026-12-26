@@ -12,7 +12,7 @@ afterEach(() => {
 let started = 0;
 
 /** Starts one island with a button that counts its clicks. */
-function start(trigger: object, options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed'>) {
+function start(trigger: object, options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'onLoadFailed'>) {
 	const host = document.createElement('div');
 	host.setAttribute(LATE, '/island.js');
 	host.setAttribute('data-trigger', JSON.stringify(trigger));
@@ -51,6 +51,20 @@ it('tries a failed load again on the next click, and not by itself', async () =>
 	expect(hydrateHost).toHaveBeenCalledExactlyOnceWith(host);
 	expect(host.getAttribute(READY)).toBe('/island.js');
 	expect(host.hasAttribute(LATE)).toBe(false);
+});
+
+it('reports a failed load once the click held for it is replayed', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	const loadHydration = vi.fn(async () => async () => {}).mockRejectedValueOnce(new Error('offline'));
+	const calls: string[] = [];
+	const onLoadFailed = vi.fn(() => void calls.push('failed'));
+	const { host, button } = start({ 'on:interaction': 'click' }, { loadHydration, onLoadFailed });
+	button.addEventListener('click', () => calls.push('click'));
+
+	button.click();
+
+	await vi.waitFor(() => expect(onLoadFailed).toHaveBeenCalledExactlyOnceWith(host));
+	expect(calls).toEqual(['click', 'failed']);
 });
 
 it('hydrates nothing for a host that leaves the page while its code loads, and leaves it as it was', async () => {

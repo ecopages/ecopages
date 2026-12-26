@@ -63,7 +63,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - `reopenHydration` clears the mark before each root.
 - `forgetHydrationData` drops a root's server data by its render id once hydration ends, since the next document uses the same ids.
 - The roots hydrate in one task, once the last module arrived, or two seconds after the first; a later root hydrates when its module arrives.
-- Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own.
+- Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own. Roots with a trigger are bound before that, and keep theirs ([Declared islands](#declared-islands)).
 
 ## Islands and Foreign Children
 
@@ -79,7 +79,10 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **Build.** The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build.
 - **Checks.** An Island in a Solid tree fails with children, and any Island fails with a prop JSON changes, in production too.
 - **Triggers.** A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-trigger` instead of `data-eco-root-module`. `./late-bootstrap` binds them with `startLateIslands` of core and imports `./bootstrap` when one fires. It imports no Solid, and no module this package shares, because a production build puts those in one chunk that imports Solid.
-- **Held events.** Solid replays recorded events in order and stops at one whose element is not hydrated, so `holdEventsIn` keeps those inside waiting roots, and `returnEvents` puts them back when such a root hydrates. A root used before its trigger was bound starts without waiting for the trigger: that covers the whole time a Page streams, since module scripts run once the document has arrived. Core replays the clicks it held for a root in one go, and `flushBetweenReplays` lets Solid apply each before the next.
+- **Held events.** Solid replays recorded events in order and stops at one whose element is not hydrated. So `holdEventsIn` keeps those whose nearest root has a trigger and is not hydrated, also while its code loads, and `returnEvents` puts them back when that root hydrates, with Solid's own set of hydrated elements. It fails on a recorder in another form.
+- **Order of the bootstraps.** `createRootAssets` lists `./late-bootstrap` before `./bootstrap`, so its triggers are bound before the direct roots hydrate and Solid stops recording. A streamed Page whose late content could have a root with a trigger links it even if no root ends up with one.
+- **A click that comes early.** A root used before its trigger was bound starts without waiting for the trigger: that covers the whole time a Page streams, since module scripts run once the document has arrived. Core replays the clicks it held for a root in one go, and `flushBetweenReplays` lets Solid apply each before the next.
+- **A failed load.** The next click tries again. The late bootstrap marks the host, and `returnEvents` drops the clicks made before, so none of them runs on top of the new one.
 
 ### Foreign Children
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineProject } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
+import { readHydrationScript } from './packages/integrations/solid/src/solid-internals/hydration-script.ts';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,9 +20,12 @@ export default defineProject({
 	 * (`Cannot read properties of undefined (reading 'config')`). A dependency a browser test imports is listed here
 	 * so it is bundled before the first file runs. It must be resolvable from the repository root, so the root
 	 * `package.json` declares it.
+	 *
+	 * Solid ships ES modules and only `@ecopages/solid` declares it, so it is left out of pre-bundling.
 	 */
 	optimizeDeps: {
 		include: ['@ecopages/scripts-injector/global', '@ecopages/scripts-injector/triggers'],
+		exclude: ['solid-js', '@solidjs/web', '@solidjs/signals'],
 	},
 	/**
 	 * @remarks
@@ -36,6 +40,7 @@ export default defineProject({
 	},
 	test: {
 		name: 'browser',
+		provide: { solidHydrationScript: readHydrationScript() },
 		unstubEnvs: true,
 		unstubGlobals: true,
 		restoreMocks: true,

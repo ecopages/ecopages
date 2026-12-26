@@ -17,6 +17,14 @@ export type LateIslandsOptions = {
 	 * For an Integration that records early events and replays them when it hydrates the host.
 	 */
 	wasUsed?(host: HTMLElement): boolean;
+	/**
+	 * Called for a host whose code failed to load, once the events held for it are replayed and before its retry is
+	 * bound.
+	 *
+	 * @remarks
+	 * An Integration that records early events uses it, so the retry does not act on them.
+	 */
+	onLoadFailed?(host: HTMLElement): void;
 	/** Loads what hydrates a host. It resolves once the host can take events. */
 	loadHydration(): Promise<(host: HTMLElement) => Promise<void>>;
 };
@@ -39,6 +47,7 @@ export function startLateIslands({
 	triggerAttribute,
 	moduleAttribute,
 	wasUsed = () => false,
+	onLoadFailed = () => {},
 	loadHydration,
 }: LateIslandsOptions): void {
 	const waiting = new Map<HTMLElement, () => void>();
@@ -106,6 +115,7 @@ export function startLateIslands({
 	 * again at once, and again after each failure.
 	 */
 	const bindAgain = (host: HTMLElement): void => {
+		onLoadFailed(host);
 		if (host.isConnected && host.hasAttribute(lateModuleAttribute) && !waiting.has(host)) bind(host, RETRY);
 	};
 

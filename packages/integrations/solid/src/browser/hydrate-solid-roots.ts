@@ -5,12 +5,17 @@ import { composeView, renderPart } from '../compose-view.ts';
 import { flushBetweenReplays } from './flush-replays.ts';
 import { createServerChildren } from './foreign-boundary.ts';
 import { forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
-import { LATE_ROOT_TRIGGER_ATTRIBUTE, ROOT_MODULE_ATTRIBUTE, ROOT_TAG } from '../root/root-element.ts';
+import { HYDRATED_ATTRIBUTE, LATE_ROOT_TRIGGER_ATTRIBUTE } from '../root/root-element.ts';
 import { holdEventsIn, returnEvents } from '../solid-internals/waiting-events.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
-/** A root that waits for its trigger, or whose code is loading since it fired. */
-const WAITING_ROOT = `${ROOT_TAG}:not([${ROOT_MODULE_ATTRIBUTE}])`;
+/**
+ * A root with a trigger that is not hydrated.
+ *
+ * @remarks
+ * It has its module URL from before its code loads, so that does not tell whether it can take events.
+ */
+const WAITING_ROOT = `[${LATE_ROOT_TRIGGER_ATTRIBUTE}]:not([${HYDRATED_ATTRIBUTE}])`;
 
 function createView({ root, component }: HydratableRoot): () => unknown {
 	const { props, layouts = [], hasChildren } = root.payload;

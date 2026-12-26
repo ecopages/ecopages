@@ -14,6 +14,7 @@ const LATE_MODULE: typeof elements.LATE_ROOT_MODULE_ATTRIBUTE = 'data-eco-late-r
 const TRIGGER: typeof elements.LATE_ROOT_TRIGGER_ATTRIBUTE = 'data-eco-late-root-trigger';
 const MODULE: typeof elements.ROOT_MODULE_ATTRIBUTE = 'data-eco-root-module';
 const USED: typeof elements.USED_ROOT_ATTRIBUTE = 'data-eco-used-root';
+const FAILED_LOAD: typeof elements.FAILED_LOAD_ATTRIBUTE = 'data-eco-failed-load';
 
 /** Whether the visitor used `host` before its trigger was bound. Solid's hydration script recorded that. */
 function wasUsed(host: HTMLElement): boolean {
@@ -27,5 +28,6 @@ startLateIslands({
 	triggerAttribute: TRIGGER,
 	moduleAttribute: MODULE,
 	wasUsed,
+	onLoadFailed: (host) => host.setAttribute(FAILED_LOAD, `${performance.now()}`),
 	loadHydration: async () => (await import('./development-bootstrap.ts')).hydrateRoot,
 });

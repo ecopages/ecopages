@@ -37,17 +37,27 @@ export async function expectStaticCounter(page: Page, name: string): Promise<voi
 }
 
 /**
- * Opens `path` with the bootstraps of Solid held back, and returns what lets them load.
+ * The URLs of the Solid bootstraps the document of `path` links, by script id, in document order.
  *
  * @remarks
- * The document names them, since their file names differ between development and production. The scripts of the dev
- * server load: the browser paints nothing before them, so nobody can click earlier.
+ * The document names them, since their file names differ between development and production.
  */
-export async function openWithoutSolid(page: Page, path: string): Promise<() => void> {
+export async function readBootstraps(page: Page, path: string): Promise<Map<string, string>> {
 	const html = await (await pageRequest(page).get(path)).text();
 	const tags = html.match(/<script[^>]* data-eco-script-id="ecopages-solid-[^>]*>/g) ?? [];
-	const bootstraps = tags.map((tag) => / src="([^"?]+)/.exec(tag)![1]!);
-	expect(bootstraps).not.toEqual([]);
+	expect(tags).not.toEqual([]);
+	return new Map(
+		tags.map((tag) => [/ data-eco-script-id="([^"]+)"/.exec(tag)![1]!, / src="([^"?]+)/.exec(tag)![1]!]),
+	);
+}
+
+/**
+ * Opens `path` with `bootstraps` held back, and returns what lets them load.
+ *
+ * @remarks
+ * The scripts of the dev server load: the browser paints nothing before them, so nobody can click earlier.
+ */
+export async function openHolding(page: Page, path: string, bootstraps: readonly string[]): Promise<() => void> {
 	const { promise, resolve } = Promise.withResolvers<void>();
 	await page.route(
 		({ pathname }) => bootstraps.includes(pathname),
@@ -58,6 +68,11 @@ export async function openWithoutSolid(page: Page, path: string): Promise<() => 
 	);
 	await page.goto(path, { waitUntil: 'commit' });
 	return resolve;
+}
+
+/** Opens `path` with every bootstrap of Solid held back, and returns what lets them load. */
+export async function openWithoutSolid(page: Page, path: string): Promise<() => void> {
+	return openHolding(page, path, [...(await readBootstraps(page, path)).values()]);
 }
 
 /** The scripts `page` loads from now on that hold Solid, by how it reads the data of the server render. */

@@ -1,0 +1,127 @@
+import { delegateEvents, getNextElement, runHydrationEvents } from '@solidjs/web';
+import { afterEach, beforeEach, expect, inject, it, vi } from 'vitest';
+import {
+	FAILED_LOAD_ATTRIBUTE,
+	HYDRATED_ATTRIBUTE,
+	LATE_ROOT_MODULE_ATTRIBUTE,
+	LATE_ROOT_TRIGGER_ATTRIBUTE,
+	renderRootElement,
+	ROOT_MODULE_ATTRIBUTE,
+} from '../root/root-element.ts';
+
+declare module 'vitest' {
+	interface ProvidedContext {
+		/** The content of the script Solid records early events with. */
+		solidHydrationScript: string;
+	}
+}
+
+type Recorder = { events: unknown[] | null };
+const scope = globalThis as unknown as { _$HY?: Recorder; testComponents?: Record<string, unknown> };
+
+const clicks: string[] = [];
+let failures = 0;
+const modules: string[] = [];
+
+/** A module whose component claims its button as compiled Solid code does, and fails `failures` times first. */
+function createModule(name: string): string {
+	const component = Object.assign(
+		() => {
+			if (failures > 0) {
+				failures--;
+				throw new Error('offline');
+			}
+			const button = getNextElement() as HTMLElement & { _$$click?: () => void };
+			button._$$click = () => void clicks.push(name);
+			delegateEvents(['click']);
+			runHydrationEvents();
+			return button;
+		},
+		{ config: { identity: { id: name } } },
+	);
+	(scope.testComponents ??= {})[name] = component;
+	const url = URL.createObjectURL(
+		new Blob([`export const component = globalThis.testComponents[${JSON.stringify(name)}];`], {
+			type: 'text/javascript',
+		}),
+	);
+	modules.push(url);
+	return url;
+}
+
+function createRoot(name: string, trigger?: object): string {
+	const { open, close } = renderRootElement(
+		{ kind: 'component', moduleUrl: createModule(name), componentId: name, renderId: name, payload: { props: {} } },
+		trigger,
+	);
+	return `${open}<button _hk="${name}0" id="${name}">${name}</button>${close}`;
+}
+
+const click = (id: string) => document.getElementById(id)!.click();
+const hostOf = (id: string) => document.getElementById(id)!.parentElement!;
+const isHydrated = (id: string) => hostOf(id).hasAttribute(HYDRATED_ATTRIBUTE);
+
+/** What core does with a root whose trigger fired, before it hydrates it. */
+function markLoading(id: string): HTMLElement {
+	const host = hostOf(id);
+	host.setAttribute(ROOT_MODULE_ATTRIBUTE, host.getAttribute(LATE_ROOT_MODULE_ATTRIBUTE)!);
+	host.removeAttribute(LATE_ROOT_MODULE_ATTRIBUTE);
+	return host;
+}
+
+beforeEach(() => {
+	const script = document.createElement('script');
+	script.textContent = inject('solidHydrationScript');
+	document.head.append(script);
+	script.remove();
+});
+
+afterEach(() => {
+	for (const url of modules.splice(0)) URL.revokeObjectURL(url);
+	document.body.replaceChildren();
+	delete scope._$HY;
+	clicks.length = 0;
+});
+
+it('keeps and replays the early clicks of waiting roots with the script and hydration of Solid', async () => {
+	const onHover = { 'on:interaction': 'mouseenter' };
+	document.body.innerHTML = createRoot('loading', onHover) + createRoot('waiting', onHover) + createRoot('direct');
+	click('loading');
+	click('waiting');
+	click('direct');
+	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
+	const hydrateLate = hydrateSolidRoots();
+	markLoading('loading');
+
+	await vi.waitFor(() => expect(clicks).toEqual(['direct']));
+	await vi.waitFor(() => expect(scope._$HY!.events).toBeNull());
+
+	await hydrateLate(markLoading('waiting'));
+	await vi.waitFor(() => expect(clicks).toEqual(['direct', 'waiting']));
+	expect(isHydrated('loading')).toBe(false);
+});
+
+it('runs a click once when the load it started failed and the next click loads the root', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	document.body.innerHTML =
+		createRoot('before', { 'on:interaction': 'mouseenter' }) + createRoot('after', { 'on:interaction': 'click' });
+	for (const host of document.querySelectorAll(`[${LATE_ROOT_TRIGGER_ATTRIBUTE}]`)) {
+		expect(host.hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(true);
+	}
+	failures = 1;
+	click('before');
+
+	await import('./late-bootstrap.ts');
+	await vi.waitFor(() => expect(hostOf('before').hasAttribute(FAILED_LOAD_ATTRIBUTE)).toBe(true));
+	click('before');
+	await vi.waitFor(() => expect(clicks).toEqual(['before']));
+
+	failures = 1;
+	click('after');
+	await vi.waitFor(() => expect(hostOf('after').hasAttribute(FAILED_LOAD_ATTRIBUTE)).toBe(true));
+	click('after');
+
+	await vi.waitFor(() => expect(clicks).toEqual(['before', 'after']));
+	await new Promise(requestAnimationFrame);
+	expect(clicks).toEqual(['before', 'after']);
+});

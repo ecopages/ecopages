@@ -419,12 +419,14 @@ describe('BrowserModuleGraph under a file deleted while it is read', () => {
 			isStylesheet: () => false,
 		});
 		const hash = fileSystem.hash.bind(fileSystem);
-		vi.spyOn(fileSystem, 'hash').mockImplementationOnce(() => {
-			throw Object.assign(new Error(`ENOENT: ${script}`), { code: 'ENOENT' });
+		vi.spyOn(fileSystem, 'hash').mockImplementationOnce((file) => {
+			fs.rmSync(file);
+			return hash(file);
 		});
 
 		const vanished = await graph.get({ path: script });
 		vi.mocked(fileSystem.hash).mockImplementation(hash);
+		write(rootDir, 'src/counter.script.ts', 'export const count = 1;\n');
 		state.fileChanged(script);
 		const restored = await graph.get({ path: script });
 

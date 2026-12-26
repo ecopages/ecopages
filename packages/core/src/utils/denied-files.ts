@@ -6,7 +6,7 @@ import { findWorkspaceRoot } from './workspace-root.ts';
 
 const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
 const GIT_FOLDER = /\/\.git\//iu;
-const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
+const DENIED_EXTENSIONS = ['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der'];
 
 /**
  * Whether the path `file` names a file that is denied: the dev server never serves it, and a build never copies it for
@@ -16,14 +16,15 @@ const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer
  * Vite 8's default `server.fs.deny`, matched as Vite matches it, without case and at any depth: `.env`, `.env.*`,
  * `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder. A file named `.git`,
  * such as a worktree's pointer, is not inside one, and neither is a file of an app that lies in a `.git` folder itself,
- * as a worktree there does ({@link isInGitFolder}).
+ * as a worktree there does ({@link isInGitFolder}). An extension is compared with the end of the name, since a file
+ * named `.pem` has no extension to `path.extname`.
  */
 export function isDeniedFile(file: string, appRoot: string): boolean {
 	const name = file.slice(file.lastIndexOf('/') + 1).toLowerCase();
 	return (
 		DENIED_FILE_NAMES.has(name) ||
 		name.startsWith('.env.') ||
-		DENIED_EXTENSIONS.has(path.extname(name)) ||
+		DENIED_EXTENSIONS.some((extension) => name.endsWith(extension)) ||
 		(GIT_FOLDER.test(file) && isInGitFolder(file, appRoot))
 	);
 }

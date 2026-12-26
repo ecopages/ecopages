@@ -138,11 +138,36 @@ async function call(
 		}
 		if (signal.aborted) return refuseEnded();
 	}
-	const value = await definition.handler({ request, locals, input, signal });
+	const value = await definition.handler({
+		request: definition.input ? request : limitBody(request, maxBodySize),
+		locals,
+		input,
+		signal,
+	});
 	const streamed = await respond(definition, value);
 	if (streamed) return streamed;
 	assertJsonResult(definition, value);
 	return Response.json({ value }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+/**
+ * The request with a body that fails with a `413` once more than `limit` bytes of it arrived.
+ *
+ * @remarks
+ * For a function without an `input` schema, whose body only its handler reads: a body sent in chunks declares no
+ * length. A body middleware already read is left as it is.
+ */
+function limitBody(request: Request, limit: number): Request {
+	if (!request.body || request.bodyUsed || request.body.locked) return request;
+	let received = 0;
+	const counter = new TransformStream<Uint8Array, Uint8Array>({
+		transform(chunk, controller) {
+			received += chunk.byteLength;
+			if (received > limit) throw new HttpError(413, 'Payload Too Large');
+			controller.enqueue(chunk);
+		},
+	});
+	return new Request(request, { body: request.body.pipeThrough(counter), duplex: 'half' } as RequestInit);
 }
 
 function readIssues({ issues }: SchemaError): RequestValidationIssue[] {

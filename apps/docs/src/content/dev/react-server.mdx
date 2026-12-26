@@ -35,12 +35,18 @@ The code calls a declared server component a _part_. `walkServerModule()` follow
 | Server  | Ordinary React writes its HTML                                           | Flight renders it, and ordinary React writes HTML from that output |
 | Browser | Keeps the HTML                                                           | Hydrates it from the Flight output in the document                 |
 
+Both kinds are named in the document by `getServerPartKey()`, 128 bits of the SHA-256 of the id and the props. A visitor may choose the props of one instance, and a shorter hash would let them choose ones that show its output for another. It is written out in `part-key.ts`, since the server and the browser need it while rendering, and Web Crypto only answers later.
+
+Instances with equal props have one key, so after a client navigation each shows the first output in the document. They are not told apart by counting them: React renders an instance again and throws renders away, the browser can render a part the server did not (and leave one out), and streamed content stands at the end of a fetched document, not where it belongs.
+
 A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
 
 A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary.
 
 - **No inline script.** The browser renders the same chain and reads each piece when React hydrates its boundary, so a strict Content Security Policy needs no exception.
 - **Hydration waits for no later element.** A row that answers after the `render` of its part is in a later piece, and hydrating the part waits for it, while React hydrates that piece's element only afterwards. So `DocumentFlight` also reads every piece once the document is parsed. A piece missing by then never arrives: a `Suspense` still waited at the time limit of the server render, or the response was cut off. The console says so, and the stream stays open, so a `Suspense` that waits keeps its fallback and the rest of the page works.
+- **A React Page's output stays with it.** An output is kept until React commits the part, or a render that suspends would read it again at each attempt. A hydrating part's is kept by the element of its first piece, since parts of two Pages can get the same `useId`. One kept by key also records its React Page, by server document and root, and the next lookup from another Page drops it. Islands without a React Page record none, so an output they did not commit stays until a part with its key is committed.
+- **One signal.** A Flight render runs with the signal that stops it as its render signal, so a part another part renders gets it too (`getPartSignal()`), in a refresh and in what a function returns as in a Page.
 - **Text only.** Binary data in a part's output is an error: `assertTextProps()` names the prop of an island that has it, and `FlightText` stops on bytes that are no text.
 - **Refresh order.** Each output in the browser has the number of the request that asked for it. `showRefreshed()` drops an answer for other props, for another page, or from before the output on show.
 
@@ -112,7 +118,7 @@ The second check reads the hooks of React from an internal field. A test fails w
 1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
-4. The body is read and `input` validated.
+4. The body is read and `input` validated. Without `input`, the handler gets a request whose body fails with a `413` past `maxBodySize`, since a body sent in chunks declares no size.
 5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
 
 One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.

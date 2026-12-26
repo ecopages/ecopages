@@ -124,13 +124,21 @@ export function foreignBoundary<T>(value: T): T {
 	if (!isForeignEcoComponent(value)) return value;
 	let boundary = boundaries.get(value);
 	if (!boundary) {
-		boundary = (props) => {
-			const subtreeKey = getForeignSubtreeKey(value, props);
-			return createElement(ForeignSubtree, { key: subtreeKey, subtreeKey, component: value });
-		};
+		boundary = createBoundary(value, (props) => getForeignSubtreeKey(value, props));
 		boundaries.set(value, boundary);
 	}
 	return boundary as T;
+}
+
+/** The boundary of `component`, which finds the server HTML for its props by the key `getKey` gives them. */
+function createBoundary(
+	component: EcoComponent,
+	getKey: (props: Record<string, unknown>) => string,
+): ComponentType<Record<string, unknown>> {
+	return (props) => {
+		const subtreeKey = getKey(props);
+		return createElement(ForeignSubtree, { key: subtreeKey, subtreeKey, component });
+	};
 }
 
 /**
@@ -141,12 +149,17 @@ export function foreignBoundary<T>(value: T): T {
  * Component's module and its imports stay out of React's bundle; the boundary only needs the identity to find the
  * server HTML. One boundary type per identity keeps React from re-mounting it on a parent render, even when a
  * development transform inlines the same stub into several modules.
+ *
+ * @param getKey - Names the server HTML for some props. Without it, the key of a Foreign Subtree.
  */
-export function foreignBoundaryReference(identity: ComponentIdentity): ComponentType<Record<string, unknown>> {
+export function foreignBoundaryReference(
+	identity: ComponentIdentity,
+	getKey?: (props: Record<string, unknown>) => string,
+): ComponentType<Record<string, unknown>> {
 	let boundary = references.get(identity.id);
 	if (!boundary) {
 		const component: EcoComponent = Object.assign(() => null, { config: { identity } });
-		boundary = foreignBoundary(component) as ComponentType<Record<string, unknown>>;
+		boundary = createBoundary(component, getKey ?? ((props) => getForeignSubtreeKey(component, props)));
 		references.set(identity.id, boundary);
 	}
 	return boundary;

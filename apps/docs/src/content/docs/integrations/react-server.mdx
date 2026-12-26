@@ -84,6 +84,8 @@ export const Product = serverComponent({
 
 Use it as any component: `<Product id="1" />`. `render` may be async, and it may read a database or a secret, since the browser never gets this file. `input` is a [Standard Schema](https://standardschema.dev), and it checks and types the props. A prop is a string, a finite number, a boolean, `null`, or a plain object or array of them. Another value, such as a `Date`, is an error. `signal` aborts when the visitor leaves.
 
+The props name a component's output in the page. Where the same component is used twice with equal props, both show the first one's output after a client navigation. If their output can differ, as with a random pick or the time of the render, give each a prop that tells them apart, such as `<Tip slot="sidebar" />`.
+
 A server component is the value of a top-level `export const`, and its file exports nothing else but server components, server functions and types. It is a `.ts` or `.tsx` file: an MDX page can use one, not declare it.
 
 ### Interactive parts

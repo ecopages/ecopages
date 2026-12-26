@@ -141,7 +141,7 @@ Each `EcopagesSocket` instance provides:
 |--------|-----------|-------------|
 | `send` | `(message: OutgoingWebSocketMessage) => void` | Send one text or binary message. |
 | `sendStream` | `(stream: ReadableStream<Uint8Array>) => Promise<void>` | Send each chunk of the stream as one binary message. |
-| `close` | `(code?: number, reason?: string) => void` | Close the connection. |
+| `close` | `(code?: number, reason?: string) => void` | Close the connection. A code that cannot be sent, such as 1005, or a reason over 123 bytes throws a `RangeError`. |
 
 Read-only properties:
 

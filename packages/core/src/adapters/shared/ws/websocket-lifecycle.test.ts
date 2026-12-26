@@ -65,6 +65,36 @@ describe('send', () => {
 	});
 });
 
+describe('close', () => {
+	it.each([999, 1004, 1005, 1006, 1015, 2999, 5000, 1000.5])(
+		'throws for the code %s before the connection is touched',
+		(code) => {
+			const { socket, transport } = createSocket();
+
+			expect(() => socket.close(code)).toThrow(`Invalid WebSocket close code ${code}`);
+
+			expect(transport.stopReceiving).not.toHaveBeenCalled();
+			expect(transport.close).not.toHaveBeenCalled();
+		},
+	);
+
+	it('throws for a reason over 123 bytes before the connection is touched', () => {
+		const { socket, transport } = createSocket();
+
+		expect(() => socket.close(1000, 'é'.repeat(62))).toThrow('at most 123 bytes');
+
+		expect(transport.stopReceiving).not.toHaveBeenCalled();
+	});
+
+	it.each([undefined, 1000, 1001, 1008, 1011, 1014, 3000, 4999])('closes with the code %s', (code) => {
+		const { socket, transport } = createSocket();
+
+		socket.close(code, 'é'.repeat(61));
+
+		expect(transport.close).toHaveBeenCalledOnce();
+	});
+});
+
 describe('sendStream', () => {
 	it('stops reading while the connection has too much to write, and goes on once it drained', async () => {
 		const { socket, transport } = createSocket();

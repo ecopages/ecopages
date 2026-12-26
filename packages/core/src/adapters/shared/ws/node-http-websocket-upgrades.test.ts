@@ -756,6 +756,27 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(onClose).toHaveBeenCalledOnce();
 	});
 
+	it('goes on receiving after a close() that throws for its code', async () => {
+		const failures: unknown[] = [];
+		const { client, received } = await open({
+			onMessage: (socket, message) => {
+				if (message.kind !== 'text') return;
+				if (message.text !== 'bad') return socket.send(message.text);
+				try {
+					socket.close(1005);
+				} catch (error) {
+					failures.push(error);
+				}
+			},
+		});
+
+		client.send('bad');
+		client.send('next');
+
+		await vi.waitFor(() => expect(received).toEqual(['next']));
+		expect(failures).toEqual([expect.any(RangeError)]);
+	});
+
 	it('uncorks a socket as often as it says it is corked, also when the count does not go down', () => {
 		const server = new EventEmitter();
 		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {

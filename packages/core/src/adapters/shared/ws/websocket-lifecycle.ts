@@ -46,6 +46,28 @@ function toFrame(message: Exclude<OutgoingWebSocketMessage, Blob>): string | Uin
 }
 
 /**
+ * Fails on a close code or reason that cannot be sent.
+ *
+ * @remarks
+ * Checked here since `ws` throws only after it has started to close, which leaves the connection open and unable to
+ * receive, and since a close that waits for a `Blob` would throw where the app cannot catch it.
+ */
+function assertCloseArguments(code: number | undefined, reason: string | undefined): void {
+	if (code === undefined) return;
+	const isSendable =
+		Number.isInteger(code) &&
+		((code >= 1000 && code <= 1014 && (code < 1004 || code > 1006)) || (code >= 3000 && code <= 4999));
+	if (!isSendable) {
+		throw new RangeError(
+			`Invalid WebSocket close code ${code}: use 1000, or a code of your own from 3000 to 4999.`,
+		);
+	}
+	if (reason !== undefined && Buffer.byteLength(reason) > 123) {
+		throw new RangeError('A WebSocket close reason can be at most 123 bytes of UTF-8.');
+	}
+}
+
+/**
  * Sends the messages of one connection in the order they were passed in.
  *
  * @remarks
@@ -85,6 +107,7 @@ class OutgoingMessages {
 	}
 
 	close(code?: number, reason?: string): void {
+		assertCloseArguments(code, reason);
 		this.transport.stopReceiving();
 		if (this.pending) this.enqueue(() => this.transport.close(code, reason));
 		else this.transport.close(code, reason);

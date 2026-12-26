@@ -89,6 +89,22 @@ describe('send behind a Blob', () => {
 		expect(transport.warnOnce).toHaveBeenCalledOnce();
 	});
 
+	it('takes no message after close(), so what waits behind a Blob still goes out', async () => {
+		const { socket, transport } = createSocket();
+		const { blob, read } = heldBlob();
+		socket.send(blob);
+		socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES));
+		socket.close();
+
+		socket.send(new Uint8Array(1));
+		socket.send(new Uint8Array(1));
+		read.resolve(new ArrayBuffer(1));
+
+		await vi.waitFor(() => expect(transport.close).toHaveBeenCalledOnce());
+		expect(transport.sent).toBe(2);
+		expect(transport.terminate).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		['the Blob was read', (read: PromiseWithResolvers<ArrayBuffer>) => read.resolve(new ArrayBuffer(1))],
 		['the read failed', (read: PromiseWithResolvers<ArrayBuffer>) => read.reject(new Error('gone'))],

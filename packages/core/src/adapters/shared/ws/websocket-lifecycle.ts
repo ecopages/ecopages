@@ -85,6 +85,7 @@ class OutgoingMessages {
 	private pending: Promise<void> | undefined;
 	/** Bytes of the messages that wait behind a `Blob` being read. */
 	private queuedBytes = 0;
+	private closing = false;
 	private readonly transport: WebSocketSendTransport;
 	private readonly kind: string;
 
@@ -94,6 +95,7 @@ class OutgoingMessages {
 	}
 
 	send(message: OutgoingWebSocketMessage): void {
+		if (this.closing) return;
 		if (!this.pending) {
 			if (message instanceof Blob) this.enqueue(() => this.transmitBlob(message));
 			else this.transmit(toFrame(message));
@@ -112,6 +114,7 @@ class OutgoingMessages {
 
 	close(code?: number, reason?: string): void {
 		assertCloseArguments(code, reason);
+		this.closing = true;
 		this.transport.stopReceiving();
 		if (this.pending) this.enqueue(() => this.transport.close(code, reason));
 		else this.transport.close(code, reason);

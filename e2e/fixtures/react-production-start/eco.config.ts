@@ -9,8 +9,5 @@ export default defineConfig({
 	rootDir: import.meta.dirname,
 	distDir: artifactScope ? `dist-${artifactScope}` : 'dist',
 	workDir: artifactScope ? `.eco-${artifactScope}` : '.eco',
-	integrations: [
-		kitajsPlugin(),
-		reactPlugin({ extensions: ['.react.tsx'], explicitGraph: true, router: ecoRouter() }),
-	],
+	integrations: [kitajsPlugin(), reactPlugin({ extensions: ['.react.tsx'], router: ecoRouter() })],
 });

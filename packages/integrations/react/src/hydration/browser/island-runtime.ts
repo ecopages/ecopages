@@ -6,6 +6,8 @@ export type IslandRecord = {
 	/** Settles once the first commit of the root is done, or its render failed. */
 	ready: Promise<void>;
 	markReady: () => void;
+	/** Puts the lazy triggers back that hydration took off the server HTML. */
+	restoreTriggers: () => void;
 	/** Runs once, after the first commit of the root. */
 	onHydrated?: () => void;
 };
@@ -21,6 +23,8 @@ export type IslandHmr = {
 		moduleUrl: string,
 		isShown: () => boolean,
 	) => Promise<Record<string, unknown>>;
+	/** Reports the lazy triggers whose element hydration replaced. */
+	reportReplacedLazyTriggers: (triggerIds: string[]) => void;
 };
 
 export type IslandHydrationRuntime = {

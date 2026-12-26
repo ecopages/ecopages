@@ -13,20 +13,15 @@ export type ReactPluginOptions = {
 	extensions?: string[];
 	dependencies?: AssetDefinition[];
 	/**
-	 * When true, always emit the page browser graph / hydration assets for React
-	 * page entries, even when no router adapter is configured.
+	 * Whether the browser hydrates every React Page, its Layouts included. A Page that does not hydrate is static HTML,
+	 * apart from its Islands.
 	 *
 	 * @remarks
-	 * This does not skip the client-graph AST boundary. Server-only
-	 * `eco.page(...)` options such as `middleware` and `requires` are still
-	 * stripped from browser bundles.
+	 * A `router` runs in the script that hydrates the Page, so `false` with one is an error and `true` is redundant.
 	 *
-	 * With a router adapter, page hydration is already always enabled, so this
-	 * option is redundant for SPA apps.
-	 *
-	 * @default false
+	 * @default `true` with a `router`, otherwise `false`
 	 */
-	explicitGraph?: boolean;
+	hydratePages?: boolean;
 	/**
 	 * Router adapter for SPA navigation.
 	 * When provided, pages with layouts will be wrapped in the router for client-side navigation.
@@ -90,14 +85,8 @@ export type ReactRendererConfig = {
 	routerAdapter?: ReactRouterAdapter;
 	mdxExtensions?: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
-	/**
-	 * When true, always emit page browser graph / hydration assets for React pages.
-	 *
-	 * @remarks
-	 * Mapped from the public `explicitGraph` plugin option. Does not skip the
-	 * client-graph AST strip of server-only `eco.page(...)` options.
-	 */
-	forceBrowserGraph?: boolean;
+	/** The public `hydratePages` plugin option. @default `true` with a `routerAdapter`, otherwise `false` */
+	hydratePages?: boolean;
 	/**
 	 * How long server rendering waits for Suspense, in milliseconds.
 	 *

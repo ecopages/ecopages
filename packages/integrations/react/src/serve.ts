@@ -31,8 +31,8 @@ export type ReactServeOptions = {
 	mdxExtensions?: string[];
 	/** The router adapter, as data: its name, bootstrap specifier and JSON options. */
 	router?: ReactRouterAdapter;
-	/** Always emit the Page browser graph and hydration assets. @default false */
-	explicitGraph?: boolean;
+	/** Whether the browser hydrates React Pages. @default `true` with a `router`, otherwise `false` */
+	hydratePages?: boolean;
 	/** How long server rendering waits for Suspense, in milliseconds. */
 	renderTimeoutMs?: number;
 	dependencies?: AssetDefinition[];
@@ -56,7 +56,7 @@ export function createServeIntegration(
 		routerAdapter: options.router,
 		mdxExtensions: options.mdxExtensions ?? ['.mdx'],
 		hmrPageMetadataCache: build?.hmrPageMetadataCache,
-		forceBrowserGraph: options.explicitGraph ?? false,
+		hydratePages: options.hydratePages,
 		renderTimeoutMs: options.renderTimeoutMs,
 	};
 	return defineServeIntegration<React.ReactNode>({

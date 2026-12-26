@@ -52,7 +52,7 @@ export default eco.page({
 });
 ```
 
-The server renders every React page. The browser hydrates a whole page only with a `router` or `explicitGraph: true`. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
+The server renders every React page. The browser hydrates a whole page only with a `router` or `hydratePages: true`. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
 
 ## Component-Level Islands
 

@@ -8,16 +8,27 @@ import {
 	type AssetDefinition,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
+import { LATE_ROOT_MODULE_ATTRIBUTE, ROOT_MODULE_ATTRIBUTE } from './root-element.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
 
-/** The browser script that hydrates the roots of one framework. */
+/** A browser script that hydrates roots of one framework. */
 export type RootBootstrap = {
 	importPath: string;
 	/** The one that hot updates need, in development. */
 	developmentImportPath: string;
 	scriptId: string;
 };
+
+export type RootBootstraps = {
+	/** For the roots that hydrate with the page. */
+	direct: RootBootstrap;
+	/** For the roots that wait for a trigger. */
+	late: RootBootstrap;
+};
+
+/** The component in `file` as a root, and whether it waits for a trigger. */
+export type RootSource = { file: string; isLate?: boolean };
 
 const rootFiles = new WeakMap<AppConfig, Set<string>>();
 
@@ -31,42 +42,63 @@ function getHmrManager(app: AppConfig) {
 	return manager?.isEnabled() ? manager : undefined;
 }
 
-/** The assets of a document with roots whose components are in `files`: the bootstrap, and one module for each file. */
+function createBootstrapScript(
+	{ importPath, developmentImportPath, scriptId }: RootBootstrap,
+	{ hmr, attribute }: { hmr: boolean; attribute: string },
+): AssetDefinition {
+	return AssetFactory.createNodeModuleScript({
+		position: 'head',
+		requiredElementAttribute: attribute,
+		importPath: hmr ? developmentImportPath : importPath,
+		name: scriptId,
+		bundle: true,
+		packageRole: 'keep-separate',
+		attributes: {
+			type: 'module',
+			defer: '',
+			'data-eco-rerun': 'true',
+			'data-eco-script-id': scriptId,
+			'data-eco-persist': 'true',
+		},
+	});
+}
+
+/**
+ * The assets of a document with `roots`: the bootstraps they need, and one module for each file.
+ *
+ * @remarks
+ * Core links a bootstrap, and preloads a module, only where the HTML has a root that needs it. A declared Island can
+ * render inside another root, or wait for its trigger.
+ */
 export async function createRootAssets(
 	app: AppConfig,
-	files: readonly string[],
-	{ importPath, developmentImportPath, scriptId }: RootBootstrap,
+	roots: readonly RootSource[],
+	bootstraps: RootBootstraps,
 ): Promise<AssetDefinition[]> {
-	if (files.length === 0) return [];
+	if (roots.length === 0) return [];
 	const { sourceKeys } = requireAppRuntime(app);
 	const hmr = getHmrManager(app);
-	const keys = new Set(files.map((file) => sourceKeys.toKey(file)));
+	const keys = new Set(roots.map(({ file }) => sourceKeys.toKey(file)));
 	rootFiles.set(app, new Set([...(rootFiles.get(app) ?? []), ...keys]));
 	const sources = [...keys].map((key) => locateFileAssetSource(sourceKeys, key));
 	if (hmr) await hmr.registerEntrypoints(sources.flatMap(({ filepath }) => (filepath ? [filepath] : [])));
 	return [
-		AssetFactory.createNodeModuleScript({
-			position: 'head',
-			importPath: hmr ? developmentImportPath : importPath,
-			name: scriptId,
-			bundle: true,
-			packageRole: 'keep-separate',
-			attributes: {
-				type: 'module',
-				defer: '',
-				'data-eco-rerun': 'true',
-				'data-eco-script-id': scriptId,
-				'data-eco-persist': 'true',
-			},
-		}),
+		...(roots.some(({ isLate }) => !isLate)
+			? [createBootstrapScript(bootstraps.direct, { hmr: Boolean(hmr), attribute: ROOT_MODULE_ATTRIBUTE })]
+			: []),
+		...(roots.some(({ isLate }) => isLate)
+			? [createBootstrapScript(bootstraps.late, { hmr: Boolean(hmr), attribute: LATE_ROOT_MODULE_ATTRIBUTE })]
+			: []),
 		...sources.map((source) => {
-			const entryName = `${scriptId}-${contentHash(source.sourceKey, 16)}`;
+			const entryName = `${bootstraps.direct.scriptId}-${contentHash(source.sourceKey, 16)}`;
 			return AssetFactory.createFileScript({
 				...source,
 				name: entryName,
 				position: 'head',
 				excludeFromHtml: true,
 				preload: true,
+				requiredElementAttribute: ROOT_MODULE_ATTRIBUTE,
+				requiredElementNamesUrl: true,
 				packageRole: 'keep-separate',
 				bundle: true,
 				...(hmr

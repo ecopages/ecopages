@@ -406,21 +406,43 @@ const projects: AppProject[] = [
 	},
 	{
 		name: 'solid-start-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
 	},
 	{
 		name: 'solid-start-bun-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
 	},
 	{
 		name: 'solid-dev-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign,.islands}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid' } },
+	},
+	{
+		name: 'solid-static-start-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/solid',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' },
+			},
+		},
+	},
+	{
+		name: 'solid-static-dev-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static{,.dev}.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'e2e/fixtures/solid', env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' } },
+		},
 	},
 	{
 		name: 'solid-only-start-e2e',

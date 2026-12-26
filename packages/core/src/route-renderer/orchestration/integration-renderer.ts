@@ -79,10 +79,14 @@ import {
 } from './ownership-graph/page-client-plan.ts';
 import { buildPageClientBrowserAssets } from './ownership-graph/page-client-browser-assets.ts';
 import {
+	finalizeComponentMarkup,
 	finalizeComponentRender,
 	getComponentRenderContext,
 	runWithComponentRenderContext,
+	type WrapContent,
 } from '../../eco/component-render-context.ts';
+import { getResolvedLazyTriggers, isFactoryComponent } from '../../eco/component-internal-state.ts';
+import { placeLazyTriggers } from '../../eco/lazy-trigger-root.ts';
 import {
 	createRenderSession,
 	type RenderSession,
@@ -222,6 +226,18 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
+	/**
+	 * Returns `content`, what a Component of this Integration rendered, inside the element `element` describes.
+	 *
+	 * @remarks
+	 * Core calls it for a Component with a lazy script, during its render, and takes the element out of the finished
+	 * markup, so its trigger ends up on the first element of the Component. Render it as any element with one child:
+	 * `content` can be whatever a Component may return. Text in it must stay text. Attribute values need no escaping.
+	 *
+	 * Without this hook, a string a Component returns is markup, and any other content core cannot read fails the
+	 * render.
+	 */
+	wrapContent?: WrapContent;
 	/**
 	 * Prepares the props of each Component the render reaches, before a Foreign Child is queued.
 	 *
@@ -633,6 +649,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { value } = await runWithComponentRenderContext(
 			{
 				currentIntegration: this.name,
+				wrapContent: this.integrationHooks.wrapContent,
 				renderState: { session },
 			},
 			() => run(session),
@@ -773,7 +790,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	}): Promise<string> {
 		const layouts = input.layouts ?? (input.layout ? [input.layout] : []);
-		const composedPage = this.integrationHooks.composePage?.({ page: input.page, layouts });
+		const composedPage = this.integrationHooks.composePage?.({
+			page: { ...input.page, component: withOwnTrigger(input.page.component) },
+			layouts,
+		});
 
 		return renderPageDocumentShell(
 			{
@@ -886,7 +906,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				})
 			: await resolveStringQueuedHtml(queuedOptions);
 
-		return { ...componentRender, html };
+		return { ...componentRender, html: placeLazyTriggers(html) };
 	}
 
 	constructor({
@@ -1450,6 +1470,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			const { value } = await runWithComponentRenderContext(
 				{
 					currentIntegration: this.name,
+					wrapContent: this.integrationHooks.wrapContent,
 					renderState: { pageClientPlan: plan, session },
 				},
 				async () => {
@@ -1661,6 +1682,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		this.assertIslandSupport(input.component);
 		return await executeComponentRender({
 			currentIntegrationName: this.name,
+			wrapContent: this.integrationHooks.wrapContent,
 			input,
 			renderComponent: (renderInput) => this.renderComponent(renderInput),
 			hasForeignChildDescendants: (component, foreignChildRoots) =>
@@ -1726,26 +1748,22 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Stamps `result` as an Island Host when the component itself ships a client script.
+	 * Stamps `result` as an Island Host when the component itself ships a client script, and puts the lazy trigger on
+	 * the markup of a component that did not do so while it rendered.
 	 *
-	 * @remarks Reads the component's own declarations, excluding Foreign Children: a component without
+	 * @remarks The Page and Layouts of a composed Page each hold their own trigger. Reads the component's own declarations, excluding Foreign Children: a component without
 	 * scripts that wraps an island is not an island itself. Components without `dependencies` are never stamped.
 	 */
 	protected finalizeIslandComponentRender(
-		input: ComponentRenderInput,
+		input: InternalComponentRenderInput,
 		result: ComponentRenderResult,
 	): ComponentRenderResult {
 		const shipsScript =
 			input.component.config?.dependencies !== undefined &&
 			this.dependencyResolverService.componentShipsScript(input.component, this.name);
-		return stampIslandHost(
-			input,
-			{
-				...result,
-				html: finalizeComponentRender(input.component, result.html),
-			},
-			shipsScript,
-		);
+		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
+		const html = holdsTrigger ? result.html : finalizeComponentMarkup(input.component, result.html);
+		return stampIslandHost(input, { ...result, html }, shipsScript);
 	}
 
 	/**
@@ -1996,7 +2014,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		if (!component.config?.island || this.integrationHooks.isolatesIsland) return;
 		if (getComponentOwner(component, this.name) !== this.name) return;
 		throw new Error(
-			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React.`,
+			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React or Solid.`,
 		);
 	}
 
@@ -2036,6 +2054,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			},
 		};
 	}
+}
+
+/**
+ * A Component that puts its lazy trigger on its own output, as those of the `eco` factories do, for a Page such as an
+ * MDX one, whose markup is not alone in the render that composes it with its Layouts.
+ */
+function withOwnTrigger(component: EcoComponent): EcoComponent {
+	if (typeof component !== 'function' || isFactoryComponent(component)) return component;
+	if (!getResolvedLazyTriggers(component.config)?.length) return component;
+	const render = component as (props: Record<string, unknown>) => unknown;
+	return Object.assign(
+		(props: Record<string, unknown>) => finalizeComponentRender(component, render(props)),
+		component,
+	) as EcoComponent;
 }
 
 /**

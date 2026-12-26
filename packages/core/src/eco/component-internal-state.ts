@@ -1,4 +1,4 @@
-import type { AssetDefinition, EcoComponentConfig, ResolvedLazyTrigger } from '../types/contracts.ts';
+import type { AssetDefinition, EcoComponent, EcoComponentConfig, ResolvedLazyTrigger } from '../types/contracts.ts';
 
 type ComponentInternalState = {
 	resolvedLazyTriggers?: ResolvedLazyTrigger[];
@@ -25,4 +25,15 @@ export function setPendingLazyClientAssets(config: EcoComponentConfig, assets: A
 	const state = stateByConfig.get(config) ?? {};
 	state.pendingLazyClientAssets = assets;
 	stateByConfig.set(config, state);
+}
+
+const factoryComponents = new WeakSet<object>();
+
+/** Records that an `eco` factory made `component`, so each call of it puts its lazy trigger on its own output. */
+export function markFactoryComponent(component: EcoComponent): void {
+	factoryComponents.add(component);
+}
+
+export function isFactoryComponent(component: EcoComponent): boolean {
+	return factoryComponents.has(component);
 }

@@ -8,8 +8,7 @@ describe('SemanticErrorPageExporter', () => {
 			render: vi.fn(async ({ kind }: { kind: string }) => ({
 				body: kind === 'notFound' ? '<html>404</html>' : `<html>${kind}</html>`,
 			})),
-			customSourceName: vi.fn(() => undefined),
-			publicFile: vi.fn(() => undefined),
+			customSourceName: vi.fn((kind: string) => `/app/src/pages/${kind}.tsx`),
 		} as unknown as ErrorPageRenderer;
 		const writeCalls: Array<{
 			pathname: string;
@@ -36,42 +35,17 @@ describe('SemanticErrorPageExporter', () => {
 		expect(errorPageRenderer.render).toHaveBeenCalledWith({ kind: 'notFound' });
 	});
 
-	function createExporter(overrides: { customSource?: Record<string, string>; publicFiles?: string[] }) {
+	it('writes a custom error page with its source and leaves every other status alone', async () => {
 		const errorPageRenderer = {
 			render: vi.fn(async () => ({ body: '<html>error</html>' })),
-			customSourceName: vi.fn((kind: string) => overrides.customSource?.[kind]),
-			publicFile: vi.fn((kind: string) =>
-				overrides.publicFiles?.includes(kind) ? `/public/${kind}.html` : undefined,
-			),
+			customSourceName: vi.fn((kind: string) => (kind === 'notFound' ? '/app/src/pages/404.tsx' : undefined)),
 		} as unknown as ErrorPageRenderer;
-		const writeArtifact = vi.fn(async (_input: { pathname: string; source?: string }) => {});
-		return { exporter: new SemanticErrorPageExporter({ errorPageRenderer, writeArtifact }), writeArtifact };
-	}
+		const writeArtifact = vi.fn(async (_input: { pathname: string; source: string }) => {});
 
-	it('does not write a built-in default that a public file replaces', async () => {
-		const { exporter, writeArtifact } = createExporter({ publicFiles: ['notFound', 'serverError'] });
+		await new SemanticErrorPageExporter({ errorPageRenderer, writeArtifact }).export(new Set());
 
-		await exporter.export(new Set());
-
-		expect(writeArtifact.mock.calls.map(([call]) => call.pathname).sort()).toEqual([
-			'/400',
-			'/401',
-			'/403',
-			'/409',
+		expect(writeArtifact.mock.calls.map(([call]) => [call.pathname, call.source])).toEqual([
+			['/404', '/app/src/pages/404.tsx'],
 		]);
-	});
-
-	it('writes a custom error page with its source, even when a public file exists, so the writer can fail on both', async () => {
-		const { exporter, writeArtifact } = createExporter({
-			customSource: { notFound: '/app/src/pages/404.tsx' },
-			publicFiles: ['notFound'],
-		});
-
-		await exporter.export(new Set());
-
-		const notFound = writeArtifact.mock.calls.find(([call]) => call.pathname === '/404')?.[0];
-		expect(notFound?.source).toBe('/app/src/pages/404.tsx');
-		const forbidden = writeArtifact.mock.calls.find(([call]) => call.pathname === '/403')?.[0];
-		expect(forbidden?.source).toBeUndefined();
 	});
 });

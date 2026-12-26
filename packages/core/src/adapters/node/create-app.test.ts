@@ -242,8 +242,35 @@ describe('EcopagesApp route registration', () => {
 		);
 	});
 
+	it.each([
+		['/api', 'users', '/api/users'],
+		['/api', '/users', '/api/users'],
+		['/api//', '/users', '/api/users'],
+		['/api', '*', '/api/*'],
+		['/api/', '/', '/api'],
+		['/', '/', '/'],
+		['/', 'users', '/users'],
+	])('joins the group prefix %s and the route path %s to %s in both forms', async (prefix, routePath, expected) => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.group(prefix, (routes) => routes.get(routePath, handler));
+		app.group({ prefix, routes: [{ path: routePath, method: 'GET', handler }] });
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path }) => path)).toEqual([expected, expected]);
+	});
+
 	it('rejects a group route defined without a path', () => {
 		const { app } = createTestApp();
+
+		expect(() => app.group('/admin', (routes) => routes.get('', () => new Response('ok')))).toThrow(
+			'The GET handler in group "/admin" has no path.',
+		);
 
 		expect(() =>
 			app.group({ prefix: '/admin', routes: [defineGet({ handler: () => new Response('ok') })] }),

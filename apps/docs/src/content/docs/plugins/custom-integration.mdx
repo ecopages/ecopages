@@ -210,6 +210,7 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `renderComponent` | Render a component to HTML and root attributes. It returns no assets. |
 | `streamComponent`, `composePage` | See the next two sections. |
 | `renderQueuedChildren`, `normalizeForeignChildProps` | Serialize the children of a Foreign Child, and change its props before core queues it. |
+| `wrapContent` | Return what a Component with a lazy script rendered inside the given `{ tag, attributes }` element, which core takes out of the HTML. Needed when Components return something other than markup strings. |
 | `documentShellProps`, `documentAttributes`, `documentContributions` | Add browser `pageProps`, attributes or markup to the document. |
 | `renderCustomElements` | Server-render the custom elements in a finished document of any Integration, when the Page has `ssr: true` scripts assigned to yours. Leave markup you already rendered unchanged. |
 | `transformDocumentHtml`, `finalizeDocument` | Change the document HTML before, or reconcile it after, core transforms the response. |

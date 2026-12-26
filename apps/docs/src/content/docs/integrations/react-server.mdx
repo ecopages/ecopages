@@ -152,7 +152,7 @@ A refresh is a request from the browser, and the browser chooses the props. So `
 
 The component shows the answer to its last request, and never one for props it no longer has. When `refresh()` fails, its promise rejects and the component keeps what it shows. When new props make the browser ask for the component and that request fails, the error goes to the nearest error boundary, and trying again sends a new request.
 
-`useRefresh()` needs a Page that hydrates, with a `router` or `explicitGraph`.
+`useRefresh()` needs a Page that hydrates, with a `router` or `hydratePages`.
 
 ## A server function
 

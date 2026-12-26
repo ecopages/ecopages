@@ -3,9 +3,11 @@ import { collectReports } from '../../../e2e/utils/client-reports.ts';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
 import { getRouteLinkTestId } from '../src/data/primary-links';
 
+/** Waits for the roots that hydrate with the page. */
 async function waitForSolidHydration(page: Page): Promise<void> {
-	await expect(page.locator('eco-solid-root').first()).toBeAttached();
-	await expect(page.locator('eco-solid-root:not([data-eco-hydrated])')).toHaveCount(0);
+	const roots = 'eco-solid-root[data-eco-root-module]';
+	await expect(page.locator(roots).first()).toBeAttached();
+	await expect(page.locator(`${roots}:not([data-eco-hydrated])`)).toHaveCount(0);
 }
 
 /** The assertions that hold for the Solid Pages in development and in a built app. */
@@ -36,8 +38,8 @@ export function defineSolidTests(test: TestType<{ page: Page }, object>) {
 		await expect(page.getByRole('heading', { name: 'Solid islands' })).toBeVisible();
 		await waitForSolidHydration(page);
 
-		await page.locator('[data-solid-inc]').click();
-		await expect(page.locator('[data-solid-value]')).toHaveText('3');
+		await page.locator('[data-solid-inc]').first().click();
+		await expect(page.locator('[data-solid-value]').first()).toHaveText('3');
 		const content = page.getByTestId('solid-disclosure-content');
 		await waitForReactHydration(content.locator('[data-react-inc]'));
 		await content.locator('[data-react-inc]').click();
@@ -45,6 +47,8 @@ export function defineSolidTests(test: TestType<{ page: Page }, object>) {
 		await expect(content).toBeHidden();
 		await page.getByTestId('solid-disclosure').getByRole('button', { name: 'Show or hide' }).click();
 		await expect(content.locator('[data-react-value]')).toHaveText('1');
+		await page.getByTestId('solid-waiting').locator('[data-solid-inc]').click();
+		await expect(page.getByTestId('solid-waiting').locator('[data-solid-value]')).toHaveText('1');
 		expect(reports).toEqual([]);
 	});
 }

@@ -27,4 +27,20 @@ describe('root element', () => {
 		expect(readRootElement(parse(open))).toEqual(root);
 		expect(close).toBe('</eco-solid-root>');
 	});
+
+	it('names the module of a root with a trigger where nothing loads it', () => {
+		const root: Root = {
+			kind: 'component',
+			moduleUrl: '/a.js',
+			componentId: 'a',
+			renderId: '1-',
+			payload: { props: {} },
+		};
+
+		const { open } = renderRootElement(root, { 'on:visible': '200px' });
+
+		expect(parse(open).getAttribute('data-eco-late-root-module')).toBe('/a.js');
+		expect(parse(open).getAttribute('data-eco-late-root-trigger')).toBe('{"on:visible":"200px"}');
+		expect(parse(open).getAttribute('data-eco-root-module')).toBeNull();
+	});
 });

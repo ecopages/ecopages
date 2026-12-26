@@ -315,7 +315,7 @@ describe('DependencyResolverService', () => {
 		};
 
 		await expect(service.processComponentDependencies([component], 'react')).rejects.toThrow(
-			/dependencies\.modules` was removed.*Browser Script.*explicitGraph/s,
+			/dependencies\.modules` was removed.*Browser Script.*hydratePages/s,
 		);
 	});
 

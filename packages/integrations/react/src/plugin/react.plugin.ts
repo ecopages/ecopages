@@ -64,6 +64,25 @@ function assertValidRouterAdapter(router: ReactRouterAdapter | undefined): void 
 	);
 }
 
+/**
+ * Fails the removed `explicitGraph` option, which a JavaScript config can still pass, and a router without hydration.
+ *
+ * @remarks
+ * Ignoring `explicitGraph` would leave every Page of an app without a router static, with no error.
+ */
+function assertValidHydration(options: ReactPluginOptions): void {
+	if ('explicitGraph' in options) {
+		throw new TypeError(
+			'reactPlugin: `explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
+		);
+	}
+	if (options.router !== undefined && options.hydratePages === false) {
+		throw new TypeError(
+			'reactPlugin: `hydratePages: false` cannot be combined with a `router`, which runs in the script that hydrates the Page. Remove one of the two.',
+		);
+	}
+}
+
 function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
 	if (
 		renderTimeoutMs === undefined ||
@@ -81,16 +100,17 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
  *
  * Defaults:
  * - `extensions`: `['.tsx']`
- * - `explicitGraph`: `false`
+ * - `hydratePages`: `true` with a `router`, otherwise `false`
  * - MDX is disabled when `mdx` is omitted
  * - `mdx.extensions`: `['.mdx']`
  */
 const resolveReactPluginOptions = (
 	options: ReactPluginOptions = {},
 ): { serve: ReactServeOptions; mdxCompilerOptions?: CompileOptions } => {
-	const { extensions: userExtensions, router, mdx, explicitGraph, dependencies, renderTimeoutMs } = options;
+	const { extensions: userExtensions, router, mdx, hydratePages, dependencies, renderTimeoutMs } = options;
 	assertValidRenderTimeout(renderTimeoutMs);
 	assertValidRouterAdapter(router);
+	assertValidHydration(options);
 	const extensions = [...(userExtensions ?? ['.tsx'])];
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];
 
@@ -99,7 +119,7 @@ const resolveReactPluginOptions = (
 	}
 
 	return {
-		serve: { extensions, mdxExtensions, router, explicitGraph, renderTimeoutMs, dependencies },
+		serve: { extensions, mdxExtensions, router, hydratePages, renderTimeoutMs, dependencies },
 		mdxCompilerOptions: mdx === undefined ? undefined : resolveReactMdxCompilerOptions(mdx),
 	};
 };

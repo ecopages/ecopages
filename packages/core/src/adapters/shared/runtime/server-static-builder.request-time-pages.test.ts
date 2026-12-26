@@ -53,6 +53,9 @@ function createBuilder(
 		run: vi.fn(async () => {
 			events.push('generate');
 		}),
+		writeDefaults: vi.fn(() => {
+			events.push('defaults');
+		}),
 	} as unknown as StaticSiteGenerator;
 	const builder = new ServerStaticBuilder({
 		appConfig,
@@ -116,13 +119,13 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 	it('emits the server graph and files once, and writes its deploy manifest last when a Page needs a server', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'manifest']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'defaults', 'manifest']);
 	});
 
 	it('leaves a static build alone: no deploy manifest and no second emit', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'static' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'defaults']);
 	});
 
 	it('writes no deploy manifest when a Generated File fails', async () => {
@@ -178,7 +181,7 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 			true,
 		);
 
-		expect(events).toEqual(['emit', 'files', 'generate', 'generated files', 'manifest']);
+		expect(events).toEqual(['emit', 'files', 'generate', 'generated files', 'defaults', 'manifest']);
 	});
 
 	it.each([[[]], [['GET /api/health']]])(

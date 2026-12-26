@@ -70,8 +70,8 @@ export function recordEarlyEvents(host: HTMLElement, types: readonly string[], s
 		if (!event.bubbles) record(event);
 	};
 	for (const type of types) {
-		window.addEventListener(type, record, { signal });
-		host.addEventListener(type, recordOnTheWayDown, { capture: true, signal });
+		window.addEventListener(type, record, { passive: true, signal });
+		host.addEventListener(type, recordOnTheWayDown, { capture: true, passive: true, signal });
 	}
 }
 

@@ -1,7 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EcoComponent, ForeignChildRuntime as ForeignChildRuntimeContract } from '../types/contracts.ts';
+import { getComponentIdentity } from './component-identity.ts';
 import { getResolvedLazyTriggers } from './component-internal-state.ts';
-import { addTriggerAttribute, isThenable } from './component-render-output.ts';
+import { isThenable, stampContent } from './component-render-output.ts';
+import {
+	type ContentWrapper,
+	createTriggerRoot,
+	placeLazyTriggers,
+	warnSharedTriggerRoot,
+	wrapMarkup,
+} from './lazy-trigger-root.ts';
 
 export type ForeignChildInterceptionResult = Awaited<ReturnType<ForeignChildRuntimeContract['interceptForeignChild']>>;
 export type ForeignChildInterceptionInput = Parameters<ForeignChildRuntimeContract['interceptForeignChild']>[0];
@@ -13,39 +21,16 @@ type ForeignChildRenderInput = {
 	targetIntegration?: string;
 };
 
-/**
- * Shared output finalization behavior used both inside and outside active render contexts.
- *
- * This stage is responsible only for lazy trigger attribute injection. Foreign-child
- * interception stays in `ContextualComponentRenderRuntime`.
- */
-class ComponentRenderOutputRuntime {
-	finalizeComponentRender<T>(component: EcoComponent, content: T): T {
-		const lazyTriggers = getResolvedLazyTriggers(component.config);
-		if (lazyTriggers && lazyTriggers.length > 0) {
-			return this.addTriggerToContent(content, lazyTriggers[0].triggerId) as T;
-		}
-
-		return content;
-	}
-
-	private addTriggerToContent(content: unknown, triggerId: string): unknown {
-		if (isThenable(content)) {
-			return content.then((resolvedContent) => addTriggerAttribute(resolvedContent, triggerId));
-		}
-
-		return addTriggerAttribute(content, triggerId);
-	}
-}
+/** Puts an element around what a Component rendered, in the form its framework renders. */
+export type WrapContent = (content: unknown, element: ContentWrapper) => unknown;
 
 /**
  * Render-context-aware runtime that delegates foreign-child interception.
  */
-class ContextualComponentRenderRuntime extends ComponentRenderOutputRuntime {
+class ContextualComponentRenderRuntime {
 	private readonly context: ComponentRenderContext;
 
 	constructor(context: ComponentRenderContext) {
-		super();
 		this.context = context;
 	}
 
@@ -86,8 +71,7 @@ class ContextualComponentRenderRuntime extends ComponentRenderOutputRuntime {
 }
 
 /**
- * Per-render mutable state used while applying foreign-child interception and lazy
- * trigger attributes.
+ * Per-render state used while applying foreign-child interception and lazy triggers.
  */
 export type ComponentRenderContext<TState extends object = object> = {
 	currentIntegration: string;
@@ -102,7 +86,8 @@ export type ComponentRenderContext<TState extends object = object> = {
 	interceptForeignChild(
 		input: ForeignChildRenderInput,
 	): Promise<ForeignChildInterceptionResult> | ForeignChildInterceptionResult;
-	finalizeComponentRender<T>(component: EcoComponent, content: T): T;
+	/** How the current Integration wraps content; without it, a string is markup. */
+	wrapContent?: WrapContent;
 };
 
 /**
@@ -124,8 +109,6 @@ export function getComponentRenderContext<TState extends object = object>():
 	return componentRenderContextStorage.getStore() as ComponentRenderContext<TState> | undefined;
 }
 
-const componentRenderOutputRuntime = new ComponentRenderOutputRuntime();
-
 /**
  * Runs foreign-child interception for one component render step.
  *
@@ -137,16 +120,57 @@ export function interceptForeignChild(
 	return getComponentRenderContext()?.interceptForeignChild(input);
 }
 
+function isEmptyContent(content: unknown): boolean {
+	return content === null || content === undefined || typeof content === 'boolean' || content === '';
+}
+
+function getTriggerRoot(
+	component: EcoComponent,
+): { triggerId: string; file: string; root: ContentWrapper } | undefined {
+	const triggerId = getResolvedLazyTriggers(component.config)?.[0]?.triggerId;
+	if (!triggerId) return undefined;
+	const file = getComponentIdentity(component)?.file ?? 'a Component with no file';
+	return { triggerId, file, root: createTriggerRoot(triggerId, file) };
+}
+
 /**
- * Applies the lazy trigger attribute to completed component output.
+ * Puts the lazy trigger of `component` on what its `render` returned.
  *
- * This helper works both inside render-context execution and in fallback flows
- * where no active context exists.
+ * @remarks
+ * Core stamps the shapes it can read, and has the current Integration wrap any other; {@link placeLazyTriggers} takes
+ * the wrapper out of the finished markup. A Component that renders nothing has nothing to trigger from.
+ *
+ * @throws When no Integration can wrap content of an unknown shape, naming the file of the Component.
  */
 export function finalizeComponentRender<T>(component: EcoComponent, content: T): T {
-	const renderContext = getComponentRenderContext();
-	return (renderContext?.finalizeComponentRender(component, content) ??
-		componentRenderOutputRuntime.finalizeComponentRender(component, content)) as T;
+	const trigger = getTriggerRoot(component);
+	if (!trigger) return content;
+
+	const { triggerId, file, root } = trigger;
+	const wrapContent = getComponentRenderContext()?.wrapContent;
+	const finalize = (output: unknown): unknown => {
+		if (isEmptyContent(output)) return output;
+		const stamped = stampContent(output, triggerId, wrapContent === undefined);
+		if (stamped.isTaken) warnSharedTriggerRoot(file);
+		if (stamped.reachedElement) return stamped.content;
+		if (wrapContent) return wrapContent(output, root);
+		if (typeof output === 'string') return wrapMarkup(output, root);
+		throw new TypeError(
+			`[ecopages] ${file} declares a lazy script, but rendered ${Object.prototype.toString.call(output)}, which cannot hold its trigger. Return an element.`,
+		);
+	};
+	return (isThenable(content) ? content.then(finalize) : finalize(content)) as T;
+}
+
+/**
+ * Puts the lazy trigger of `component` on its finished markup.
+ *
+ * @remarks
+ * For a Component no `eco` factory made, such as the default export of an MDX file, whose output core first sees here.
+ */
+export function finalizeComponentMarkup(component: EcoComponent, html: string): string {
+	const trigger = getTriggerRoot(component);
+	return trigger ? placeLazyTriggers(wrapMarkup(html, trigger.root)) : html;
 }
 
 /**
@@ -161,6 +185,7 @@ export async function runWithComponentRenderContext<T, TState extends object = o
 	input: {
 		currentIntegration: string;
 		foreignChildRuntime?: ForeignChildRuntimeContract;
+		wrapContent?: WrapContent;
 		renderState?: Partial<TState>;
 	},
 	render: () => Promise<T>,
@@ -171,13 +196,12 @@ export async function runWithComponentRenderContext<T, TState extends object = o
 	const context = {
 		currentIntegration: input.currentIntegration,
 		foreignChildRuntime: input.foreignChildRuntime,
+		wrapContent: input.wrapContent,
 		renderState,
 	} as ComponentRenderContext<object>;
 	const runtime = new ContextualComponentRenderRuntime(context);
 	context.interceptForeignChild = (deferredInput: ForeignChildRenderInput) =>
 		runtime.interceptForeignChild(deferredInput);
-	context.finalizeComponentRender = <TContent>(component: EcoComponent, content: TContent) =>
-		runtime.finalizeComponentRender(component, content);
 
 	const value = await componentRenderContextStorage.run(context, render);
 

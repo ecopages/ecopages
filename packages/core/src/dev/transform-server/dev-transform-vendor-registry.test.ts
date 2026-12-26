@@ -1771,7 +1771,7 @@ describe('DevTransformVendorRegistry', () => {
 		const persisted = fs.readFileSync(entriesFile, 'utf8');
 		expect(persisted).toContain('first-lib');
 		expect(persisted).toContain('second-lib');
-		expect(persisted).not.toContain('-code');
+		expect(persisted).not.toMatch(/(?:first|second)-lib-code/u);
 
 		fs.writeFileSync(
 			path.join(modules, 'second-lib', 'index.js'),

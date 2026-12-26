@@ -1,9 +1,8 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { ResolverFactory } from 'oxc-resolver';
-import { describeRefusedImport } from '../assets/asset-processing-service/processors/stylesheet/stylesheet-warnings.ts';
 import { findDeniedPath } from '../utils/denied-files.ts';
-import { isImportableStylesheet } from './stylesheet-kinds.ts';
+import { describeRefusedImport, isImportableStylesheet } from './stylesheet-kinds.ts';
 
 /** Resolves as Tailwind v4 resolves the file of an `@import` or `@reference`. */
 const stylesheetResolver = new ResolverFactory({

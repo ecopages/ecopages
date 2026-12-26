@@ -70,6 +70,20 @@ Neither plugin accepts a declaration it cannot read from a script file, such as 
 - `writeCallableFunctions()` then looks for each id in the written scripts. A function no script names is not callable, and production answers `404`.
 - Development has no finished scripts, so it answers for every declared function.
 
+## Lazy triggers in Flight output
+
+A Flight render puts nothing on or around the content of a Component with a [lazy script](/dev/islands-hydration#lazy-triggers): the browser renders the same output again and would not match it. Its `wrapContent` returns a client reference around the content, `LazyTrigger`, registered as `Slot` is.
+
+| Where | What the reference does |
+| --- | --- |
+| HTML of a Page | `LazyTriggerHtml` (`runtime/lazy-trigger.ts`) puts the trigger on the content as the React renderer does for any Component, so `placeLazyTriggers()` finishes it |
+| Browser | `LazyTrigger` (`runtime/lazy-trigger-browser.ts`) returns its children in a Fragment with a ref, and sets the attribute on the first element React made. It adds no element |
+
+- **Two render contexts.** A part rendered with a Page runs in the context of the React renderer, so the server half passes `wrapInsideFlight` to it. A refresh and a server function have no Page, so `respond()` opens a context of its own.
+- **Which wrapper.** The Flight output holds the trigger id only. The server keeps the rest, which names the file of the Component.
+- **Elements React adds later.** The Fragment ref tells an observer of each new element, so the trigger follows the content across a refresh. The injector watches the document for it.
+- **A trigger the Page does not list.** The injector map holds the triggers the Page's dependencies reach. The browser half warns once when it places another.
+
 ## Browser code in a server component
 
 Ordinary React renders a hook once and drops an event handler without a word, so a clock would stand still and a button would do nothing. Two checks find such code:

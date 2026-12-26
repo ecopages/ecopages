@@ -111,6 +111,12 @@ The build cannot see everything. It reads the source and renders the static page
 
 A package with `'use client'` at the top of a file of your app works as well: export its components from such a file.
 
+### Lazy scripts
+
+A component with a [`lazy` script](/docs/core/components#lazy-browser-scripts) works in a server component, and in the React a server function returns. Its script loads on its trigger, also for content that a refresh or a function shows for the first time, and after a client navigation.
+
+A Page loads the lazy scripts of the components its imports lead to. When a refresh or a function shows a component the Page does not reach that way, its script does not load, and the browser console says so. Add that component to `dependencies.components` of the Page.
+
 ### Children
 
 `render` gets `children` from its second argument. They stay part of the Page, so they keep their state:

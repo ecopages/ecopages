@@ -343,6 +343,7 @@ Every browser build runs `createDeniedFileGuardPlugin()` first. It fails when a 
 - **The file Rolldown resolved, before links are followed, decides.** Its real path no longer tells that a `.env.json` linked to it. A browser build therefore resolves with links kept (`resolve.symlinks: false`). The guard judges that path (`findDeniedPath()`) and names every other module by its real path, as Rolldown does by default. The alias plugin keeps the name of a denied link too (`moduleFilePath()`).
 - **The content is not read.** A denied module loads as an empty one, so neither an output nor a parse error can quote it.
 - **All imports in one error.** `buildEnd` names every importer with the file it leads to, relative to the app. It reads the graph before tree shaking, so an import the bundler could drop is reported too.
+- **Only what the build loads counts.** A plugin may resolve the imports of code the browser does not get, as the walk of a server module does. The importer a resolve named is used only for a module with none in the graph, such as the script of a Worker.
 - **One verdict per file.** The guard remembers what a module id leads to for the length of one build, and judges a module again only when it loads under another id, such as one with import attributes.
 
 Three paths into browser code are no import the guard sees, so each checks on its own with the same list and message:

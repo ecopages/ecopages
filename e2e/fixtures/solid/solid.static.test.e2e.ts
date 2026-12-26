@@ -1,6 +1,14 @@
 import { expect, test } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
-import { collectSolidScripts, expectCounter, expectStaticCounter, rootOf } from './solid-page.ts';
+import {
+	collectSolidScripts,
+	expectCounter,
+	expectStaticCounter,
+	openHolding,
+	openWithoutSolid,
+	readBootstraps,
+	rootOf,
+} from './solid-page.ts';
 
 test.describe('Solid Pages that do not hydrate', () => {
 	test('hydrates the islands of one and of its Layout, and nothing around them', async ({ page }) => {
@@ -17,6 +25,45 @@ test.describe('Solid Pages that do not hydrate', () => {
 		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
 		await expectStaticCounter(page, 'in-page');
 		await expectStaticCounter(page, 'static-in-layout');
+		expect(reports).toEqual([]);
+	});
+
+	test('answers the clicks made before the bootstraps loaded, on islands with and without a trigger', async ({
+		page,
+	}) => {
+		const reports = collectReports(page);
+		const loadSolid = await openWithoutSolid(page, '/declared-in-solid/');
+		await page.getByTestId('interaction').click();
+		await page.getByTestId('load').click();
+		loadSolid();
+
+		await expect(page.getByTestId('load')).toHaveText('load: 1');
+		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
+		await expectCounter(page, 'interaction', 1);
+		expect(reports).toEqual([]);
+	});
+
+	test('keeps the click on a waiting island when its bootstrap arrives after the other one', async ({ page }) => {
+		const reports = collectReports(page);
+		const bootstraps = await readBootstraps(page, '/declared-in-solid/');
+		const late = 'ecopages-solid-late-bootstrap';
+		const direct = 'ecopages-solid-bootstrap';
+		expect([...bootstraps.keys()]).toEqual([late, direct]);
+		const directLoaded = page.waitForResponse((response) => response.url().includes(bootstraps.get(direct)!));
+		const loadLate = await openHolding(page, '/declared-in-solid/', [bootstraps.get(late)!]);
+		await (await directLoaded).finished();
+		await page.evaluate(async () => {
+			const preloads = document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]');
+			await Promise.all([...preloads].map((link) => import(link.href)));
+			await new Promise(requestAnimationFrame);
+		});
+
+		await page.getByTestId('interaction').click();
+		await page.getByTestId('load').click();
+		loadLate();
+
+		await expect(page.getByTestId('load')).toHaveText('load: 1');
+		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
 		expect(reports).toEqual([]);
 	});
 

@@ -10,12 +10,35 @@ export type LateIslandsOptions = {
 	triggerAttribute: string;
 	/** Gets the module URL when the trigger fires. The Integration hydrates the hosts that have it. */
 	moduleAttribute: string;
+	/**
+	 * Whether the visitor used the host before its trigger was bound. It then starts without waiting for the trigger.
+	 *
+	 * @remarks
+	 * For an Integration that records early events and replays them when it hydrates the host.
+	 */
+	wasUsed?(host: HTMLElement): boolean;
+	/**
+	 * Called for a host whose code failed to load, once the events held for it are replayed and before its retry is
+	 * bound.
+	 *
+	 * @remarks
+	 * An Integration that records early events uses it, so the retry does not act on them.
+	 */
+	onLoadFailed?(host: HTMLElement): void;
 	/** Loads what hydrates a host. It resolves once the host can take events. */
 	loadHydration(): Promise<(host: HTMLElement) => Promise<void>>;
 };
 
 /** What starts an Island again after its code failed to load: the next click or submit. */
 const RETRY: LoadTrigger = { 'on:interaction': 'click' };
+
+/**
+ * Holds the clicks made while a used host loads. `bindNow` starts the host itself.
+ *
+ * @remarks
+ * A browser can count as busy for two seconds after the visitor moved the mouse, so waiting for idle alone is too late.
+ */
+const WHILE_LOADING: LoadTrigger = { 'on:idle': true };
 
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
@@ -28,6 +51,8 @@ export function startLateIslands({
 	lateModuleAttribute,
 	triggerAttribute,
 	moduleAttribute,
+	wasUsed = () => false,
+	onLoadFailed = () => {},
 	loadHydration,
 }: LateIslandsOptions): void {
 	const waiting = new Map<HTMLElement, () => void>();
@@ -73,18 +98,31 @@ export function startLateIslands({
 		}
 	};
 
-	const bind = (host: HTMLElement, trigger: LoadTrigger): void => {
-		const start = async (): Promise<void> => {
-			forget(host);
-			try {
-				await hydrate(host);
-			} catch (error) {
-				setTimeout(bindAgain, 0, host);
-				throw error;
-			}
-		};
+	const start = async (host: HTMLElement): Promise<void> => {
+		forget(host);
+		try {
+			await hydrate(host);
+		} catch (error) {
+			setTimeout(bindAgain, 0, host);
+			throw error;
+		}
+	};
+
+	const bind = (host: HTMLElement, trigger: LoadTrigger, run = () => start(host)): void => {
 		if (waiting.size === 0) observer.observe(document.documentElement, { childList: true, subtree: true });
-		waiting.set(host, bindTrigger(host, trigger, start));
+		waiting.set(host, bindTrigger(host, trigger, run));
+	};
+
+	/**
+	 * Starts a host the visitor used before its trigger was bound.
+	 *
+	 * @remarks
+	 * The trigger gets the same promise, so it holds clicks until the host is ready, and it logs a failed load.
+	 */
+	const bindNow = (host: HTMLElement): void => {
+		bind(host, WHILE_LOADING, () => started);
+		const started = start(host);
+		started.catch(() => {});
 	};
 
 	/**
@@ -95,6 +133,7 @@ export function startLateIslands({
 	 * again at once, and again after each failure.
 	 */
 	const bindAgain = (host: HTMLElement): void => {
+		onLoadFailed(host);
 		if (host.isConnected && host.hasAttribute(lateModuleAttribute) && !waiting.has(host)) bind(host, RETRY);
 	};
 
@@ -111,7 +150,8 @@ export function startLateIslands({
 			forget(host);
 		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
+			if (wasUsed(host)) bindNow(host);
+			else bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
 		}
 	};
 

@@ -6,6 +6,7 @@ import {
 	expectCounter,
 	expectStaticCounter,
 	markServerElements,
+	openWithoutSolid,
 	rootOf,
 } from './solid-page.ts';
 
@@ -62,6 +63,19 @@ test.describe('Declared islands', () => {
 		await page.getByTestId('visible').scrollIntoViewIfNeeded();
 		await expect(rootOf(page, 'visible')).toHaveAttribute('data-eco-hydrated');
 		await expectCounter(page, 'visible', 0);
+		await expectCounter(page, 'interaction', 2);
+		expect(reports).toEqual([]);
+	});
+
+	test('starts an island that was clicked before the bootstraps loaded', async ({ page }) => {
+		const reports = collectReports(page);
+		const loadSolid = await openWithoutSolid(page, '/waiting/');
+		await page.getByTestId('interaction').click();
+		await page.getByTestId('interaction').click();
+		loadSolid();
+
+		await expect(page.getByTestId('interaction')).toHaveText('interaction: 2');
+		await expect(rootOf(page, 'visible')).not.toHaveAttribute('data-eco-hydrated');
 		await expectCounter(page, 'interaction', 2);
 		expect(reports).toEqual([]);
 	});

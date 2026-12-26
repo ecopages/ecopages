@@ -88,7 +88,7 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 - After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure.
 - A host that leaves the document is released.
 
-Solid binds its triggers with `startLateIslands` of `@ecopages/core/client`; React has its own copy of that code.
+React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/client`.
 
 ## Matching a host to its entry
 

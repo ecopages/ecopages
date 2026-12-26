@@ -242,8 +242,8 @@ describe('the assets of declared islands', () => {
 		return entries.map(({ dependency }) => ('importPath' in dependency ? dependency.importPath : 'module'));
 	}
 
-	it('are the bootstrap that needs Solid, or the one that waits without it', async () => {
-		expect(await collect(true)).toEqual(['@ecopages/solid/bootstrap', 'module']);
+	it('are the late bootstrap first, and the one that needs Solid for an island that does not wait', async () => {
+		expect(await collect(true)).toEqual(['@ecopages/solid/late-bootstrap', '@ecopages/solid/bootstrap', 'module']);
 		expect(await collect({ 'on:visible': true })).toEqual(['@ecopages/solid/late-bootstrap', 'module']);
 	});
 });

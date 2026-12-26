@@ -69,6 +69,11 @@ function createBootstrapScript(
  * @remarks
  * Core links a bootstrap, and preloads a module, only where the HTML has a root that needs it. A declared Island can
  * render inside another root, or wait for its trigger.
+ *
+ * The late bootstrap comes first, also when no root of `roots` waits. Module scripts run in document order, and Solid
+ * stops recording clicks once the direct roots are hydrated, so it has to bind before that. Core merges the lists of a
+ * document and keeps the first place of each script. A streamed Page links every listed bootstrap whose attribute late
+ * content may bring, so the direct one is listed only for a root that hydrates with the page: it loads Solid.
  */
 export async function createRootAssets(
 	app: AppConfig,
@@ -83,11 +88,9 @@ export async function createRootAssets(
 	const sources = [...keys].map((key) => locateFileAssetSource(sourceKeys, key));
 	if (hmr) await hmr.registerEntrypoints(sources.flatMap(({ filepath }) => (filepath ? [filepath] : [])));
 	return [
+		createBootstrapScript(bootstraps.late, { hmr: Boolean(hmr), attribute: LATE_ROOT_MODULE_ATTRIBUTE }),
 		...(roots.some(({ isLate }) => !isLate)
 			? [createBootstrapScript(bootstraps.direct, { hmr: Boolean(hmr), attribute: ROOT_MODULE_ATTRIBUTE })]
-			: []),
-		...(roots.some(({ isLate }) => isLate)
-			? [createBootstrapScript(bootstraps.late, { hmr: Boolean(hmr), attribute: LATE_ROOT_MODULE_ATTRIBUTE })]
 			: []),
 		...sources.map((source) => {
 			const entryName = `${bootstraps.direct.scriptId}-${contentHash(source.sourceKey, 16)}`;

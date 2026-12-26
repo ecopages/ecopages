@@ -25,6 +25,15 @@ export const ROOT_MODULE_ATTRIBUTE = 'data-eco-root-module';
  */
 export const LATE_ROOT_MODULE_ATTRIBUTE = 'data-eco-late-root-module';
 
+/** On a root the visitor used while it waited, whose events were put aside for its hydration. */
+export const USED_ROOT_ATTRIBUTE = 'data-eco-used-root';
+
+/**
+ * On a root with a trigger whose code failed to load: the time, as `performance.now()` gives it, after which the
+ * clicks on it count again.
+ */
+export const FAILED_LOAD_ATTRIBUTE = 'data-eco-failed-load';
+
 /** The trigger of a root as JSON. */
 export const LATE_ROOT_TRIGGER_ATTRIBUTE = 'data-eco-late-root-trigger';
 

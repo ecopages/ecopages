@@ -93,7 +93,6 @@
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.3.0",
 		"@ecopages/mdx": "workspace:*",
-		"@ecopages/scripts-injector": "^0.2.0",
 		"@mdx-js/mdx": "^3.1.1",
 		"magic-string": "^1.5.2",
 		"oxc-parser": "^0.163.0",

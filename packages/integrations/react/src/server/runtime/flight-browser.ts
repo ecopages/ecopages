@@ -50,7 +50,7 @@ registerClientModule(LAZY_TRIGGER_MODULE_ID, { LazyTrigger });
 
 type Tree = Promise<ReactNode>;
 
-/** The Flight output of one part, read from the document piece by piece as React hydrates them. */
+/** The Flight output of one part, read from the document piece by piece. */
 class DocumentFlight {
 	readonly root: Tree;
 	private controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -64,20 +64,48 @@ class DocumentFlight {
 		this.take(0);
 	}
 
-	/** Hands piece `index` to React once, however often React renders the component that asks for it. */
+	/**
+	 * Hands piece `index` to React once, however often React renders the component that asks for it.
+	 *
+	 * @remarks
+	 * A piece can be missing for good: the server leaves out what a `Suspense` still waited for at its time limit, and a
+	 * response can be cut off. The stream then stays open, so React keeps the fallback and the rest of the page works.
+	 * Closed, what waits for the piece would fail, and without an error boundary take the React root of the page.
+	 */
 	take(index: number): { last: boolean } {
 		const known = this.read.get(index);
 		if (known) return known;
 		const element = this.find(index);
 		const piece = { last: element?.hasAttribute(FLIGHT_LAST_ATTRIBUTE) ?? true };
 		this.read.set(index, piece);
-		if (element) this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
+		if (!element) {
+			console.error(
+				"[ecopages] Part of a server component's output did not arrive with the page, so what waits for it stays as it is. The server render passed its time limit, or the page was cut off.",
+			);
+			return piece;
+		}
+		this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
 		if (piece.last) this.controller.close();
 		return piece;
 	}
 
+	/** Reads every piece there is, up to the last one or the first that is missing. */
 	takeAll(): this {
 		for (let index = 0; !this.take(index).last;) index += 1;
+		return this;
+	}
+
+	/**
+	 * Reads every piece once the document of the page is parsed, not only those React hydrates.
+	 *
+	 * @remarks
+	 * React hydrates the element of a piece only after what is before it in the part. A component that answered after
+	 * the `render` of its part returned is in a later piece, and hydrating the part waits for it, so without this each
+	 * would wait for the other.
+	 */
+	readOnceParsed(): this {
+		if (document.readyState !== 'loading') this.takeAll();
+		else document.addEventListener('DOMContentLoaded', () => this.takeAll(), { once: true });
 		return this;
 	}
 }
@@ -141,7 +169,9 @@ function findFirstOutput(instance: string, partKey: string, fetchPart: () => Tre
 	const from = getPageState()?.document;
 	const live = (index: number) => document.querySelector(selector(FLIGHT_INSTANCE_ATTRIBUTE, instance, index));
 	if (!live(0)) return { root: findOutput(partKey, from, fetchPart), from };
-	const { flight } = keepUntilCommitted(hydrating, instance, from, () => ({ flight: new DocumentFlight(live) }));
+	const { flight } = keepUntilCommitted(hydrating, instance, from, () => ({
+		flight: new DocumentFlight(live).readOnceParsed(),
+	}));
 	return { root: flight.root, hydrates: flight, from };
 }
 

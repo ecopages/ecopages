@@ -125,3 +125,17 @@ it('runs a click once when the load it started failed and the next click loads t
 	await new Promise(requestAnimationFrame);
 	expect(clicks).toEqual(['before', 'after']);
 });
+
+it('leaves a waiting root to its trigger when only a root inside it was used', async () => {
+	document.body.innerHTML =
+		createRoot('used', { 'on:interaction': 'mouseenter' }) +
+		createRoot('outer', { 'on:interaction': 'mouseenter' });
+	hostOf('outer').insertAdjacentHTML('beforeend', createRoot('inner'));
+	click('inner');
+	click('used');
+
+	await import('./development-late-bootstrap.ts');
+
+	await vi.waitFor(() => expect(hostOf('used').hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(false));
+	expect(hostOf('outer').hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(true);
+});

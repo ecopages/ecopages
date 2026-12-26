@@ -104,10 +104,12 @@ export type BrowserModuleGraphOptions = {
 	/** Why a package cannot be served now, or `undefined` when it can or no build has decided; without it, all can. */
 	packageError?: (source: BrowserGraphEntrySource) => string | undefined;
 	/**
-	 * Called with the files a compile inlined or watched, one that failed included, and with those whose creation would
-	 * resolve an import that leads nowhere, so a change of one is noticed before the module is served.
+	 * Called with the files a compile inlined or watched, one that failed included, the modules and stylesheets the
+	 * module imports, and those whose creation would resolve an import that leads nowhere, so a change of one is noticed
+	 * before it is served. `readSince` is when the compile began, in milliseconds since the epoch, before it read
+	 * anything.
 	 */
-	onInlinedInputs?: (files: readonly string[]) => void;
+	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 };
 
 /**
@@ -457,6 +459,7 @@ export class BrowserModuleGraph {
 
 	private async read({ path: modulePath, variant }: BrowserModuleRef): Promise<ModuleRead> {
 		const startedAt = this.options.state.generation;
+		const readSince = Date.now();
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
 		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
@@ -478,7 +481,8 @@ export class BrowserModuleGraph {
 			const { resolutionInputs, ...edges } = this.readImports(resolved, compiled.code);
 			const { unresolved } = edges.imports;
 			const awaited = unresolved === undefined ? [] : resolutionInputs;
-			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...awaited]);
+			const imported = [...edges.children.map((child) => child.path), ...edges.stylesheets];
+			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...imported, ...awaited], readSince);
 			return {
 				startedAt,
 				sourceHash,
@@ -495,7 +499,7 @@ export class BrowserModuleGraph {
 			};
 		} catch (error) {
 			const inlined = error instanceof ModuleCompileError ? error.inputs : [];
-			this.options.onInlinedInputs?.(inlined);
+			this.options.onInlinedInputs?.(inlined, readSince);
 			const inputs = [own, ...inlined.map(canonicalPath)];
 			return { ...empty, sourceHash, realPath, inputs, error: describeError(error) };
 		}

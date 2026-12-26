@@ -357,6 +357,7 @@ export class DevServerGraph {
 		const hashes = new Map([[key, fileSystem.hash(key)]]);
 		const edited = new Set<string>();
 		this.editedDuringBuild = edited;
+		const readSince = Date.now();
 		let built: BuiltEntries;
 		try {
 			built = await this.buildEntries([entry], reuse);
@@ -374,7 +375,7 @@ export class DevServerGraph {
 			const served = this.served.get(source);
 			if (served) this.modules[this.moduleKey(served)] = file;
 		}
-		this.record(built, hashes, edited);
+		this.record(built, hashes, edited, readSince);
 	}
 
 	private addChunk(source: string, file: string): void {
@@ -448,11 +449,15 @@ export class DevServerGraph {
 	 * @remarks
 	 * {@link chunks} must already hold the build's emitted modules, which {@link registerClosures} reads. `edited` holds
 	 * the files saved while the build ran.
+	 *
+	 * @param readSince - When the build began. A file of a linked package the build is the first to read is watched
+	 * only from now on, so a save made since then is reported only with this time.
 	 */
 	private record(
 		built: { modules: Record<string, string>; buildResult: BuildSuccess },
 		hashes: ReadonlyMap<string, string>,
 		edited: ReadonlySet<string>,
+		readSince?: number,
 	): void {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
@@ -463,7 +468,7 @@ export class DevServerGraph {
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
 			const file = this.sourceKeys.resolve(source);
-			this.registerServed(this.sourceKey(file), file);
+			this.registerServed(this.sourceKey(file), file, readSince);
 		}
 	}
 
@@ -504,12 +509,13 @@ export class DevServerGraph {
 	 * Registers a served module's closure under `server-route-module`, which the Project Watcher reads to tell what an
 	 * edit invalidates, as the per-route builds registered it.
 	 */
-	private registerServed(key: string, file: string): void {
+	private registerServed(key: string, file: string, readSince?: number): void {
 		const closure = this.closures.get(key);
 		if (!closure) return;
 		requireBuildRuntime(this.appConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: file },
 			closure.filter((source) => !source.startsWith('\0')),
+			readSince,
 		);
 	}
 

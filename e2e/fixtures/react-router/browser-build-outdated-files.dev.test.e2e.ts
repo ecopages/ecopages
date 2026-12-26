@@ -19,11 +19,18 @@ const tryImport = (page: Page, url: string): Promise<Outcome> =>
  * A document that holds the files of an earlier vendor graph must never load a file of the new one: a Browser Runtime
  * such as the router can have moved into a new chunk, and the file would run it a second time. The server refuses
  * such a request with `409`. The document's HMR socket is held back, so the `reload` that the commit broadcasts does not
- * reach it, and its recovery script is replaced by an empty one, so the refusal is all that protects it.
+ * reach it, and it is denied `sessionStorage`, without which the recovery script never reloads, so the refusal is all
+ * that protects it.
  */
 test('a document of an earlier vendor graph is refused every file of the new one', async ({ page, request }) => {
 	await page.routeWebSocket(/\/_hmr/, () => {});
-	await page.route('**/@recover.js*', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
+	await page.addInitScript(() => {
+		Object.defineProperty(window, 'sessionStorage', {
+			get: () => {
+				throw new Error('denied');
+			},
+		});
+	});
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
 	const statuses: number[] = [];

@@ -929,6 +929,7 @@ export class DevTransformVendorRegistry {
 		knownFailed: ReadonlyMap<string, Error>,
 		generation: number,
 	): Promise<VendorGraphBuild> {
+		const readSince = Date.now();
 		const failed = new Map(knownFailed);
 		const entryPaths = new Set(entries.map((entry) => entry.entryPath));
 		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => {
@@ -971,7 +972,7 @@ export class DevTransformVendorRegistry {
 				if (duplicates.size === 0) {
 					const build = finish(result);
 					if (generation === this.generation) this.packageRoots = roots;
-					this.recordBundledInputs(result);
+					this.recordBundledInputs(result, readSince);
 					return build;
 				}
 				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
@@ -992,14 +993,16 @@ export class DevTransformVendorRegistry {
 	 * An edit to a file of a linked workspace package restarts the dev server only when the app read that file, and a
 	 * module that only the browser imports is read by no other build. Installed modules are skipped: they are not
 	 * watched.
+	 *
+	 * @param readSince - When the build began, in milliseconds since the epoch, before it read anything.
 	 */
-	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>): void {
+	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>, readSince: number): void {
 		const buildInputIndex = this.appConfig.appRuntime?.build?.buildInputIndex;
 		if (!buildInputIndex) return;
 		for (const moduleIds of Object.values(dependencyGraph.entrypoints)) {
 			for (const moduleId of moduleIds) {
 				const file = fileFromRolldownModuleId(moduleId);
-				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file);
+				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file, readSince);
 			}
 		}
 	}

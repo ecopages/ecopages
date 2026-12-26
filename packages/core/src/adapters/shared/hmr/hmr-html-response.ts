@@ -1,5 +1,9 @@
 import { buildDefaultErrorHtml } from '../../../route-renderer/error-pages/default-error-pages.ts';
-import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
+import {
+	createDevRecoveryTag,
+	DEV_RECOVERY_SCRIPT_URL,
+	DEV_STALE_DOCUMENT_META,
+} from '../../../hmr/dev-recovery-script.ts';
 import { StaleDocumentError } from '../../../hmr/dev-client-runtime.ts';
 import { formatErrorChain } from '../../../utils/format-error-chain.ts';
 import { withUncachedDevHtml } from '../http/dev-html.ts';
@@ -34,22 +38,32 @@ export function createDevClientFailureResponse(error: unknown): Response {
  * Runtime, since the runtimes it could name are the ones that moved. With `recover`, it carries the recovery script
  * and the {@link DEV_STALE_DOCUMENT_META} marker, which makes that script reload the page within its shared budget: a
  * request that crosses a rebuild is refused and the client recovers, and the server never renders again to reach
- * consistency.
+ * consistency. The script is inline, as in a dev document, unless the app configures a policy header, which could
+ * refuse it.
  *
  * A request that is not safe to repeat gets no recovery: reloading the page the browser holds after a form `POST` can
  * send that request again, and the Endpoint already ran. The document asks the person to reload instead.
  */
-export function createStaleDocumentResponse(error: Error, options: { recover: boolean }): Response {
+export function createStaleDocumentResponse(
+	error: Error,
+	options: { recover: boolean; hasConfiguredPolicy: boolean },
+): Response {
 	const message = options.recover ? error.message : `${error.message} Reload the page to continue.`;
 	const html = buildDefaultErrorHtml(500, { message, stack: formatErrorChain(error) });
 	const tags = options.recover
-		? `<meta name="${DEV_STALE_DOCUMENT_META}" content=""><script src="${DEV_RECOVERY_SCRIPT_URL}"></script>`
+		? `<meta name="${DEV_STALE_DOCUMENT_META}" content="">${createDevRecoveryTag(
+				'',
+				options.hasConfiguredPolicy ? DEV_RECOVERY_SCRIPT_URL : undefined,
+			)}`
 		: '';
 	return withUncachedDevHtml(
-		new Response(html.replace('<head>', `<head>${tags}`), {
-			status: 500,
-			headers: { 'Content-Type': 'text/html; charset=utf-8' },
-		}),
+		new Response(
+			html.replace('<head>', () => `<head>${tags}`),
+			{
+				status: 500,
+				headers: { 'Content-Type': 'text/html; charset=utf-8' },
+			},
+		),
 	);
 }
 
@@ -68,12 +82,16 @@ export async function serveDevDocument(
 	request: Request,
 	response: Response,
 	injectDevClientRuntimes: (response: Response) => Promise<Response>,
+	hasConfiguredPolicy = false,
 ): Promise<Response> {
 	try {
 		return await injectDevClientRuntimes(withUncachedDevHtml(response));
 	} catch (error) {
 		return error instanceof StaleDocumentError
-			? createStaleDocumentResponse(error, { recover: request.method === 'GET' || request.method === 'HEAD' })
+			? createStaleDocumentResponse(error, {
+					recover: request.method === 'GET' || request.method === 'HEAD',
+					hasConfiguredPolicy,
+				})
 			: createDevClientFailureResponse(error);
 	}
 }

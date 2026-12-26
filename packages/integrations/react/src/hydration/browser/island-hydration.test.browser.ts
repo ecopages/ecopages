@@ -2,6 +2,7 @@ import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
 	hasEarlyEvents,
+	recordEarlyEvents,
 } from '../../../../../core/src/client/early-events.ts';
 import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
@@ -103,6 +104,45 @@ it('counts a click made while React hydrates the island once', async () => {
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
 	expect(button.textContent).toBe('1');
+});
+
+it('answers what is typed and focused while React hydrates the island once', async () => {
+	const answered: string[] = [];
+	const { host, button } = addRecordedCounter('/keys.js');
+	const Keys = () =>
+		createElement(
+			'button',
+			{
+				type: 'button',
+				onKeyDown: (event: KeyboardEvent) => answered.push(event.key),
+				onFocus: () => answered.push('focus'),
+			},
+			0,
+		);
+	const press = (key: string) => button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+	button.click();
+	recordEarlyEvents(host, ['keydown', 'focusin'], new AbortController().signal);
+	const hydrateIslandHost = bootIslands({
+		runtime: {
+			...runtime,
+			hydrateRoot: (...args: Parameters<IslandReactRuntime['hydrateRoot']>) => {
+				const root = runtime.hydrateRoot(...args);
+				queueMicrotask(() => {
+					button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+					press('Enter');
+				});
+				return root;
+			},
+		},
+		importModule: async () => ({ Keys }),
+	});
+	press('ArrowDown');
+
+	await hydrateIslandHost(host);
+	await expect.poll(() => answered).toEqual(expect.arrayContaining(['ArrowDown', 'focus']));
+	press('End');
+
+	expect(answered.toSorted()).toEqual(['ArrowDown', 'End', 'Enter', 'focus']);
 });
 
 it('answers a click between the first commit and its passive effects once', async () => {

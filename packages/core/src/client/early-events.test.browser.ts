@@ -3,6 +3,7 @@ import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
 	hasEarlyEvents,
+	recordEarlyEvents,
 	replayEarlyEvents,
 	takeEarlyEvents,
 } from './early-events.ts';
@@ -191,5 +192,48 @@ describe('early clicks', () => {
 		click('a');
 
 		expect(hasEarlyEvents(host)).toBe(false);
+	});
+});
+
+describe('the events a trigger names', () => {
+	const typed = () => new InputEvent('input', { data: 's', bubbles: true });
+
+	function addLoadingHost(content: string) {
+		const { host, click } = addHost(`<button id="a"></button>${content}`);
+		const loading = new AbortController();
+		click('a');
+		recordEarlyEvents(host, ['input', 'mouseenter'], loading.signal);
+		const recorded = () => takeEarlyEvents(host).map(([target, , event]) => `${event.type} ${target.id}`);
+		return { host, loading, recorded };
+	}
+
+	it('are recorded once after the clicks, whether they bubble or not, and only in the host', () => {
+		const { host, recorded } = addLoadingHost('<input id="b">');
+		const outside = document.body.appendChild(document.createElement('input'));
+		outside.dispatchEvent(typed());
+		host.querySelector('input')!.dispatchEvent(typed());
+		host.querySelector('input')!.dispatchEvent(new MouseEvent('mouseenter'));
+
+		expect(recorded()).toEqual(['click a', 'input b', 'mouseenter b']);
+	});
+
+	it('are recorded once when a trigger inside the host holds them and dispatches them again', () => {
+		const { host, recorded } = addLoadingHost('<div><input id="b"></div>');
+		const field = host.querySelector('input')!;
+		const hold = (event: Event) => event.stopImmediatePropagation();
+		field.parentElement!.addEventListener('input', hold, { capture: true, once: true });
+		field.dispatchEvent(typed());
+		field.dispatchEvent(typed());
+
+		expect(recorded()).toEqual(['click a', 'input b']);
+	});
+
+	it('are recorded until the signal aborts', () => {
+		const { host, loading, recorded } = addLoadingHost('<input id="b">');
+		loading.abort();
+		host.querySelector('input')!.dispatchEvent(typed());
+		host.querySelector('input')!.dispatchEvent(new MouseEvent('mouseenter'));
+
+		expect(recorded()).toEqual(['click a']);
 	});
 });

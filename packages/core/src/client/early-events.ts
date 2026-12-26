@@ -56,14 +56,23 @@ export function hasEarlyEvents(host: HTMLElement): boolean {
  * Records the events of `types` on `host` after the clicks it has, until {@link takeEarlyEvents} or `signal` ends it.
  *
  * @remarks
- * An event goes on to the other listeners, as a recorded click does. The host hears it in the capture phase, so one that
- * does not bubble is recorded too.
+ * It hears an event where {@link EARLY_CLICK_RECORDER} hears a click, after every listener in the host. So a framework
+ * that hydrates the host to answer the event has ended the recording by then, and an event that a trigger inside the
+ * host holds is recorded once, when that trigger dispatches it again. An event that does not bubble never gets there and
+ * is recorded on its way down.
  */
 export function recordEarlyEvents(host: HTMLElement, types: readonly string[], signal: AbortSignal): void {
 	const record = (event: Event): void => {
-		(host as RecordedHost).ecoEarlyEvents?.push([event.target as Element, event.composedPath(), event]);
+		const path = event.composedPath();
+		if (path.includes(host)) (host as RecordedHost).ecoEarlyEvents?.push([event.target as Element, path, event]);
 	};
-	for (const type of types) host.addEventListener(type, record, { capture: true, signal });
+	const recordOnTheWayDown = (event: Event): void => {
+		if (!event.bubbles) record(event);
+	};
+	for (const type of types) {
+		window.addEventListener(type, record, { signal });
+		host.addEventListener(type, recordOnTheWayDown, { capture: true, signal });
+	}
 }
 
 /** Ends the recording of `host` and returns its events, in order. Call it as soon as the framework answers events. */

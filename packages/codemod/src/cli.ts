@@ -71,6 +71,9 @@ ${Object.entries(TRANSFORMS)
  * @remarks
  * The transform file keeps this module's own extension, so the CLI works both from the published
  * `.js` build and from the `.ts` sources.
+ *
+ * jscodeshift exits with `0` when a transform throws or a file does not parse, unless `--fail-on-error` is passed, so
+ * every run passes it.
  */
 export function run(argv: string[]): number {
 	const [name, ...rest] = argv;
@@ -100,6 +103,7 @@ export function run(argv: string[]): number {
 		jscodeshift,
 		'-t',
 		transform,
+		'--fail-on-error',
 		...(hasFlag('--parser') ? [] : ['--parser', 'tsx']),
 		...(hasFlag('--extensions') ? [] : [`--extensions=ts,tsx,js,jsx${readsMarkdown ? ',md,mdx' : ''}`]),
 		...rest,

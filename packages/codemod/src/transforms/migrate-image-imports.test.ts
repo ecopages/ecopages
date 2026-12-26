@@ -21,6 +21,9 @@ const fixturesDir = fileURLToPath(new URL('./__fixtures__/migrate-image-imports'
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const j = jscodeshift.withParser('tsx');
 
+/** The command starts three processes in turn, which takes over 5 seconds on a busy machine. */
+const COMMAND_TIMEOUT_MS = 30_000;
+
 const folders: string[] = [];
 
 /** An app with `files`, given by path, and empty images. */
@@ -82,22 +85,28 @@ describe('migrate-image-imports', () => {
 			],
 		],
 		['kitchen-sink', ['src/images/kita-kamakura.png']],
-	])('migrates the files of %s from the command line', (app, images) => {
-		const root = createApp({}, images);
-		cpSync(path.join(fixturesDir, app, 'input'), root, { recursive: true });
+	])(
+		'migrates the files of %s from the command line',
+		(app, images) => {
+			const root = createApp({}, images);
+			cpSync(path.join(fixturesDir, app, 'input'), root, { recursive: true });
 
-		const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
-			cwd: root,
-			encoding: 'utf-8',
-		});
+			const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
+				cwd: root,
+				encoding: 'utf-8',
+			});
 
-		expect(run.status, run.stderr).toBe(0);
-		const expected = path.join(fixturesDir, app, 'output');
-		const files = listFiles(path.join(fixturesDir, app, 'input'));
-		expect(Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')]))).toEqual(
-			Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
-		);
-	});
+			expect(run.status, run.stderr).toBe(0);
+			const expected = path.join(fixturesDir, app, 'output');
+			const files = listFiles(path.join(fixturesDir, app, 'input'));
+			expect(
+				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')])),
+			).toEqual(
+				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
+			);
+		},
+		COMMAND_TIMEOUT_MS,
+	);
 
 	it.each([
 		['ezi-76GU53nkLSU-unsplash.jpg', 'ezi76Gu53NklsuUnsplashJpg'],
@@ -422,6 +431,94 @@ export default defineConfig({
 `);
 		expect(reports).toEqual([]);
 	});
+
+	/** The config with `before` above the default export and `options` beside `sourceDir`, or in its place. */
+	const configWith = (before: string, options: string, sourceDir = "'src/images'") =>
+		CONFIG.replace('export default', `${before}\n\nexport default`).replace(
+			"sourceDir: path.resolve(import.meta.dirname, 'src/images') }",
+			`sourceDir: ${sourceDir}${options} }`,
+		);
+
+	it.each([
+		['the constant an option reads', "export const imagesDir = 'src/images';", '', 'imagesDir'],
+		['a constant named like an option', "export const format = 'long';", ", format: 'webp'", "'src/images'"],
+	])('migrates a config and leaves alone an export of %s', (_name, before, options, sourceDir) => {
+		const config = configWith(before, options, sourceDir);
+
+		const { output } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).toContain('processors: [imageProcessorPlugin()]');
+		expect(output).toContain(before);
+	});
+
+	it.each([
+		['const quality = registerQuality();', ', quality: 80'],
+		["import width from './setup-width.ts';", ', sizes: [{ width: 320 }]'],
+	])('keeps %s, whose name only matches a key of the options', (before, options) => {
+		const { output, reports } = migrate(
+			createApp({ 'eco.config.ts': configWith(before, options) }),
+			'eco.config.ts',
+		);
+
+		expect(output).not.toContain('sourceDir');
+		expect(output).toContain(before);
+		expect(reports).toEqual([]);
+	});
+
+	it.each(['createImagesDir()', 'new Folders().images', 'registry.join()'])(
+		'keeps and reports a constant only the old options read, made with %s',
+		(initializer) => {
+			const config = configWith(`const imagesDir = ${initializer};`, '', 'imagesDir');
+
+			const { output, reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+			expect(output).toContain(`const imagesDir = ${initializer};`);
+			expect(reports).toEqual([
+				'imagesDir was only read by the old options and is left, since its value runs code: remove it if nothing needs that.',
+			]);
+		},
+	);
+
+	it.each([
+		["import { join } from 'node:path';", "join(process.cwd(), 'src/images')"],
+		["import { fileURLToPath } from 'node:url';", "fileURLToPath(new URL('src/images', import.meta.url))"],
+	])('removes a constant only the old options read, made with path helpers after %s', (imported, initializer) => {
+		const config = configWith(`${imported}\nconst imagesDir = ${initializer};`, '', 'imagesDir');
+
+		const { output, reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).not.toContain('imagesDir');
+		expect(reports).toEqual([]);
+	});
+
+	it.each(['export { plantJpg };', 'export { plantJpg as cover };', 'export default plantJpg;'])(
+		'reports an image the module hands on with %s',
+		(statement) => {
+			const { output, reports } = migrateSource(`import { plantJpg } from 'ecopages:images';\n${statement}\n`);
+
+			expect(output).toBe(`import plantJpg from '../images/plant.jpg';\n${statement}\n`);
+			expect(reports).toEqual([
+				'line 2: plantJpg is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.',
+			]);
+		},
+	);
+
+	it(
+		'exits with an error when a file cannot be transformed',
+		() => {
+			const root = createApp({
+				'src/pages/broken.tsx': "import { plantJpg } from 'ecopages:images';\nconst = ;\n",
+			});
+
+			const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
+				cwd: root,
+				encoding: 'utf-8',
+			});
+
+			expect(run.status, run.stdout).toBe(1);
+		},
+		COMMAND_TIMEOUT_MS,
+	);
 
 	it('reports a publicPath on another host', () => {
 		const config = CONFIG.replace('options: {', "options: { publicPath: 'https://cdn.example.com/images',");

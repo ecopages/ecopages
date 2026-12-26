@@ -276,6 +276,32 @@ describe('the signal of a part', () => {
 		expect(signal!.aborted).toBe(false);
 	});
 
+	it.each([
+		['HTML only', (render: PartRender) => createServerPart(identity, render)],
+		['Flight', (render: PartRender) => flight.createPart(identity, render)],
+	])('aborts with the call, in a part sent as %s that another renders', async (_name, create) => {
+		let signal: AbortSignal | undefined;
+		const Nested = create(
+			(_props, context) =>
+				new Promise<ReactNode>(() => {
+					({ signal } = context);
+				}),
+		);
+		/** A refresh, and a server function that returns JSX: the part is rendered after something was awaited. */
+		const Outer = async () => {
+			await Promise.resolve();
+			return createElement(Nested);
+		};
+		const call = new AbortController();
+		const lifetime = { signal: call.signal, end: () => undefined, leave: () => undefined, hasLeft: () => true };
+		const response = await flight.respond(createElement(Outer), lifetime, identity);
+		await vi.waitFor(() => expect(signal).toBeDefined());
+		expect(signal!.aborted).toBe(false);
+		call.abort();
+		expect(signal!.aborted).toBe(true);
+		await response.text();
+	});
+
 	it('logs a refresh that passed its time limit, and not one whose caller left', async () => {
 		const logged = vi.spyOn(console, 'error').mockClear();
 		const slow = () => createElement(async () => new Promise<ReactNode>(() => undefined));

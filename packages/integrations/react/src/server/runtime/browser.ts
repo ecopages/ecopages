@@ -10,6 +10,7 @@ import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import { createElement, type ComponentType } from 'react';
 import type { CallOptions } from '../types.ts';
 import { SERVER_FUNCTION_PATH } from './endpoint-path.ts';
+import { getServerPartKey } from './part-key.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
 
 const documentKeys = new WeakMap<Document, number>();
@@ -33,7 +34,9 @@ function getDocumentKey(): number {
  * through a navigation then shows what the server rendered for the new page, as a part with Flight output does.
  */
 export function serverPartReference(id: string, name: string): ComponentType<Record<string, unknown>> {
-	const boundary = foreignBoundaryReference({ id, file: name, integration: 'react-server' });
+	const boundary = foreignBoundaryReference({ id, file: name, integration: 'react-server' }, (props) =>
+		getServerPartKey(id, props),
+	);
 	const ServerPart = (props: Record<string, unknown>) => createElement(boundary, { ...props, key: getDocumentKey() });
 	return Object.assign(ServerPart, { displayName: name });
 }

@@ -384,6 +384,15 @@ function memberNameOf(node: NodeLike | undefined): string | undefined {
 		: undefined;
 }
 
+/** Whether `node` stands for a value here, not for the name of a key, a member, an import or an export. */
+function isRead(node: NodeLike, parent: NodeLike): boolean {
+	if (parent.key === node && !parent.computed && !parent.shorthand) return false;
+	if (parent.type === 'MemberExpression') return parent.property !== node;
+	if (parent.type === 'ExportSpecifier') return parent.local === node;
+	if (parent.type === 'ExportDefaultDeclaration') return parent.declaration === node;
+	return !/^Import|^Export/.test(parent.type);
+}
+
 /** Rewrites `image.attributes.src` to `image.src`, and reports every use of an image whose shape has changed. */
 function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>): void {
 	const { j, root, pos, edits, report } = code;
@@ -392,9 +401,7 @@ function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>)
 		const image = imageOf(node, images);
 		if (!image || handled.has(node)) return;
 		const parent = nodePath.parent.node;
-		if (parent.key === node && !parent.computed && !parent.shorthand) return;
-		if (/^Import|^Export/.test(parent.type) || (parent.type === 'MemberExpression' && parent.property === node))
-			return;
+		if (!isRead(node, parent)) return;
 		const field = parent.type === 'MemberExpression' ? memberNameOf(parent) : undefined;
 		if (field === 'attributes') {
 			edits.push({ start: pos.start(parent), end: pos.end(parent), text: image });
@@ -405,7 +412,7 @@ function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>)
 		if (field === undefined) {
 			report(
 				`${image} is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.`,
-				lineOf(node),
+				lineOf(node) ?? lineOf(parent),
 			);
 			return;
 		}

@@ -482,6 +482,18 @@ export default defineConfig({
 		expect(reports).toEqual([]);
 	});
 
+	it.each(['export { plantJpg };', 'export { plantJpg as cover };', 'export default plantJpg;'])(
+		'reports an image the module hands on with %s',
+		(statement) => {
+			const { output, reports } = migrateSource(`import { plantJpg } from 'ecopages:images';\n${statement}\n`);
+
+			expect(output).toBe(`import plantJpg from '../images/plant.jpg';\n${statement}\n`);
+			expect(reports).toEqual([
+				'line 2: plantJpg is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.',
+			]);
+		},
+	);
+
 	it('reports a publicPath on another host', () => {
 		const config = CONFIG.replace('options: {', "options: { publicPath: 'https://cdn.example.com/images',");
 

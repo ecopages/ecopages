@@ -124,7 +124,8 @@ export interface EcoComponentOptions<P, E = EcoPagesElement> extends ComponentOp
 	 * @remarks
 	 * `true` hydrates it with the page. A trigger waits, with its code, until the browser is idle (`on:idle`), the
 	 * Component is near the viewport (`on:visible`) or the visitor uses it (`on:interaction`, one or more event names).
-	 * The HTML is the same either way, and a click or submit that comes too early is kept and replayed.
+	 * The HTML is the same either way. Solid keeps a click or submit that comes too early and replays it. React does
+	 * so only for a Component with a trigger, and only once the script that binds the trigger has run.
 	 *
 	 * On a Page that hydrates as a whole the option changes nothing, since the Component hydrates with the Page. Its
 	 * props travel as JSON, so they hold no functions, and it takes no children and renders one root element.

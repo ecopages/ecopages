@@ -769,7 +769,11 @@ export class ProjectWatcher {
 				this.handleError(error);
 				const processorError = error instanceof Error ? error : new Error(String(error));
 				for (const processor of this.appConfig.processors.values()) {
-					processor.getWatchConfig()?.onError?.(processorError);
+					try {
+						processor.getWatchConfig()?.onError?.(processorError);
+					} catch (hookError) {
+						this.handleError(hookError);
+					}
 				}
 			},
 		};

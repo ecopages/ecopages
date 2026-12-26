@@ -81,6 +81,7 @@ const devRuntime = vi.hoisted(() => ({
 	websocketServer: {
 		clients: new Set(),
 		close: (callback?: (error?: Error) => void) => callback?.(),
+		once: () => undefined,
 		handleUpgrade: (_req: unknown, _socket: unknown, _head: unknown, connected: (ws: unknown) => void) =>
 			connected(devRuntime.socket),
 	},
@@ -106,7 +107,7 @@ const devRuntime = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock('ws', () => ({
+vi.mock('npm-ws', () => ({
 	WebSocketServer: class {
 		constructor() {
 			return devRuntime.websocketServer;
@@ -1191,7 +1192,9 @@ describe('NodeServerAdapter', () => {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr?browserBuild=abc.2&change=7' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?browserBuild=abc.2&change=7' }, { on: () => {} }, Buffer.alloc(0))).toBe(
+				true,
+			);
 
 			expect(calls).toEqual(['subscribe', 'greetClient']);
 			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, { build: 'abc.2', change: 7 });

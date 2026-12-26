@@ -9,7 +9,6 @@ interface EcopagesEnv {
 	ECOPAGES_DEV_RESTART_REASON?: string;
 	ECOPAGES_DEV_TOOLBAR?: string;
 	ECOPAGES_DEV_WATCH?: string;
-	ECOPAGES_DIST_DIR?: string;
 	ECOPAGES_ENTRY_FILE?: string;
 	ECOPAGES_HOSTNAME?: string;
 	ECOPAGES_LIT_STATIC_RENDER_WORKER?: string;
@@ -23,7 +22,6 @@ interface EcopagesEnv {
 	ECOPAGES_STARTUP_TRACE?: string;
 	ECOPAGES_STARTUP_TRACE_JSON?: string;
 	ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS?: string;
-	ECOPAGES_WORK_DIR?: string;
 }
 
 declare global {

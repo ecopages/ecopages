@@ -399,6 +399,16 @@ describe('NodeHttpRequestBridge', () => {
 		expect(arrayBufferSpy).not.toHaveBeenCalled();
 	});
 
+	it('refuses Response.error() before it touches the response, which stays free for a 500', async () => {
+		const res = new MockServerResponse();
+		const statusBefore = res.statusCode;
+
+		await expect(
+			new NodeHttpRequestBridge().sendNodeResponse(res as unknown as ServerResponse, Response.error()),
+		).rejects.toThrow('Response.error()');
+		expect(res.statusCode).toBe(statusBefore);
+	});
+
 	it('normalizes closed response streams into ClientDisconnectedError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const response = new Response(

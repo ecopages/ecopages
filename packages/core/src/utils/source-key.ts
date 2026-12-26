@@ -244,9 +244,15 @@ export class SourceKeys {
 	 * path keys as {@link key} keys it, through {@link pathKeys} for a symlink, and any other is recorded under
 	 * {@link ROOT_SPELLING} and its path relative to the root.
 	 *
-	 * @throws In a sealed start, for a path that needs the build's record and has none.
+	 * A denied file is refused here, by the path as written: the key holds the real path, which no longer tells that a
+	 * link was denied.
+	 *
+	 * @throws When the path leads to a denied file; in a sealed start, for a path that needs the build's record and has
+	 * none.
 	 */
 	declared(dirKey: string, declaredPath: string): string {
+		const from = this.sealed ? undefined : this.locate(dirKey);
+		if (from !== undefined) assertBrowserScriptAllowed(this.rootDir, path.resolve(from, declaredPath));
 		const absolute = path.isAbsolute(declaredPath);
 		if (absolute && this.isProjectPath(declaredPath)) return this.key(declaredPath);
 		const spelling = absolute ? this.rootSpelling(declaredPath) : declaredPath;
@@ -272,19 +278,14 @@ export class SourceKeys {
 	 * arithmetic would not give, so a sealed start finds it in the build's record and resolves nothing: the package may
 	 * not be installed where it runs.
 	 *
-	 * A denied file is refused here, by the path the script names: its key is made from its real path, which no longer
-	 * tells that a link was denied.
+	 * A denied file is refused, a package's included, by the path the script names.
 	 *
 	 * @throws When the script leads to a denied file; when no installed package provides the specifier, naming it and
 	 * the declaring file; in a sealed start, for a specifier the build did not record.
 	 */
 	declaredScript(declaringKey: string, src: string): string {
 		const dirKey = sourceKeyDir(declaringKey);
-		if (!isScriptPackageSpecifier(src)) {
-			const dir = this.sealed ? undefined : this.locate(dirKey);
-			if (dir !== undefined) assertBrowserScriptAllowed(this.rootDir, path.resolve(dir, src));
-			return this.declared(dirKey, src);
-		}
+		if (!isScriptPackageSpecifier(src)) return this.declared(dirKey, src);
 		const spelling = `${SPECIFIER_SPELLING}${src}`;
 		if (this.sealed) return this.recordedDeclaration(this.sealed, dirKey, src, spelling, undefined);
 		if (!this.specifierResolver) {

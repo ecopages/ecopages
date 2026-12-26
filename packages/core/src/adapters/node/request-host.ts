@@ -1,4 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { TrustProxy } from '../../config/user-config-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -59,9 +59,24 @@ export function refuseHost(res: ServerResponse): void {
 	res.end('Bad Request: this host is not served.');
 }
 
+/**
+ * Answers an upgrade request with an HTTP error and closes the socket.
+ *
+ * @remarks
+ * `end()` closes only the server's side of the connection, so the socket is destroyed once the answer is written:
+ * it would stay open for as long as the client keeps its own side open. `headers` are whole lines, each with its CRLF.
+ */
+export function refuseUpgrade(socket: Duplex, status: number, headers = ''): void {
+	if (socket.destroyed) return;
+	socket.once('finish', () => socket.destroy());
+	socket.end(
+		`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? 'Error'}\r\n${headers}Connection: close\r\nContent-Length: 0\r\n\r\n`,
+	);
+}
+
 /** Answers an upgrade request whose host the server does not serve with HTTP 400 and closes the socket. */
 export function refuseUpgradeHost(socket: Duplex): void {
-	socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+	refuseUpgrade(socket, 400);
 }
 
 /**
@@ -80,5 +95,5 @@ export function isUpgradeOriginAllowed(req: IncomingMessage, checkedOrigin: stri
 
 /** Answers an upgrade from another origin with HTTP 403 and closes the socket. */
 export function refuseUpgradeOrigin(socket: Duplex): void {
-	socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+	refuseUpgrade(socket, 403);
 }

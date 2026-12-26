@@ -58,6 +58,16 @@ describe('loadHtmlPageModule', () => {
 		},
 	);
 
+	it('leaves a preload alone, since it puts no file into the output', () => {
+		write('src/pages/drm/fairplay.cer', 'certificate');
+		const file = write(
+			'src/pages/index.html',
+			'<!doctype html><html><head><link rel="preload" as="fetch" href="./drm/fairplay.cer"></head><body></body></html>',
+		);
+
+		expect(() => loadHtmlPageModule(appConfig, file)).not.toThrow();
+	});
+
 	it('leaves a package, root-relative or computed import and an inline classic script alone', () => {
 		const file = write(
 			'src/pages/inline.html',

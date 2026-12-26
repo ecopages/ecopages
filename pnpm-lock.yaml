@@ -983,6 +983,9 @@ importers:
       magic-string:
         specifier: ^1.5.2
         version: 1.5.2
+      npm-ws:
+        specifier: npm:ws@^8.23.4
+        version: ws@8.23.4
       oxc-parser:
         specifier: ^0.163.0
         version: 0.163.0
@@ -992,9 +995,6 @@ importers:
       rolldown:
         specifier: ^1.5.1
         version: 1.5.1
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4
     devDependencies:
       '@ecopages/dev-toolbar':
         specifier: workspace:*
@@ -1008,9 +1008,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
+      '@types/npm-ws':
+        specifier: npm:@types/ws@^8.18.2
+        version: '@types/ws@8.18.2'
       arktype:
         specifier: ^3.0.11
         version: 3.0.11

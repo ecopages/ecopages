@@ -4,7 +4,7 @@ import { Agent, createServer, request as httpRequest, type Server } from 'node:h
 import { connect, type AddressInfo } from 'node:net';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket } from 'npm-ws';
 import { z } from 'zod';
 import { appLogger } from '../../global/app-logger.ts';
 import type { ApiHandler, RenderContext } from '../../types/contracts.ts';

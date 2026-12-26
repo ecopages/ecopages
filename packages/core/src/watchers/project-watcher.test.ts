@@ -1056,6 +1056,21 @@ describe('ProjectWatcher', () => {
 			}
 		});
 
+		test('logs what a Processor onError throws and still tells the next Processor', async () => {
+			const onError = vi.fn();
+			const throwing = () => {
+				throw new Error('hook failed');
+			};
+			Config.processors.set('throwing', { getWatchConfig: () => ({ paths: [], onError: throwing }) } as never);
+			Config.processors.set('next', { getWatchConfig: () => ({ paths: [], onError }) } as never);
+			const { watch } = await subscribe();
+			const watchError = new Error('watch failed');
+
+			expect(() => watch.mock.calls[0]?.[1].onError(watchError)).not.toThrow();
+
+			expect(onError).toHaveBeenCalledWith(watchError);
+		});
+
 		test('watches a configured source directory that resolves outside srcDir', async () => {
 			const outsidePublicDir = path.resolve('/test/project/public');
 			Config.absolutePaths.publicDir = outsidePublicDir;

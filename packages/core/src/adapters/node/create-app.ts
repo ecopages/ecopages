@@ -1,3 +1,4 @@
+import { MAX_WEBSOCKET_MESSAGE_SIZE } from '../../constants.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
@@ -446,6 +447,14 @@ export class EcopagesApp implements AsyncDisposable {
 		}
 
 		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		const { maxMessageSize } = handler;
+		invariant(
+			maxMessageSize === undefined ||
+				(Number.isInteger(maxMessageSize) &&
+					maxMessageSize >= 1 &&
+					maxMessageSize <= MAX_WEBSOCKET_MESSAGE_SIZE),
+			`Invalid "maxMessageSize" of app.websocket("${path}"): ${typeof maxMessageSize === 'string' ? `"${maxMessageSize}"` : maxMessageSize}. Use a whole number of bytes from 1 to ${MAX_WEBSOCKET_MESSAGE_SIZE}.`,
+		);
 		this.websocketHandlers.set(path, handler);
 		return this;
 	}

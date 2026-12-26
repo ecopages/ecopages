@@ -438,6 +438,23 @@ describe('EcopagesApp route registration', () => {
 		expect(receivedHandlers?.get('/ws/defined/:id')).toBe(defined);
 	});
 
+	it.each([Number.POSITIVE_INFINITY, 0, -1, 0.5, 1.5, Number.NaN, 536_870_889, 2 ** 32 + 10, '1024', null])(
+		'rejects a WebSocket maxMessageSize of %s, naming the route, the range and the value',
+		(size) => {
+			const { app } = createTestApp();
+
+			expect(() => app.websocket('/ws', { maxMessageSize: size as number })).toThrow(
+				`Invalid "maxMessageSize" of app.websocket("/ws"): ${typeof size === 'string' ? `"${size}"` : size}. Use a whole number of bytes from 1 to 536870888.`,
+			);
+		},
+	);
+
+	it.each([undefined, 1, 536_870_888])('takes a WebSocket maxMessageSize of %s', (size) => {
+		const { app } = createTestApp();
+
+		expect(() => app.websocket('/ws', { maxMessageSize: size })).not.toThrow();
+	});
+
 	it('answers a missing WebSocket path with the path message', () => {
 		const { app } = createTestApp();
 		const register = app.websocket as (definition: unknown) => unknown;

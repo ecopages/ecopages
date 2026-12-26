@@ -33,6 +33,8 @@ sources:
   - packages/core/src/adapters/shared/http/host-policy.ts
   - packages/core/src/adapters/shared/http/request-origin.ts
   - packages/core/src/adapters/shared/ws/node-http-websocket-upgrades.ts
+  - packages/core/src/adapters/shared/ws/websocket-lifecycle.ts
+  - packages/core/src/adapters/shared/ws/websocket-heartbeat.ts
   - packages/core/src/adapters/shared/ws/define-websocket.ts
   - packages/core/src/diagnostics/
   - packages/core/src/validation/
@@ -244,7 +246,7 @@ Page rebuilds come before the callbacks because a render may read the database a
 
 Past the whole limit the promise rejects and names the step that did not end. The steps are not cancelled, and a later `start()` waits for them.
 
-`stop()` closes every open connection at once, WebSockets included, and goes on once each `onClose` hook was called. `stop(false)`, a stop signal and a development restart let open responses finish first, which is how the request that triggered a restart still gets its 503. While the server drains, each response asks the client to close its connection, and a request that a kept-alive connection still brings is answered too.
+`stop()` closes every open connection at once, WebSockets included, and goes on once each `onClose` hook was called. `stop(false)`, a stop signal and a development restart let open responses finish first, which is how the request that triggered a restart still gets its 503. No `onClose` hook is called for a connection whose `onConnect` is still running. While the server drains, each response asks the client to close its connection, and a request that a kept-alive connection still brings is answered too.
 
 Disposing the adapter cancels queued prewarms, waits for active prewarm renders and Integration `setup()` calls in flight, then calls `teardown()` on activated Integrations.
 
@@ -319,9 +321,17 @@ A refused request is answered 400 with `Connection: close`, and a refused upgrad
 2. The `Origin` check (`isUpgradeOriginAllowed()`): it must equal the checked origin, or be absent, as from a client that is not a browser; anything else answers 403. This stops cross-site WebSocket hijacking of the HMR socket and app sockets alike.
 3. `/_hmr` at the origin root, in dev only.
 4. The app's routes, matched on the Site Path. No match, or a path outside the Base Path, destroys the socket.
-5. The route's `context()`, before the upgrade completes. A rejection answers 403, or the status of a thrown `HttpError`, and the client never sees `open`.
+5. The route's `context()`, before the upgrade completes. A rejection answers 403, or the status of a thrown `HttpError`, and the client never sees `open`. An `HttpError` below 500 is logged at debug level, any other failure as an error.
 
-A failure in `onConnect` closes with 1011. The request `context()` gets has no disconnect signal: Node does not read an upgraded socket before `handleUpgrade()`, so a client that leaves meanwhile goes unseen.
+An upgrade that is not a `GET` gets 405, and one without a valid WebSocket handshake 400, before `context()`. `refuseUpgrade()` destroys the socket once its answer is written. While `context()` runs the socket is read, so that a client that leaves is noticed and its socket released; what it sends meanwhile, up to 1 MiB, goes to `ws` with the handshake. An `error` listener stays on every upgraded socket.
+
+An open connection gets its listeners before `onConnect` runs, and `HeldWebSocketEvents` holds what they report until it has finished, up to `HELD_MESSAGES_LIMIT`, past which the connection closes with 1008; a message limit over its byte count raises that count to itself. Held messages are dropped then, and when the client leaves; without an `onMessage` hook none are held. `onClose` therefore runs exactly once for each connection whose `onConnect` succeeded, and after a failed one, which closes with 1011, no other hook runs. Once the app calls `close()`, or the server ends the connection, `HeldWebSocketEvents` passes on no further message, also while the close waits for a `Blob`. `runWebSocketHook()` logs what a hook throws or rejects with. `createEcopagesSocket()` keeps the order of outgoing messages around a `Blob`, which it has to read first, and `sendStream()` waits while more than `STREAM_BUFFER_LIMIT_BYTES` are unwritten, polling `bufferedAmount` at a growing interval, since `ws` has no drain event. It waits before a chunk as well as after it, so a stream on its own stays far below the next limit: a message is not added to a connection with more than `OUTGOING_BUFFER_LIMIT_BYTES` unwritten, which is terminated instead.
+
+A client's message is limited to the route's `maxMessageSize`, or else 1 MiB; `app.websocket()` refuses a size that is not a whole number from 1 to `MAX_WEBSOCKET_MESSAGE_SIZE`, Node's longest string. `ws` takes `maxPayload` per `WebSocketServer`, so the upgrade handler keeps one per distinct limit; `ws` then closes a larger message with 1009. It stops reading there, never gets the client's answer and would report 1006, so `onClose` is told 1009 instead, unless the app had closed the connection before. A text message the upgrade handler cannot turn into a string takes the same path, so the failed conversion cannot reach the process. The warning for a message over the limit, the 1008 one and the one for a client that does not read are logged once per route and server, since a client can cause them by reconnecting.
+
+`startWebSocketHeartbeat()` runs one unref'd interval for the user sockets, until the HTTP server closes, and one for the `/_hmr` sockets, until the dev session closes their `WebSocketServer`. Each round terminates a connection whose ping is unanswered and from which no byte arrived since the round before, and pings every other one; a ping carries an id and is repeated until a pong carries it. A round judges one `setImmediate()` turn after the interval fired, so the event loop has polled for I/O and what waited unread while it was blocked counts. A ping sent behind more than `HEARTBEAT_JUDGED_BYTES` (64 KiB) that no answered ping came after is never judged: it may still be on its way, and Node and Bun report no progress within a write (Bun reports no `bytesRead` or `bytesWritten` for an upgraded socket either, so the heartbeat counts both itself). TCP ends such a connection if the client vanished. The `/_hmr` server takes messages up to 64 KiB, since it reads none.
+
+Core imports the `ws` package under the npm alias `npm-ws`. Bun replaces an import of `ws` with a module of its own, which completes an upgrade only in the turn of the event loop that received it and does not send the rest to a client that was slow for a while. Everything here is therefore one code path for both runtimes, over `node:http`.
 
 ### Validating a request
 

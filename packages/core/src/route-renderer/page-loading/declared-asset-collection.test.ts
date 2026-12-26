@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -139,4 +139,30 @@ describe('declareLazyScriptEntries', () => {
 			entryHashFrom(path.join(workspace, 'a', 'b', 'site')),
 		);
 	});
+});
+
+describe('declareAssetEntries stylesheets', () => {
+	it.each(['../styles/theme.css', '../../.env', '../../server.key'])(
+		'refuses %s, which leads to a denied file, by the path as written',
+		(src) => {
+			const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-declared-style-'))));
+			onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+			mkdirSync(path.join(root, 'src/includes'), { recursive: true });
+			mkdirSync(path.join(root, 'src/styles'), { recursive: true });
+			writeFileSync(path.join(root, '.env'), 'SECRET=1');
+			writeFileSync(path.join(root, 'server.key'), 'key');
+			symlinkSync('../../.env', path.join(root, 'src/styles/theme.css'));
+
+			expect(() =>
+				declareAssetEntries({
+					stylesheetEntries: [src],
+					scriptEntries: [],
+					componentDir: 'src/includes',
+					componentFile: 'src/includes/html.tsx',
+					keys: new SourceKeys(root),
+					errors,
+				}),
+			).toThrow('can hold secrets');
+		},
+	);
 });

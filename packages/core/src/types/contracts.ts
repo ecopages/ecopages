@@ -132,13 +132,28 @@ export interface EcopagesSocket<TContext = unknown, TParams extends Record<strin
 	readonly params: TParams;
 	readonly search: Readonly<PageQuery>;
 	readonly context: TContext;
+	/** Sends one message. Messages leave in the order of the calls, also after a `Blob`, which is read first. */
 	send(message: OutgoingWebSocketMessage): void;
+	/**
+	 * Sends each chunk of `stream` as a binary message, reading on only as fast as the client receives.
+	 *
+	 * @remarks
+	 * When the connection closes first, `stream` is cancelled and the promise resolves. It rejects when `stream` fails.
+	 */
 	sendStream(stream: ReadableStream<Uint8Array>): Promise<void>;
+	/** Closes the connection after the messages sent before it. */
 	close(code?: number, reason?: string): void;
 }
 
 /**
  * Connection-lifecycle handler object.
+ *
+ * The hooks of a connection start in the order `onConnect`, messages, `onClose`: what the client sends while
+ * `onConnect` is pending is held, and dropped if the client leaves meanwhile. With an `onMessage` hook the connection
+ * closes with 1008 past 1000 held messages, or past 1 MiB or the route's message limit if that is larger.
+ * `onClose` runs once for every connection whose `onConnect`
+ * succeeded. A hook that throws or rejects is logged, and the connection stays
+ * open, except that a failed `onConnect` closes it with 1011 and no other hook runs.
  *
  * All hooks are optional. `context()` is the one-time initializer that
  * produces the per-connection state shared by the lifecycle hooks. Returning
@@ -148,6 +163,16 @@ export interface EcopagesWebSocketHandler<
 	TContext = unknown,
 	TParams extends Record<string, string> = Record<string, string>,
 > {
+	/**
+	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009,
+	 * which `onClose` is told too. The server warns about it once for the route.
+	 *
+	 * @remarks
+	 * A whole number from 1 to 536870888. It counts the bytes of the whole message, not of one fragment.
+	 *
+	 * @default 1048576 (1 MiB)
+	 */
+	maxMessageSize?: number;
 	context?(input: WebSocketContextFactoryInput<TParams>): TContext | Promise<TContext>;
 	onConnect?(socket: EcopagesSocket<TContext, TParams>): void | Promise<void>;
 	onMessage?(socket: EcopagesSocket<TContext, TParams>, message: IncomingWebSocketMessage): void | Promise<void>;
@@ -1765,6 +1790,7 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 *   // apiKey is guaranteed to be a valid UUID
 	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'x-api-key': z.string().uuid()
@@ -1777,10 +1803,12 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 * ```typescript
 	 * app.post('/webhooks/stripe', async (ctx) => {
 	 *   const signature = ctx.headers['stripe-signature'];
-	 *   // signature is guaranteed to exist
-	 *   const isValid = verifyStripeSignature(ctx.body, signature);
-	 *   return ctx.json({ verified: isValid });
+	 *   // The signature covers the bytes Stripe sent, so the route declares no `schema.body`: a parsed body does not verify.
+	 *   const rawBody = await ctx.request.text();
+	 *   if (!verifyStripeSignature(rawBody, signature)) throw HttpError.Unauthorized();
+	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'stripe-signature': z.string().min(1)
@@ -1886,6 +1914,26 @@ export const API_HANDLER_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OP
 export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
 
 /**
+ * One failure of a request part against its schema: the message, and the path of the value inside that part.
+ */
+export type RequestValidationIssue = { message: string; path?: Array<string | number> };
+
+/**
+ * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
+ *
+ * @remarks
+ * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
+ * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
+ * locals middleware provided and an unset `body`.
+ */
+export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
+	issues: RequestValidationIssue[],
+	context: ApiHandlerContext<TRequest, TServer>,
+) => Promise<Response> | Response;
+
+export type CrossSitePolicy = false | 'allow-non-browser';
+
+/**
  * Represents an API handler in EcoPages.
  * Defines the path, method, handler function, optional middleware, and validation schemas.
  *
@@ -1945,26 +1993,6 @@ export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
  * });
  * ```
  */
-/**
- * One failure of a request part against its schema: the message, and the path of the value inside that part.
- */
-export type RequestValidationIssue = { message: string; path?: Array<string | number> };
-
-/**
- * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
- *
- * @remarks
- * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
- * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
- * locals middleware provided and an unset `body`.
- */
-export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
-	issues: RequestValidationIssue[],
-	context: ApiHandlerContext<TRequest, TServer>,
-) => Promise<Response> | Response;
-
-export type CrossSitePolicy = false | 'allow-non-browser';
-
 export interface ApiHandler<TPath extends string = string, TRequest extends Request = Request, TServer = any> {
 	/**
 	 * The URL pattern. `''` for a handler built without `path`, which an endpoint file exports;

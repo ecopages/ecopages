@@ -948,6 +948,7 @@ describe.each([
 				basePath: '',
 				websocketHandlers: new Map([['/ws', ${handler}]]),
 			});
+			server.on('upgrade', (_request, socket) => socket.once('close', () => console.log('released')));
 			server.listen(0, '127.0.0.1', () => console.log(server.address().port));`,
 		);
 		const child = spawn(command, [...args, entry], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -1065,4 +1066,58 @@ describe.each([
 			expect(isRunning()).toBe(true);
 		},
 	);
+
+	/** Asks `/ws` for an upgrade over TCP. */
+	function requestUpgrade(port: number): Socket {
+		const socket = connectTcp(port, '127.0.0.1');
+		onTestFinished(() => void socket.destroy());
+		socket.on('error', () => {});
+		const lines = Object.entries(handshake).map(([name, value]) => `${name}: ${value}\r\n`);
+		socket.write(`GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n${lines.join('')}\r\n`);
+		return socket;
+	}
+
+	it.skipIf(!isInstalled).each(['end', 'destroy', 'resetAndDestroy'] as const)(
+		'releases the socket of a client that leaves by %s during a context() that never settles',
+		async (leave) => {
+			const { port, lines, isRunning } = await serveIn(`{
+				context: () => { console.log('context'); return new Promise(() => {}); },
+				onConnect: () => console.log('connected'),
+			}`);
+			const socket = requestUpgrade(port);
+			await vi.waitFor(() => expect(lines()).toContain('context'), { timeout: 4000 });
+
+			socket[leave]();
+
+			await vi.waitFor(() => expect(lines()).toContain('released'), { timeout: 4000 });
+			expect(lines()).not.toContain('connected');
+			expect(isRunning()).toBe(true);
+		},
+	);
+
+	it.skipIf(!isInstalled)('logs what a hook throws or rejects with, and goes on serving', async () => {
+		const { port, lines, isRunning } = await serveIn(`{
+			onMessage: (socket, message) => {
+				if (message.text === 'throw') throw null;
+				if (message.text === 'reject') return Promise.reject(Object.create(null));
+				socket.send(message.text);
+			},
+			onClose: () => { console.log('onClose'); throw new Error('boom'); },
+		}`);
+		const roundTrip = async (...messages: string[]) => {
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+			onTestFinished(() => client.terminate());
+			await once(client, 'open');
+			const reply = once(client, 'message', { signal: AbortSignal.timeout(4000) });
+			for (const message of messages) client.send(message);
+			expect(String((await reply)[0])).toBe(messages.at(-1));
+			client.close();
+		};
+
+		await roundTrip('throw', 'reject', 'first');
+		await vi.waitFor(() => expect(lines()).toContain('onClose'), { timeout: 4000 });
+		await roundTrip('second');
+
+		expect(isRunning()).toBe(true);
+	});
 });

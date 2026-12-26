@@ -317,7 +317,6 @@ export function attachNodeHttpWebSocketUpgrades(
 			.then(
 				(context) => {
 					const received = stopReading();
-					if (socket.destroyed) return;
 					userWss.handleUpgrade(req, socket, received, (ws) => {
 						void setupNodeWebSocketConnection(ws, match, search, context);
 					});

@@ -453,7 +453,7 @@ export class EcopagesApp implements AsyncDisposable {
 				(Number.isInteger(maxMessageSize) &&
 					maxMessageSize >= 1 &&
 					maxMessageSize <= MAX_WEBSOCKET_MESSAGE_SIZE),
-			`Invalid "maxMessageSize" of app.websocket("${path}"): ${maxMessageSize}. Use a whole number of bytes from 1 to ${MAX_WEBSOCKET_MESSAGE_SIZE}.`,
+			`Invalid "maxMessageSize" of app.websocket("${path}"): ${typeof maxMessageSize === 'string' ? `"${maxMessageSize}"` : maxMessageSize}. Use a whole number of bytes from 1 to ${MAX_WEBSOCKET_MESSAGE_SIZE}.`,
 		);
 		this.websocketHandlers.set(path, handler);
 		return this;

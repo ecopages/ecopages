@@ -55,6 +55,12 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 
 const attachedUpgradeServers = new WeakSet<NodeHttpServer>();
 
+/** What `ws` calls a message over `maxPayload`, and a frame too long for it to count. It closes with 1009 for both. */
+const OVER_LIMIT_ERROR_CODES: ReadonlySet<string> = new Set([
+	'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH',
+	'WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH',
+]);
+
 type ConnectionSettings = {
 	/** Takes the size of each message sent, for the heartbeat. */
 	sent: (byteLength: number) => void;
@@ -224,6 +230,7 @@ async function setupNodeWebSocketConnection(
 	const fail = (error: Error, isOverLimit: boolean) => {
 		appLogger.debug(`[WS:${kind}] connection error: ${error.message}`);
 		if (isOverLimit && !events.isRefusing) {
+			events.refuseMessages();
 			endedByMessageLimit = true;
 			warnOnce(
 				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes, or a text too long for a string. Set maxMessageSize on the route to change the limit. Logged once per route.`,
@@ -238,9 +245,8 @@ async function setupNodeWebSocketConnection(
 		try {
 			message = toIncomingMessage(data, isBinary);
 		} catch (error) {
-			fail(error as Error, true);
-			events.refuseMessages();
 			ws.close(1009);
+			fail(error as Error, true);
 			return;
 		}
 		const byteLength = message.kind === 'text' ? Buffer.byteLength(message.text) : message.data.byteLength;
@@ -248,7 +254,9 @@ async function setupNodeWebSocketConnection(
 			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
 		});
 		if (taken) return;
-		warnOnce(`[WS:${kind}] closed a connection that sent too much before onConnect finished.`);
+		warnOnce(
+			`[WS:${kind}] closed a connection that sent too much before onConnect finished: more than ${HELD_MESSAGES_LIMIT.count} messages or ${events.byteLimit} bytes. Logged once per route.`,
+		);
 		ws.close(1008, 'Too much data before the connection was ready');
 	});
 
@@ -260,7 +268,8 @@ async function setupNodeWebSocketConnection(
 	});
 
 	ws.on('error', (error) => {
-		fail(error, (error as NodeJS.ErrnoException).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH');
+		const { code } = error as NodeJS.ErrnoException;
+		fail(error, code !== undefined && OVER_LIMIT_ERROR_CODES.has(code));
 	});
 
 	try {

@@ -638,7 +638,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		client.send(new Uint8Array(17));
 
 		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-		expect(onClose.mock.calls[0][1].code).not.toBe(1009);
+		expect(onClose.mock.calls[0][1].code).toBe(1006);
 		expect(warn).not.toHaveBeenCalled();
 	});
 
@@ -649,16 +649,27 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 			HELD_MESSAGES_LIMIT.bytes,
 			0,
 			() => new Promise<void>(() => {}),
-			'sent too much before onConnect finished',
+			'sent too much before onConnect finished: more than 1000 messages or 1048576 bytes',
 		],
 	])('warns once per route about %s, however many clients do it', async (_name, limit, size, onConnect, text) => {
 		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		warn.mockClear();
 		const onClose = vi.fn();
-		const { port } = await serve({ maxMessageSize: limit, onConnect, onMessage: () => {}, onClose });
+		const handler: EcopagesWebSocketHandler = { maxMessageSize: limit, onConnect, onMessage: () => {}, onClose };
+		const server = createServer();
+		const routes = ['/ws', '/other'];
+		attachNodeHttpWebSocketUpgrades(server, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '',
+			websocketHandlers: new Map(routes.map((route) => [route, handler])),
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+		const { port } = server.address() as AddressInfo;
 
-		for (let visitor = 0; visitor < 3; visitor += 1) {
-			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		for (const route of [...routes, ...routes, ...routes]) {
+			const client = new WebSocket(`ws://127.0.0.1:${port}${route}`);
 			onTestFinished(() => client.terminate());
 			await once(client, 'open');
 			const closed = once(client, 'close');
@@ -667,10 +678,49 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 			await closed;
 		}
 
+		const warnings = warn.mock.calls.map(([message]) => String(message));
+		expect(warnings).toHaveLength(2);
+		for (const [index, route] of routes.entries()) {
+			expect(warnings[index]).toContain(`[WS:${route}]`);
+			expect(warnings[index]).toContain(text);
+			expect(warnings[index]).toContain('Logged once per route.');
+		}
+	});
+
+	it('tells onClose 1009 for a frame that declares more than 2^53-1 bytes, and warns', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		warn.mockClear();
+		const onClose = vi.fn();
+		const { socket, read } = await openRaw({ onMessage: () => {}, onClose });
+		await vi.waitFor(() => expect(read()).toContain('101'));
+
+		socket.write(Buffer.from([0x82, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]));
+		await vi.waitFor(() => expect(read()).toContain('\x88'));
+		socket.end();
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+		expect(onClose.mock.calls[0][1].code).toBe(1009);
 		expect(warn).toHaveBeenCalledOnce();
-		expect(warn.mock.calls[0][0]).toContain('[WS:/ws]');
-		expect(warn.mock.calls[0][0]).toContain(text);
-		if (size) expect(warn.mock.calls[0][0]).toContain('maxMessageSize');
+	});
+
+	it('passes on no held message once a later one is over the limit, while the client has not left', async () => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn();
+		const onError = vi.fn();
+		const { socket, read } = await openRaw(
+			{ maxMessageSize: 16, onConnect: () => ready.promise, onMessage, onError },
+			{ allowHalfOpen: true },
+		);
+		await vi.waitFor(() => expect(read()).toContain('101'));
+		const tooLarge = Buffer.concat([Buffer.from([0x82, 0x91, 0, 0, 0, 0]), Buffer.alloc(17)]);
+
+		socket.write(Buffer.concat([textFrame, tooLarge]));
+		await vi.waitFor(() => expect(read()).toContain('\x88'));
+		ready.resolve();
+
+		await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+		expect(onMessage).not.toHaveBeenCalled();
 	});
 
 	it('warns once per route about clients that do not read, however many there are', async () => {
@@ -1404,7 +1454,10 @@ describe.each([
 			};
 			return {
 				onMessage: (socket, message) => console.log('message ' + message.text),
-				onError: (_socket, error) => console.log('error ' + error.code),
+				onError: (socket, error) => {
+					console.log('error ' + error.code);
+					socket.close(4001);
+				},
 				onClose: (_socket, event) => console.log('closed ' + event.code),
 			};
 		})()`);

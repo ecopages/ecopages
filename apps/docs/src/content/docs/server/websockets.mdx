@@ -185,7 +185,7 @@ export const upload = defineWebSocket({
 });
 ```
 
-The limit counts bytes, not characters, of the whole message, its fragments together. It bounds one message, not the number of connections or what they hold together. A client that sends the same message again after reconnecting is closed again. Send large files over HTTP.
+The limit counts bytes, not characters, of the whole message, its fragments together. It bounds one message, not the number of connections or what they hold together. A client that sends the same message again after reconnecting is closed again. Send large files over HTTP. Other protocol errors, such as invalid UTF-8 or too many fragments, reach `onClose` with code 1006.
 
 While an async `onConnect` runs, all held messages together are limited to 1 MiB, or to the route's limit if that is larger.
 

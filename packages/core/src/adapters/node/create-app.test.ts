@@ -444,7 +444,7 @@ describe('EcopagesApp route registration', () => {
 			const { app } = createTestApp();
 
 			expect(() => app.websocket('/ws', { maxMessageSize: size as number })).toThrow(
-				`Invalid "maxMessageSize" of app.websocket("/ws"): ${size}. Use a whole number of bytes from 1 to 536870888.`,
+				`Invalid "maxMessageSize" of app.websocket("/ws"): ${typeof size === 'string' ? `"${size}"` : size}. Use a whole number of bytes from 1 to 536870888.`,
 			);
 		},
 	);

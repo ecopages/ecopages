@@ -259,7 +259,8 @@ export class HeldWebSocketEvents {
 	private messages: Array<() => void> = [];
 	private bytes = 0;
 	private events: Array<() => void> = [];
-	private readonly byteLimit: number;
+	/** The bytes of messages it holds at most. */
+	readonly byteLimit: number;
 
 	/** @param maxMessageSize - The largest message of the connection, so that one such message can always be held. */
 	constructor(maxMessageSize: number) {

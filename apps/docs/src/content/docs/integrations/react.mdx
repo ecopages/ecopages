@@ -100,7 +100,7 @@ export default eco.page({
 ```
 
 - Node built-ins and `.server` modules never reach the browser. Code the browser needs that uses one fails the build, which names the import and where it is used. Move that code into a `.server` module and call it from a server-only option.
-- One module can hold server and browser helpers. An export that uses a server-only import and that no browser code uses is `undefined` in the browser.
+- One module can hold server and browser helpers. An export that uses a server-only import has no code in the browser. When browser code uses it, the build fails and names it; in development, calling it throws.
 - A package that needs a server, such as a database client, is found by the build only when it uses a Node built-in. Import it in a `.server` module.
 - A page that hydrates sends everything `props` returns to the browser. Return the fields the page shows, not a whole session.
 - A top-level call the browser needs for its effect, such as `customElements.define()`, must be a statement of its own. `const registered = register()` is removed when only server-only options use `registered`.

@@ -15,6 +15,8 @@ export type WalkImportsContext = {
 	strippedBindings: Map<string, string>;
 	/** Receives each import declaration that gets an edit. */
 	editedImports: Set<unknown>;
+	/** Receives each `import()` and `require()` that gets an edit, mapped to its specifier. */
+	strippedCalls: Map<unknown, string>;
 };
 
 function pruneForbiddenSpecifier(
@@ -83,6 +85,7 @@ function handleImportExpression(node: any, ctx: WalkImportsContext): boolean {
 			`Forbidden dynamic import('${specifier}')`,
 			'Promise.resolve({})',
 		);
+		ctx.strippedCalls.set(node, specifier);
 	}
 	return true;
 }
@@ -96,6 +99,7 @@ function handleRequireCall(node: any, ctx: WalkImportsContext): void {
 	const specifier = arg.value;
 	if (isServerOnlySpecifier(specifier)) {
 		pruneForbiddenSpecifier(node, ctx, specifier, `Forbidden require('${specifier}')`, '({})');
+		ctx.strippedCalls.set(node, specifier);
 	}
 }
 
@@ -110,6 +114,8 @@ export function collectImportTransformEdits(program: any, ctx: Omit<WalkImportsC
 		if (node.type === 'ImportDeclaration') {
 			return handleImportDeclaration(node, fullCtx);
 		}
+
+		if (node.exportKind === 'type' && node.source) return true;
 
 		if (node.type === 'ExportNamedDeclaration' && node.source) {
 			return handleExportNamedDeclaration(node, fullCtx);

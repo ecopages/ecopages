@@ -8,6 +8,7 @@ import { checkPotentialClientRoot } from './reachability-client-roots.ts';
 import { getExportedName, isExplicitlyRequestedExport } from './reachability-export-names.ts';
 import type { RequestedExports } from './reachability-export-names.ts';
 import { collectLexicalDeclarations, walkScopedReferences } from './scope-walk.ts';
+import { createServerOnlyExport } from './server-only-export.ts';
 
 export type StrippedImportCleanupInput = {
 	program: any;
@@ -19,6 +20,8 @@ export type StrippedImportCleanupInput = {
 	strippedBindings: ReadonlyMap<string, string>;
 	/** Import declarations the boundary already edits. */
 	editedImports: ReadonlySet<unknown>;
+	/** The `import()` and `require()` calls the boundary removes, mapped to their specifier. */
+	strippedCalls: ReadonlyMap<unknown, string>;
 	/** Exports that browser importers of this module are known to use. */
 	requestedExports?: RequestedExports;
 	/** Functions of the framework whose top-level call is a client root. */
@@ -40,6 +43,8 @@ type TopLevelUnit = {
 	keptReferences: Map<string, any>;
 	/** Every free name the statement references, including inside the stripped subtrees. */
 	allReferences: Set<string>;
+	/** The first removed `import()` or `require()` outside the stripped subtrees. */
+	strippedCall?: any;
 };
 
 const DECLARATION_TYPES = new Set(['VariableDeclaration', 'FunctionDeclaration', 'ClassDeclaration']);
@@ -88,16 +93,28 @@ function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevel
 	collectLexicalDeclarations(statement, names);
 	const keptReferences = new Map<string, any>();
 	const allReferences = new Set<string>();
+	let strippedCall: any;
 
 	walkScopedReferences(statement, { onReference: (name) => allReferences.add(name) });
 	walkScopedReferences(statement, {
 		onReference: (name, node) => {
 			if (!keptReferences.has(name)) keptReferences.set(name, node);
 		},
-		onNode: (node) => input.strippedNodes.has(node),
+		onNode: (node) => {
+			if (input.strippedNodes.has(node)) return true;
+			if (input.strippedCalls.has(node)) strippedCall ??= node;
+			return false;
+		},
 	});
 
-	return { statement, names, keptReferences, allReferences, ...classifyStatement(statement, names, input) };
+	return {
+		statement,
+		names,
+		keptReferences,
+		allReferences,
+		strippedCall,
+		...classifyStatement(statement, names, input),
+	};
 }
 
 /**
@@ -147,7 +164,10 @@ function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanup
 		for (const unit of candidates) {
 			if (removed.has(unit)) continue;
 			const references = [...unit.keptReferences.keys()];
-			if (references.some((name) => input.strippedBindings.has(name) || removedNames.has(name))) {
+			if (
+				unit.strippedCall ||
+				references.some((name) => input.strippedBindings.has(name) || removedNames.has(name))
+			) {
 				removed.add(unit);
 				for (const name of unit.names) removedNames.add(name);
 				changed = true;
@@ -158,7 +178,8 @@ function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanup
 }
 
 /**
- * Removes a declaration, or replaces it with `undefined` bindings when the module still exports its names.
+ * Removes a declaration, or replaces it with functions that throw when the module still exports its names
+ * ({@link createServerOnlyExport}).
  */
 function createRemovalEdit(unit: TopLevelUnit, exportedLocals: ReadonlySet<string>): SourceEdit {
 	const statement = unit.statement;
@@ -166,7 +187,7 @@ function createRemovalEdit(unit: TopLevelUnit, exportedLocals: ReadonlySet<strin
 	if (!keepsNames) return { start: statement.start, end: statement.end, replacement: '' };
 
 	const target = unit.kind === 'exported-declaration' ? statement.declaration : statement;
-	const bindings = [...unit.names].map((name) => `${name} = undefined`).join(', ');
+	const bindings = [...unit.names].map((name) => `${name} = ${createServerOnlyExport(name)}`).join(', ');
 	return { start: target.start, end: target.end, replacement: `const ${bindings};` };
 }
 
@@ -186,17 +207,21 @@ function assertNoStrippedBindingReferences(
 	browserUnits: Iterable<TopLevelUnit>,
 	input: StrippedImportCleanupInput,
 ): void {
-	let first: { name: string; node: any } | undefined;
+	let first: { use: string; node: any } | undefined;
+	const add = (use: string, node: any) => {
+		if (!first || node.start < first.node.start) first = { use, node };
+	};
 	for (const unit of browserUnits) {
 		for (const [name, node] of unit.keptReferences) {
-			if (input.strippedBindings.has(name) && (!first || node.start < first.node.start)) first = { name, node };
+			const specifier = input.strippedBindings.get(name);
+			if (specifier !== undefined) add(`'${name}' (imported from '${specifier}')`, node);
 		}
+		if (unit.strippedCall) add(`An import of '${input.strippedCalls.get(unit.strippedCall)}'`, unit.strippedCall);
 	}
 	if (!first) return;
 
-	const specifier = input.strippedBindings.get(first.name);
 	throw new Error(
-		`[Ecopages Client Graph] '${first.name}' (imported from '${specifier}') is used at ${input.filename}:${toLineColumn(input.source, first.node.start)}, but that import is server-only and the browser build removes it. Use it only in server-only Page options such as middleware or props, or in code the browser module does not reach. A layout entry's props factory is server-only only when the entry is written inline in eco.page({ layout }), not when it is declared in a variable. To use server code in the browser's render path, move it into a '.server' module and call it only from those options.`,
+		`[Ecopages Client Graph] ${first.use} is used at ${input.filename}:${toLineColumn(input.source, first.node.start)}, but that import is server-only and the browser build removes it. Use it only in server-only Page options such as middleware or props, or in code the browser module does not reach. A layout entry's props factory is server-only only when the entry is written inline in eco.page({ layout }), not when it is declared in a variable. To use server code in the browser's render path, move it into a '.server' module and call it only from those options.`,
 	);
 }
 
@@ -210,10 +235,11 @@ function assertNoStrippedBindingReferences(
  * it, and the requests are unknown for imports through a path alias. Declarations those roots reach are needed too.
  *
  * A declaration that is not needed is removed when only removed code used it, or when it uses a
- * stripped binding or another removed declaration; the check repeats until nothing else changes.
+ * stripped binding, a server-only `import()` or `require()`, or another removed declaration; the check
+ * repeats until nothing else changes.
  * Removal ignores side effects of the declaration's initializer, so code that must run in the
- * browser belongs in a statement of its own. An exported name keeps its binding, set to
- * `undefined`. An import only removed code used is removed too, so its module stays out of the
+ * browser belongs in a statement of its own. An exported name keeps its binding, a function that throws
+ * ({@link createServerOnlyExport}). An import only removed code used is removed too, so its module stays out of the
  * browser graph. A needed statement, or an `export { ... }`, that still uses a stripped binding
  * throws, naming the binding, its import specifier and the `line:column` of the use.
  */

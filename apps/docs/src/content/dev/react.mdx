@@ -161,7 +161,7 @@ What that leaves in the browser:
 - **Bare imports** (`import 'x'`) have no binding to test, so they stay. Only `.server` modules and Node builtins are removed. A server-only bare import belongs in a `.server` module.
 - **Stylesheet imports** become empty modules; core delivers the CSS.
 - **MDX** is compiled by the MDX loader and never passes the boundary, so its bare imports stay too.
-- **Legacy exports** `getMetadata`, `getStaticProps` and `getStaticPaths` are never browser roots. An exported name keeps its binding, set to `undefined`.
+- **Legacy exports** `getMetadata`, `getStaticProps` and `getStaticPaths` are never browser roots. An exported name keeps its binding, a function that throws.
 
 What the boundary adds, because it depends on React's builds:
 

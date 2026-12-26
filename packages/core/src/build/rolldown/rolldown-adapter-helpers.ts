@@ -41,6 +41,7 @@ import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
 import { createInstalledModuleLocationPlugin, LOCATION_HASH } from './installed-module-location-plugin.ts';
+import { createServerOnlyExportGuardPlugin } from './server-only-export-guard-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createAssetModulePlugins } from './asset-module-plugin.ts';
@@ -48,7 +49,11 @@ import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
 import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
-import { isDeclaredAppPackageImport, isWorkspacePackageImport } from './app-package-declarations.ts';
+import {
+	isDeclaredAppPackageImport,
+	isOwnPackageDependency,
+	isWorkspacePackageImport,
+} from './app-package-declarations.ts';
 import type {
 	BuildDependencyGraph,
 	BuildFormat,
@@ -177,9 +182,9 @@ function buildLoadedExtensions(options: BuildOptions): string[] {
  * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
  * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
  *
- * The output resolves a bare specifier as the app does. A module of an installed package that the graph bundles may
- * have another version of the package installed beside it, and then names that file by its path
- * ({@link namesInstalledFile}), so it gets what the package itself loads.
+ * The output resolves a bare specifier as the app does. A module that the graph bundles from another package, installed or
+ * linked ({@link isOwnPackageDependency}), may have another version of the package installed beside it, and then names
+ * that file by its path ({@link namesInstalledFile}), so it gets what its package itself loads.
  */
 function createDeclaredPackageExternalPlugin(
 	options: BuildOptions,
@@ -194,6 +199,13 @@ function createDeclaredPackageExternalPlugin(
 		COMPILED_SOURCE_FILE.test(file) ||
 		loadedExtensions.some((extension) => file.toLowerCase().endsWith(extension)) ||
 		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
+	const isBundled = (file: string, importingFile: string | undefined) =>
+		file.includes('?') ||
+		isCompiled(file.replace(/#.*$/u, '')) ||
+		(isInstalledCompiledModule(file) && needsBuild.reaches(file)) ||
+		(file.endsWith('.json') && importingFile !== undefined && isInstalledCompiledModule(importingFile));
+	const mayHaveOwnVersion = (id: string, importingFile: string) =>
+		isInstalledCompiledModule(importingFile) || isOwnPackageDependency(id, importingFile, contextRoot);
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	const namesDeclaredPackage = (id: string) =>
 		isPackageImport(id, contextRoot) &&
@@ -210,11 +222,9 @@ function createDeclaredPackageExternalPlugin(
 				const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
 				if (resolved === null) return { id, external: true };
 				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
-				const file = fromRolldownModuleId(resolved.id);
-				if (file.includes('?') || isCompiled(file.replace(/#.*$/u, ''))) return resolved;
-				if (isInstalledCompiledModule(file) && needsBuild.reaches(file)) return resolved;
-				if (importer && isInstalledCompiledModule(fromRolldownModuleId(importer).replace(/\?.*$/u, ''))) {
-					if (file.endsWith('.json')) return resolved;
+				const importingFile = importerFile(importer)?.replace(/\?.*$/u, '');
+				if (isBundled(fromRolldownModuleId(resolved.id), importingFile)) return resolved;
+				if (importingFile !== undefined && mayHaveOwnVersion(id, importingFile)) {
 					const ofApp = await this.resolve(id, appImporter, { ...extraOptions, skipSelf: true });
 					if (ofApp?.id !== resolved.id) return this.resolve(resolved.id, importer, extraOptions);
 				}
@@ -879,6 +889,7 @@ async function buildRolldownInputPlugins(
 		assetModules.beforeApp,
 		...appPlugins,
 		assetModules.afterApp,
+		...(options.environment === 'browser' ? [createServerOnlyExportGuardPlugin()] : []),
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [

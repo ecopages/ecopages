@@ -10,7 +10,13 @@ import { applySourceEdits } from './source-edits.ts';
 import { planStrippedImportCleanup } from './stripped-import-cleanup.ts';
 
 export type RemoveServerOnlyCodeOptions = {
-	/** The exports the module's importers use; without it every export is kept. */
+	/**
+	 * The exports the module's importers use, when the build knows them.
+	 *
+	 * @remarks
+	 * Without it, a named export that needs a server-only import becomes a function that throws when the browser calls
+	 * it. A production build that finds browser code using one fails and names it.
+	 */
 	requestedExports?: RequestedExports;
 	/** The parse of `source`, when the caller already has it. The caller then handles its errors. */
 	program?: ParseResult['program'];
@@ -43,11 +49,13 @@ export function removeServerOnlyCode(
 
 	const strippedBindings = new Map<string, string>();
 	const editedImports = new Set<unknown>();
+	const strippedCalls = new Map<unknown, string>();
 	const importEdits = collectImportTransformEdits(program, {
 		filename,
 		reachability,
 		strippedBindings,
 		editedImports,
+		strippedCalls,
 	});
 	const pageCode = collectServerOnlyPageCode(program);
 	const cleanupEdits = planStrippedImportCleanup({
@@ -57,6 +65,7 @@ export function removeServerOnlyCode(
 		strippedNodes: pageCode.strippedNodes,
 		strippedBindings,
 		editedImports,
+		strippedCalls,
 		requestedExports,
 		clientRootCallees,
 	});

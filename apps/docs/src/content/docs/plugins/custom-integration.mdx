@@ -414,7 +414,7 @@ export class CustomIntegration extends IntegrationPlugin {
 
 `compileJsx` is your own compiler. Keep this order: each `transform` gets the module as the one before left it, and the first two read the `eco.page()` call and the imports as the author wrote them. A compiler that reads the file in `onLoad` runs before every `transform`, so call `removeServerOnlyCode` in it, before you compile.
 
-`removeServerOnlyCode` returns the browser code and its source map, or `undefined` when there is nothing to remove. A server-only import that browser code needs fails the build and names the import, and so does a module that does not parse. If a function of your framework loads code at the top level of a module, name it in the `clientRootCallees` option, so what it calls is kept.
+`removeServerOnlyCode` returns the browser code and its source map, or `undefined` when there is nothing to remove. Code that a browser module cannot do without and that needs a server-only import fails the build, which names the import and where it is used, and so does a module that does not parse. Another export that needs one becomes a function that throws, and the build fails and names the export when browser code uses it. If a function of your framework loads code at the top level of a module, name it in the `clientRootCallees` option, so what it calls is kept.
 
 `createForeignBoundaryPlugin` replaces the imports of foreign Components with components of yours that keep the HTML the server sent. `custom-integration/foreign-boundary` is a browser module of your package with three exports:
 

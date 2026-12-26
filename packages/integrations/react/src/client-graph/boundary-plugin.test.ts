@@ -736,11 +736,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			expect(transformed).toContain("const dynamicUndeclared = import('left-pad');");
 			expect(transformed).toContain("const dynamicDeclared = import('@tanstack/react-table');");
 
-			/**
-			 * True forbidden dependencies (like `node:fs`) dynamically imported are stubbed
-			 * to prevent hydration crashes if they are unreachable.
-			 */
-			expect(transformed).toContain('const dynamicFs = Promise.resolve({});');
+			expect(transformed).not.toContain('node:fs');
 
 			/**
 			 * require is strictly matched out if it's node.

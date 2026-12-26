@@ -112,7 +112,7 @@ export function buildTopLevelIndex(
 			continue;
 		}
 
-		if (statement.type === 'ExportAllDeclaration' && statement.source) {
+		if (statement.type === 'ExportAllDeclaration' && statement.exportKind !== 'type') {
 			index.clientRoots.push(statement);
 		}
 	}

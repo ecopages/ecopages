@@ -108,17 +108,6 @@ function visitExportNamed(node: any, ctx: TraversalContext): boolean {
 function visitCallExpression(node: any, ctx: TraversalContext): void {
 	if (node.callee?.type !== 'Identifier') return;
 
-	if (node.callee.name === 'dynamic') {
-		const arg = node.arguments[0];
-		if (arg && (arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression')) {
-			const body = arg.body;
-			if (body.type === 'ImportExpression' && body.source.type === 'Literal') {
-				markImportReachable(ctx.reachableImports, body.source.value as string, '*');
-			}
-		}
-		return;
-	}
-
 	if (node.callee.name === 'require') {
 		const arg = node.arguments?.[0];
 		if (arg && (arg.type === 'StringLiteral' || arg.type === 'Literal') && typeof arg.value === 'string') {

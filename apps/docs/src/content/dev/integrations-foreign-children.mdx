@@ -172,13 +172,13 @@ An Integration that hydrates compiles its Pages and Islands for the browser from
 - **Page options.** The `cache`, `middleware`, `dependencies`, `metadata`, `props` and `paths` options of an `eco.page()` call are removed, and the `props` factory of each Layout entry written inline in `layout`.
 - **What only they used.** Top-level declarations and imports that only removed code referenced are removed (`stripped-import-cleanup.ts`).
 
-It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
+It throws when browser code needs a server-only import, naming the binding and where it is used. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
 
 - the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.page()`, `eco.component()` or `eco.layout()` call, less the `props` factory of an inline Layout entry;
 - a top-level call of a function in `clientRootCallees`, which React sets to `dynamic` and Solid to `lazy`;
 - an `export * from`.
 
-`requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.
+`requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them. Without the option, and for the other exports of a module with client roots, a named export that needs a server-only import becomes a function that throws when it is called (`createServerOnlyExport`), since the module cannot tell whether browser code uses it. The bundler can: a production build fails and names such an export when it is still there after tree shaking (`server-only-export-guard-plugin.ts`). An entry and a module behind a dynamic `import()` keep all their exports, so theirs are not judged.
 
 ### Foreign Components in browser modules
 

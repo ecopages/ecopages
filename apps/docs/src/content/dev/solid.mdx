@@ -13,120 +13,137 @@ sources:
 
 `@ecopages/solid` renders Solid 2 Pages, Layouts and Components on the server and hydrates them in the browser.
 
+The model: the server writes each hydrating tree inside a **root** element that describes itself, and one static script hydrates every root it finds. A root is a Page with its Layouts, or an Island. Everything outside a root is static HTML.
+
 ## What it plugs into core
 
-| Contract                  | Solid                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| Plugin name / extensions  | `solid` / `['.tsx']` by default; `extensions` replaces it                                      |
-| Renderer                  | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry                 |
-| `bundlesPageDependencies` | `true`                                                                                         |
-| Build plugins             | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment            |
-| Global dependencies       | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
+| Contract | Solid |
+| --- | --- |
+| Plugin name / extensions | `solid` / `['.tsx']` by default; `extensions` replaces it |
+| Renderer | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry |
+| `bundlesPageDependencies` | `true` |
+| Build plugins | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment |
+| Global dependencies | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
 
-An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, such as those of the Dev Toolbar in this repository, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
+An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`). `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is imported.
 
 ## Folders
 
-| Folder             | What it holds                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `root/`            | the self-describing root element, its payload, its assets and the static bootstrap; nothing in it knows Solid  |
-| `solid-internals/` | everything that reads what Solid writes, or its `_$HY` state                                                  |
-| `build/`           | compiler plugins                                                                                              |
-| `render/`          | the renderer                                                                                                  |
-| `browser/`         | the modules the browser loads                                                                                 |
+| Folder | What it holds |
+| --- | --- |
+| `root/` | the root element, its payload, its assets and the static bootstrap; nothing in it knows Solid |
+| `solid-internals/` | everything that reads what Solid writes, or its `_$HY` state |
+| `build/` | compiler plugins |
+| `render/` | the renderer |
+| `browser/` | the modules the browser loads |
+| `dev/` | HMR and the development build |
 
-Solid documents little of the markup and state in `solid-internals/`. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed Solid version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned, since its output has to match the runtime.
+Solid documents little of what `solid-internals/` reads. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned, since its output has to match the runtime.
 
 ## Compiling
 
-- `removeServerOnlyCode` of `@ecopages/core/integration/browser-graph` runs first, on the source as the author wrote it, with `lazy` as a client root.
-- `createForeignBoundaryPlugin` runs next. It has to see the imports before the compiler changes the JSX that reads them.
-- The compiler runs with `hydratable` for both environments, so the server and the browser number the elements alike. Source maps go through both steps.
-- `@solidjs/compiler` is a native build tool. It loads when the first file compiles, and `build-only-packages.json` keeps it out of a production start.
+- `removeServerOnlyCode` runs first, on the source as written, with `lazy` as a client root.
+- `createForeignBoundaryPlugin` runs next: it has to see the imports before the compiler changes the JSX that reads them.
+- The compiler runs with `hydratable` for both environments, so server and browser number elements alike. Source maps go through both steps.
+- `@solidjs/compiler` is a native build tool. It loads at the first compile, and `build-only-packages.json` keeps it out of a production start.
 
 ## Roots
 
-A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script of its own. Core links the script, and preloads the module of a root, only where the HTML names one (`requiredElementAttribute`).
+A root is an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script. Core links the script, and preloads a root's module, only where the HTML names one (`requiredElementAttribute`).
 
-- **Which Pages.** `HydratesPage` decides for one Page whether it is a root, from the `hydratePages` option. Otherwise the Page renders like a static Layout.
-
-- **Payload.** The Page's props and the props of each Layout. A Page's `render` gets no `locals`, so none can reach it. An Island carries its own props without `children`, and whether it had any. The payload is JSON, so in development `assertPropsReachBrowser` fails for a prop that JSON drops or changes (`findLostInJson` of core), and names it. It checks Pages, and Components a document of this process has as a root (`isRootOfDocument`): one that only `ctx.renderPartial` renders is static in production and takes any prop.
+- **Which Pages.** `HydratesPage` decides from the `hydratePages` option whether a Page is a root. Otherwise it renders like a static Layout.
+- **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
+- **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks Pages and Components a document of this process has as a root (`isRootOfDocument`); one only `ctx.renderPartial` renders is static in production and takes any prop.
 - **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree.
-- **Outside a root.** A Solid Layout or Html template that is not in one render with the Page renders without hydration keys.
-- **Several roots.** Solid marks its state done after the first hydration and renders later roots anew, so `reopenHydration` clears the mark before each one. Once hydration ends, `forgetHydrationData` drops the server data of the root by its render id, because the next document uses the same ids. The roots of a document hydrate in one task, once the last of their modules arrived, or two seconds after the first one; a later root then hydrates when its module arrives. Solid replays the clicks made before hydration and then stops recording them for the whole document, so a root that hydrates later may lose its own.
+- **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
+- **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
 
-- **The document stays outside.** A root is inside `<body>`, where a browser drops a second `<html>`, `<head>` or `<body>`, and Solid would look for an element that is not there. `assertLeavesDocumentToHtml` reads the HTML of a Page and fails with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports the same error and drops the frame, since the status is already sent. `assertDocumentHead` fails for an Html template without `<head>`, where core writes the bootstrap script.
+**Several roots in one document.** Solid marks its state done after the first hydration and renders later roots anew:
+
+- `reopenHydration` clears the mark before each root.
+- `forgetHydrationData` drops a root's server data by its render id once hydration ends, since the next document uses the same ids.
+- The roots hydrate in one task, once the last module arrived, or two seconds after the first; a later root hydrates when its module arrives.
+- Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own.
 
 ## Islands and Foreign Children
 
-**An Island** is a Solid Component that another Integration renders. It becomes a root of kind `component`, and its element is the Island Host, when the app's browser build has its module. Without one it is plain HTML with no root. In production that is a Component only `ctx.renderPartial` renders. The dev server serves every module, so there each partial has a root. A partial's root hydrates only at the next client navigation.
+**An Island** is a Solid Component another Integration renders. It is a root of kind `component` and its element is the Island Host, when the app's browser build has its module. Without one it is plain HTML: in production, a Component only `ctx.renderPartial` renders. The dev server serves every module, so there each partial has a root, which hydrates at the next client navigation.
 
-**Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element as it is.
+**Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element.
 
 ### Declared islands
 
-`eco.component({ island })` makes a Component a root of its own where the tree around it does not hydrate ([Islands and hydration](/dev/islands-hydration#declared-islands)). The renderer asks Solid itself, with `isHydratable` at the place of the Component. So it is one in a static Page, Layout or Html template, and also in the children a hydrating Page gives to a Foreign Child. Elsewhere it renders in place, and `warnIslandInPlace` says so in development.
+`eco.component({ island })` makes a Component a root where the tree around it does not hydrate ([Islands and hydration](/dev/islands-hydration#declared-islands)).
 
-The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build. An Island with children, or with a prop that JSON changes, fails in production too.
-
-A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-trigger` in place of `data-eco-root-module`. `./late-bootstrap` imports no Solid, and no module this package shares, because a production build puts those in one chunk with an import of Solid. It binds the triggers with `startLateIslands` of core, and imports `./bootstrap` when one fires. Solid replays recorded events in order and stops at one whose element is not hydrated, so `dropEventsIn` takes out those inside roots that still wait. Core replays the clicks it held for a root in one go, and `flushBetweenReplays` lets Solid apply each one before the next.
+- **Where.** The renderer asks Solid (`isHydratable`) at the place of the Component. So it is a root in a static Page, Layout or Html template, and in the children a hydrating Page gives a Foreign Child. Elsewhere it renders in place, and `warnIslandInPlace` says so in development.
+- **Build.** The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build.
+- **Checks.** An Island with children, or with a prop JSON changes, fails in production too.
+- **Triggers.** A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-trigger` instead of `data-eco-root-module`. `./late-bootstrap` binds them with `startLateIslands` of core and imports `./bootstrap` when one fires. It imports no Solid, and no module this package shares, because a production build puts those in one chunk that imports Solid.
+- **Held events.** Solid replays recorded events in order and stops at one whose element is not hydrated, so `dropEventsIn` removes those inside waiting roots. Core replays the clicks it held for a root in one go, and `flushBetweenReplays` lets Solid apply each before the next.
 
 ### Foreign Children
 
 **A Foreign Child** is a Component of another Integration in a Solid tree.
 
-- *Server.* `SolidRenderer` puts core's token in an `<eco-foreign-subtree>` in the tree. Its Solid children render at once with `renderChildren`, inside the running render, so they read its context. They have no hydration keys, so Solid Components among them stay static in the browser. If they wait for async content, the subtree throws Solid's `NotReadyError` and the nearest `<Loading>` waits. A `<Loading>` inside those children cannot wait on its own and fails with an error that says where to put it.
-- *Browser.* `./foreign-boundary` claims the element while Solid hydrates and keeps its HTML by Component and props.
-- *Rendered again.* When Solid renders the subtree later, such as in a `<Show>` that opens again, it gets the server HTML anew. Subtrees with the same Component and props have the same HTML except for their children. The server therefore puts marks around the children, and the browser takes the old ones out and renders the children of this place there, which then respond. A Foreign Child among those children has no HTML of its own and stays empty. A custom element starts again. A React island stays static, since nothing hydrates it there. The subtree is empty, and development logs a warning, when the server never rendered these props, when they hold a value `describeProps` cannot compare, such as a function, and when the owner dropped the marks.
+- **Server.** `SolidRenderer` puts core's token in an `<eco-foreign-subtree>`. Its Solid children render at once with `renderChildren`, inside the running render, so they read its context.
+- **Those children** have no hydration keys, so Solid Components among them stay static in the browser.
+- **Async children** make the subtree throw `NotReadyError`, and the nearest `<Loading>` waits. A `<Loading>` inside them cannot wait on its own and fails with an error that says where to put it.
+- **Browser.** `./foreign-boundary` claims the element while Solid hydrates and keeps its HTML by Component and props.
 
-`./eco-embed` passes `children` on as a getter, because Solid renders them when they are read.
+**Rendered again** (a `<Show>` that reopens), the subtree gets the server HTML anew:
+
+- Subtrees with the same Component and props have the same HTML except their children. The server marks the children, and the browser takes the old ones out and renders this place's children, which respond.
+- A Foreign Child among those children has no HTML of its own and stays empty. A custom element starts again. A React island stays static.
+- The subtree is empty, with a development warning, when the server never rendered these props, when a value cannot be compared by `describeProps` (a function), or when the owner dropped the marks.
+
+`./eco-embed` passes `children` as a getter, because Solid renders them when read.
 
 ## Development
 
-`createSolidDevTransformContributor` claims Solid's modules, and any module in the variant of the Foreign Boundary. It declares the packages the bootstrap and the compiled modules import, so the dev server builds them together and the browser loads one Solid.
+`createSolidDevTransformContributor` claims Solid's modules and any module in the variant of the Foreign Boundary. It declares the packages the bootstraps and compiled modules import, so the dev server builds them together and the browser loads one Solid.
 
-**Packages with uncompiled JSX.** A workspace or linked package may ship its `.tsx` as written. The dev server [prebundles](/dev/dev-server#the-vendor-graph) packages without the app's build plugins, so the contributor adds Solid's browser plugins to that build: the package's server-only code is removed and its JSX compiled, as in production.
-
-**An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place, and the state outside the components that changed stays. A Page, a Layout, or a module that exports anything else reloads the document. An edit to a React module reloads a Solid Page that shows it as static HTML, a rule that is core's ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
-
-- `exportsOnlyComponents` reads the exports from the syntax tree. A component is a function with a capitalized name or an `eco.component`.
-- `prepareRefresh` moves the `render` of each `eco.component` to a named function, because Solid's refresh transform registers only those, and calls it through `createComponent`, because its runtime replaces nothing else. The transform and the compiler run after it.
-- `./refresh` gives Solid's refresh runtime the `import.meta.hot` object it expects, on top of core's HMR handlers. When Solid refuses an update, the handler declines it and the page reloads.
-- An edit that changes only another option of an `eco.component`, such as `dependencies`, updates in place too, so its effect shows on the next load.
-
-**One instance of a module.** `./development-bootstrap` stands for `./bootstrap` under `ecopages dev`. A root names its module without a version, so its markup stays the same after an edit, while other modules import that module with one. The development bootstrap imports the versioned URL, from the preload link (`findVersionedUrl` of `@ecopages/core/dev-client`). Two instances would share one hot module object, and an edit would reach only the last. When the server refuses the URL as outdated, the page reloads.
-
-**Solid's development build.** The refresh runtime needs it, but the dev server resolves packages without the `development` condition. `createDevelopmentBuildPlugin` resolves each entry of Solid with and without that condition and serves the development file for the other. It reads the `exports` of the packages, so it knows no file name.
+- **Uncompiled packages.** A workspace or linked package may ship `.tsx`. The dev server [prebundles](/dev/dev-server#the-vendor-graph) packages without the app's plugins, so the contributor adds Solid's browser plugins there.
+- **An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place and keeps outside state. A Page, a Layout or a module that exports anything else reloads. A Page that does not hydrate reloads too.
+- **React module on a Solid Page.** An edit reloads a Page that shows it as static HTML, a core rule ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
+- **Refreshable.** `exportsOnlyComponents` reads the exports from the syntax tree. A component is a function with a capitalized name or an `eco.component`.
+- **`eco.component`.** `prepareRefresh` moves its `render` to a named function, which Solid's refresh registers, and calls it through `createComponent`, which its runtime can replace. The transform and compiler run after it.
+- **Runtime.** `./refresh` gives Solid's refresh the `import.meta.hot` it expects, over core's HMR handlers. A refused update reloads.
+- **Other options.** An edit to `dependencies` alone updates in place, so it shows on the next load.
+- **One instance.** `./development-bootstrap` stands for `./bootstrap`. A root names its module without a version, so its markup survives an edit, while other modules import a versioned URL. The bootstrap imports that URL from the preload link (`findVersionedUrl`). If the server refuses it as outdated, the page reloads.
+- **Solid's development build.** The refresh runtime needs it, but the dev server resolves without the `development` condition. `createDevelopmentBuildPlugin` resolves each Solid entry both ways and serves the development file.
 
 ## Finished renders
 
 `renderFinished` waits for all async content. Solid gives an aborted render no HTML, so there are three endings:
 
-- **Time limit.** The view renders again without waiting. Each `<Loading>` that still waits shows its fallback, the browser renders its content, and the error is reported once. Content outside every `<Loading>` that is still pending fails the Page.
-- **The visitor left.** The render rejects with the reason of `delivery.clientSignal`, and nothing renders again. For a visitor who left before the render, nothing renders at all.
-- **An error.** Outside every boundary it fails the Page with the error as thrown, so an `HttpError` keeps its status. Inside one, Solid renders the fallback and core gets the error.
+| Ending | What happens |
+| --- | --- |
+| Time limit | the view renders again without waiting; each waiting `<Loading>` shows its fallback, the browser renders its content, and the error is reported once. Pending content outside every `<Loading>` fails the Page |
+| The visitor left | the render rejects with the reason of `delivery.clientSignal`; nothing renders again, and nothing at all if they left before |
+| An error | outside every boundary it fails the Page with the error as thrown, so an `HttpError` keeps its status; inside one, Solid renders the fallback and core gets the error |
 
-If a view throws in its first pass, `renderToStream` throws too and leaves any `<Loading>` content that already waits running. That content rejects later with nobody to listen, which ends a Node process. `guardView` catches the error inside the pass instead, and the render ends through its signal. Streamed renders use it too.
+If a view throws in its first pass, `renderToStream` throws too and leaves waiting `<Loading>` content running. It rejects later with nobody listening, which ends a Node process. `guardView` catches the error inside the pass, and the render ends through its signal. Streamed renders use it too.
 
-A finished view the browser does not hydrate is sent without Solid's scripts (`noScripts`). They hold the data for hydration, and need the recording script, which only a Page with a root has.
+A finished view the browser does not hydrate has no scripts from Solid (`noScripts`): they hold hydration data and need the recording script, which only a Page with a root has.
 
 ## Streamed renders
 
 `streamView` turns what Solid's `pipe` writes into the shell and late frames ([streamed Pages](/dev/route-rendering#streamed-pages)).
 
-- **The end of the shell.** Solid joins writes that follow each other closely, so its first write can hold late content too. A random mark, written in `onCompleteShell`, ends the shell.
-- **Frames.** Solid sends the content of each `<Loading>` as `<template id="KEY">`, where `KEY` starts with the render id, and a script that puts it in place. `readFragments` makes each one a frame: core completes the content as `html`, and the template tags and the script stay around it. Late content can hold any markup, so its end cannot be found without parsing as a browser does. `mark-fragments.ts` puts random comments around the content where a `<Loading>` hands it to Solid's render context (`registerFragment`), and `readFragments` cuts there and takes them off. A Solid without that function, or marks in another place, is an error. Late content without any marks is not noticed: a later 2.0.x that has the function but sends its content another way would pass it on unchecked, so run the streaming tests with each update of Solid.
-- **Failed content.** Solid sends the error of failed content to the browser, where the nearest `<Errored>` takes it. With none, Solid stops all updates of the root (`REACTIVITY_HALTED`): the fallback stays, or an empty place in a finished render, and nothing on the Page responds.
-- **Dropped frames.** Solid writes its functions once, in the first script. When core drops a frame, its script is still sent. The call for the lost content finds no template and does nothing, and the browser renders that content when it hydrates.
-- **Documents.** Solid holds `</body></html>` back until the stream ends. The shell gets it at once, so core can place late content before it.
-- **Time limit.** After the shell, a `<Loading>` that still waits keeps its fallback in the browser too, because the stream that would complete it has ended. Before the shell, the view renders as a finished one does at its limit.
-- **The visitor left.** Solid's render is aborted, the frames end and nothing is logged.
+- **End of the shell.** Solid can join its first write with late content, so a random mark written in `onCompleteShell` ends the shell.
+- **Frames.** Solid sends each `<Loading>`'s content as `<template id="KEY">`, `KEY` starting with the render id, and a script that places it. `readFragments` makes each a frame: core completes the content as `html`.
+- **Cutting content.** Late content can hold any markup, so `mark-fragments.ts` puts random comments around it where Solid's render context receives it (`registerFragment`). A Solid without that function, or marks elsewhere, is an error. Late content without marks is not noticed: run the streaming tests with each Solid update.
+- **Failed content.** The error goes to the browser, to the nearest `<Errored>`. With none, Solid stops all updates of the root (`REACTIVITY_HALTED`).
+- **Dropped frames.** Solid writes its functions once, in the first script. When core drops a frame its script is still sent, finds no template, and the browser renders that content on hydration.
+- **Documents.** Solid holds `</body></html>` until the stream ends; the shell gets it at once, so core can place late content before it.
+- **Time limit.** After the shell, a waiting `<Loading>` keeps its fallback in the browser too, since its stream has ended. Before the shell, the view renders as a finished one does.
+- **The visitor left.** Solid's render is aborted, the frames end, nothing is logged.
 
-Solid also offers an `options.sink` that hands over fragments as data. Its types do not list it and it changes how Solid batches its output, so the text route is used.
+Solid also offers an `options.sink`, but its types do not list it and it changes how Solid batches output, so the text route is used.
 
 ## The document head
 
-Solid splices the tags of `useHead` into the `<head>` its own render writes, or hands them to `onHead`. The Html template owns the `<head>` and core has no place for the tags of a Page, so `rejectHeadTags` makes `useHead` throw in every render but the template's. Late content that calls it fails like any late error: its `<Errored>` shows, and core logs it.
+Solid splices the tags of `useHead` into the `<head>` its own render writes, or hands them to `onHead`. The Html template owns `<head>` and core has no place for a Page's tags, so `rejectHeadTags` makes `useHead` throw in every render but the template's. Late content that calls it fails like any late error.
 
 ## The time limit
 

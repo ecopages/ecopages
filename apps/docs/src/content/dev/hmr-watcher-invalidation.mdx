@@ -20,7 +20,13 @@ sources:
 
 # Watcher and invalidation
 
-A save in `ecopages dev` passes through three stages: the Project Watcher batches filesystem events, `DevelopmentInvalidationService` classifies each file and marks results dirty, and `HmrManager` picks one HMR strategy per file and broadcasts one coalesced set of events to the browser. Nothing rebuilds on the file event itself; dirty results rebuild on the next request that needs them. This page covers the first two stages. [Strategies](/dev/hmr-strategies) covers the third, and [HMR client](/dev/hmr-client) what the browser does with the events. Module serving is in [Dev server](/dev/dev-server).
+A save in `ecopages dev` passes three stages:
+
+1. The Project Watcher batches filesystem events.
+2. `DevelopmentInvalidationService` classifies each file and marks cached results dirty.
+3. `HmrManager` picks one HMR strategy per file and sends the browser one merged set of events.
+
+Nothing rebuilds on the file event itself: a dirty result is rebuilt by the next request that needs it. This page covers the first two stages. [Strategies](/dev/hmr-strategies) covers the third, and [HMR client](/dev/hmr-client) what the browser does with the events.
 
 ```mermaid
 flowchart TD
@@ -41,61 +47,134 @@ flowchart TD
 
 ## Detection: the Project Watcher
 
-`ProjectWatcher` subscribes through `@ecopages/file-system` to the source directory, configured directories outside it, recorded build inputs, restart files, active linked-package roots and `additionalWatchPaths`. Recorded build inputs (module closures, files plugins declared with `addWatchFile`, and Processor watch roots) decide which caches a change invalidates; they never narrow what is watched under the source directory. The subscription ignores `node_modules`, `.git`, the work directory and `distDir`. Startup waits up to 30 seconds for it to become ready, so the first edit cannot race it, and a timeout or an earlier error closes it and fails startup. The development session passes `changesSince`, the time its process started, as the watch's `modifiedSince`: indexing records what it finds as the existing state, and on macOS the native stream may not deliver an edit saved while the subscription starts, so a file saved after the process read it and before the initial index reached it is reported as a change instead of being lost. A file written during startup before the index reached it is reported too, once; an app that rewrites a file its config imports, or a `.env` file, on every start therefore restarts on every start. Paths added later, such as a linked package root a render first reaches, are not reported. When a native event omits its filename, the filesystem adapter reports a `rescan`, which the watcher turns into a restart request because the changed path is unknown.
+`ProjectWatcher` subscribes through `@ecopages/file-system` to:
 
-Events go into a trailing debounce (150 ms by default, `changeDebounceMs` or `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS` to override, `0` to disable), and a maximum-wait timer flushes a sustained stream within one second. Batches are processed one at a time behind a promise queue.
+- the source directory, and configured directories outside it
+- recorded build inputs: module closures, files plugins declared with `addWatchFile`, and Processor watch roots
+- restart files, active linked-package roots and `additionalWatchPaths`
 
-A file of a folder linked into the pages directory is reported by its real path, while its route, server module and browser graph are named by the path through the link. The watcher adds that path to the batch beside the real one where events enter (`RouteRegistry.routePathsOf()`), so a module closure finds the file by its real path and a route by its link path, and deleting a linked Page drops its browser graph and server route module like any other.
+It ignores `node_modules`, `.git`, the work directory and `distDir`. Recorded build inputs decide which caches a change invalidates; they never narrow what is watched under the source directory. When a native event omits its filename, the filesystem adapter reports a `rescan`, which the watcher turns into a restart request because the changed path is unknown.
 
-A batch is handled once: one invalidation pass, one `onChanges` call per Processor and one browser update.
+**Startup** waits up to 30 seconds for the subscription to become ready, so the first edit cannot race it. A timeout or an earlier error closes it and fails startup.
 
-For each batch the watcher:
+**An edit saved during startup** is not lost. Indexing records what it finds as the existing state, and on macOS the native stream may not deliver such an edit. The development session therefore passes `changesSince`, the time its process started, as the watch's `modifiedSince`, and a file saved after that is reported as a change. A file written during startup before the index reached it is reported too, once, so an app that rewrites a file its config imports, or a `.env` file, on every start restarts on every start.
 
-1. Calls `applyDevFileChanges()` once. A restart category returns its path and the watcher hands it to the runtime owner without touching anything else.
-2. Refreshes the Route Registry once when the batch touches a route source or a pages directory, or creates or deletes a public file, then copies changed public files into `distDir` (or removes deleted ones) and checks each created or changed one against the refreshed routes. A batch that renames a route and adds the file its old name clashed with therefore recovers, and the output mirrors the public directory even while a clash is reported. A route refresh or clash error does not stop the batch: the remaining steps run, and the error is reported last, so the overlay shows it. A refresh that failed on a clash keeps the previous routes, so deleting the file the error named refreshes them for the route to register, and renaming the route serves the file already copied.
-3. Calls each Processor's `onChanges()` once with the batch files that match its extensions.
-4. Has the development stylesheet service rebuild the stylesheets the batch affects ([PostCSS processor](/dev/postcss-processor#development-lifecycle)). A stylesheet whose output changed though it is not in the batch, such as one whose `@import` partial changed, goes through `applyDevFileChanges()` as changed, so the server modules that embed it, the Pages that cached it and the browser modules that import it as text are invalidated; Processors are not notified of it.
-5. Reports every file of the batch to `HmrManager.markFilesChanged()`, whatever its category, so any browser module compile that read it, such as one whose plugin watches a file `additionalWatchPaths` also names, is redone ([Dev server](/dev/dev-server#compiling-one-module)) and the failures of earlier requests are forgotten. What the Processors and the stylesheet service sent in steps 3 and 4 is held until then (`deferBridge`): the manager follows each event with the build errors that still stand, and an error the batch fixed stands until its file is reported. It then sends every file whose plan has `delegateToHmr` to `HmrManager.handleFileChanges()` in one call. A file the batch created that is an input of a Processor whose plugin modules step 3 marked stale goes to no strategy: the call carries `refreshPages`, and the batch sends one `layout-update`, so every open page refetches its server output and lists a new collection entry without a document reload, whatever the entry's extension or folder. A strategy would have chosen the event by the extension, a full reload for a `.md` or `.json` entry. A deleted input still reloads the page, as every deleted HMR file does.
-6. Calls `HmrManager.settleBuildErrors()`, whatever the batch sent, so the pages are told when an error ended and nothing was left to update ([HMR client](/dev/hmr-client)).
+**Paths added later**, such as a linked package root a render first reaches, report a file modified after they were added. The files of a failed build are recorded only once it ends, so they come with the time it began, and a fix saved while it was still failing is reported too.
 
-Subscribing prewarms the stylesheet service, so the first edit has an output to compare with.
+Events go into a trailing debounce of 150 ms (`changeDebounceMs` or `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS`, `0` to disable). A maximum-wait timer flushes a sustained stream within one second. Batches run one at a time, and closing the watcher drops those that have not started.
 
-A Processor whose `onChanges()` throws is logged and shown in the browser error overlay, once step 5 has marked the files changed, and its error stands until the next batch; the other Processors and the client update still run. A batch of only directory events under the pages directory, or a folder a link there leads to, refreshes the Route Registry and notifies nothing else. Closing the watcher drops batches that have not started.
+A file in a folder linked into the pages directory is reported by its real path, while its route is named by the path through the link. The watcher puts both into the batch (`RouteRegistry.routePathsOf()`), so a module closure finds the file by one name and a route by the other.
 
-When the batch needs a full reload (a public file, an `additionalWatchPaths` match, a deleted HMR file, or a module shared by a server-only route and a browser entrypoint), the watcher still runs the HMR manager with `broadcast: false` so its invalidation side effects happen, then sends one `reload` itself.
+### One batch
+
+For each batch the watcher does these steps once:
+
+1. **Invalidate.** `applyDevFileChanges()` classifies the files and marks results dirty. On a restart category it returns the path, and the watcher hands it to the runtime owner and stops here.
+2. **Refresh routes and public files.** The Route Registry refreshes when the batch touches a route source or creates or deletes a public file. Then changed public files are copied into `distDir`, deleted ones are removed, and each is checked for a clash with a route. The order lets a batch recover that renames a route and adds the file its old name clashed with. An error here does not stop the batch; it is reported last, so the overlay shows it.
+3. **Notify Processors.** Each with a file its extensions select gets one `onChanges()`. When one of those files lies in its watch `paths`, or it declares none, the modules that read its plugins are marked stale, since they read its data and no file. If one throws, its updates are dropped, the error is shown until the next batch and the rest goes on.
+4. **Rebuild stylesheets.** The development stylesheet service rebuilds those the batch affects ([PostCSS processor](/dev/postcss-processor#development-lifecycle)). One whose output changed though it is not in the batch, for example because its `@import` partial changed, is then invalidated as changed itself.
+5. **Report every file to the HMR manager** (`markFilesChanged()`), whatever its category, since any browser module may have read it. Events that steps 3 and 4 sent wait until now (`deferBridge`): sent earlier, an update would carry the module URL the browser already has.
+6. **Update the browser.** Files whose plan has `delegateToHmr` go to `HmrManager.handleFileChanges()` in one call.
+7. **Settle the errors** (`settleBuildErrors()`), so the pages learn that an error ended even when nothing else is sent.
+
+Three cases differ in step 6:
+
+- **A created input of a Processor**, such as a new collection entry, goes to no strategy. Every open page gets one `layout-update` and lists the entry without a document reload.
+- **A CSS Module whose class map stayed the same** goes to no strategy, since `css-update` carries all that changed.
+- **A batch that needs a full reload** still runs the HMR manager for its side effects, with `broadcast: false`. The watcher then sends one `reload`. A deleted HMR file always needs one.
+
+A batch of only directory events under the pages directory refreshes the Route Registry and does nothing else.
 
 ## Invalidation: classifying a change
 
-`DevelopmentInvalidationService.planFileChange()` maps a path to a category, and a static table maps the category to flags.
+`DevelopmentInvalidationService.planFileChange()` gives a file the first category that matches, in this order, and the category sets the flags.
 
 | Category | Typical file | Invalidate server modules | Reload browser | Delegate to HMR |
 | --- | --- | --- | --- | --- |
-| `runtime-restart` | config imports, dotenv, a linked package file the app read or its `package.json`, a file of `app.ts`'s graph under `ecopages dev` | no | no | no |
+| `runtime-restart` | config imports, dotenv, a linked package file the app read or its `package.json`, a file of `app.ts`'s graph | no | no | no |
 | `public-asset` | file in the public directory | no | yes | no |
 | `additional-watch` | `additionalWatchPaths` match | yes | yes | no |
 | `processor-owned-asset` | asset a Processor can process, such as a stylesheet | no | only an asset modules import as a value, such as an image | no, unless a browser module imports the stylesheet as text |
-| `route-source` | file under the pages directory, or in a folder a link there leads to, by its real path (`RouteRegistry.containsRouteSource()`) | yes | no | yes |
+| `route-source` | file under the pages directory, or in a folder a link there leads to | yes | no | yes |
 | `source` | recorded build input or server source | yes | no | yes |
 | `other` | anything else | no | no | yes |
 
-Under `ecopages dev` "invalidate server modules" marks stale the modules of the dev server graph that read the batch's server files, and the next import of each rebuilds it ([Module loading](/dev/module-loading#development-the-dev-server-graph)); the mark is made before the batch reaches the browser, so a Fast Refresh refetch always finds its route stale and waits for the rebuild. A file of the server entry's static graph is `runtime-restart` instead (`DevServerGraph.restartsOn`): the runtime ran `app.mjs` as its main module, so the graph cannot swap it. The app stops and the dev child exits for the CLI supervisor to relaunch it; the Project Watcher and the graph both ask the graph for the restart (`requestRestart`), so a change both report restarts once, and every request answers 503 meanwhile ([Module loading](/dev/module-loading#development-the-dev-server-graph)). Once a Processor's `onChanges()` has handled a batch, the modules that import a module its plugins provide, such as a content collection's entries module, are marked stale too, since they read the Processor's data and no file. The browser modules whose compile inlined one are marked the same way, before the batch reaches the browser ([Dev server](/dev/dev-server)).
+- **Invalidate server modules** marks stale the modules of the dev server graph that read the file, and the next import rebuilds them ([Module loading](/dev/module-loading#development-the-dev-server-graph)). The mark is made before the browser hears of the batch, so a refetch never gets the old route.
+- **A file in the closure of a server route module invalidates server modules whatever its category.** The graph serves a module that is not marked stale without reading its sources again.
+- **HTML cache entries and Page Browser Graph records** are evicted when they recorded the file. An `additionalWatchPaths` match clears every cached document, because any page may read such a file without recording it.
 
-Two rules override the table (`leavesPageStale` holds the second). A file in the recorded closure of a server route module invalidates server modules whatever its category, because the dev server graph serves a module that is not marked stale as it is, without reading its sources again. A `source` file in a browser entrypoint closure and in the closure of a server route module the browser does not load reloads the browser, because an island-only `update` would leave the server-rendered copy of that module stale. The exception is an edit its Integration's Island Hosts apply in place: the planning context's `appliesInPlaceOnForeignPages`, which the watcher answers through `HmrManager` and the strategy that handles the file ([Strategies](/dev/hmr-strategies)), says the edit reaches such a page only through Island Hosts, as React's does for a module that exports only components, and no server-only reader shows the file as static HTML. Each in-process route render, and each partial explicit view, records the Components it rendered outside an Island Host, by Integration and file resolved against `rootDir`, in `BuildRuntime.staticComponentRenders` (`StaticComponentRenders`, [Route rendering](/dev/route-rendering#render-sessions-and-context)), only while HMR runs. A route keeps every static Component any of its renders showed, since one URL renders other Components for another visitor and a tab may still show an earlier render; a render in another thread, such as a Lit Page in its worker, makes the route unknown for good. The edit reloads the page when the Html template reads the file, since every route renders the template; when a route of the owning Integration that reads the file rendered, since all of its HTML is static (a server-only React Page renders its Layouts in one tree that never reaches `renderComponent`); and when a route that reads the file rendered a static Component of the owning Integration, or is unknown. A static Component counts unless it is a module with its own `server-route-module` closure that does not read the file, which is how the Html template of an app with a React Html template stays out of the way; any other Component has no closure of its own, so it counts. A view that a handler registered in `app.ts` renders with `ctx.render` or `ctx.renderPartial` is a View Reference the server entry imports through `importServerModule`, so it has a `server-route-module` closure of its own and is a reader like a route. A handler file such as `src/pages/report.api.ts` imports its views itself, so they have no closure of their own: each one that rendered counts beside the handler (`renderedViewsOf`), which stays a server-only reader of what it imports for data. The renders of a view, full and partial, are recorded under the view's file, so a static Component in the view, or in a fragment swapped into another page, reloads. A reader with no record was not rendered by this process, so no open tab shows it. A dev server restart starts with no records, and every open tab reloads when it reconnects ([Dev server](/dev/dev-server#the-vendor-graph)), so each record describes a page a tab may show. A server route module the browser loads too, which has an `entrypoint` binding of its own, is a hydrated Page such as a React Page. The render binds it when it registers the Page module, before any browser requests it, so a Page only prefetched counts as one: an update renders its markup again in the browser and applies the head of its server render, Dependencies included ([React](/dev/react#fast-refresh)), so a file only such routes read goes to HMR without a reload. Its Foreign Subtrees are the exception, since the browser keeps their server HTML when it renders the Page again (`showsInForeignSubtree`): the edit reloads when a static Component on the Page, other than the Page itself, imports the file, directly or through other modules of the app (`importsFile` in `dev/invalidation/imports-file.ts` follows the imports of the current sources, and counts a source it cannot read as a script, such as an MDX file). When the edit applies in place, a Component of another Integration shows the file through its Island Hosts only, so just the static Components of the owning Integration count. All of that holds only for a Page the update reaches, which the strategy that handles the file answers (`updatesPage`). React's update of a React module renders React Pages, so for a Solid Page that reads the module on the server, however many modules away and whether or not a browser module reads it too, the edit follows the rule of a server-only reader: it reloads the page unless it applies in place and the Page showed no static Component of that Integration. The Html template follows the same rule. Only a Page this process rendered counts.
+### When a source edit reloads the page
 
-Marking dirty evicts only the HTML cache entries and Page Browser Graph records that recorded the file, through the build-input index. An HTML entry records its route-module closure, its browser graph, the processed assets it used and its render-shell inputs, including the imports of the HTML template. An `additionalWatchPaths` match clears every cached document instead, because the framework cannot know which pages read an arbitrary watched file.
+A `source` file can be read by a browser module and by a server route the browser does not load. An `update` changes the browser module and leaves the server's HTML of the other stale. The plan therefore reloads when an update could leave a page that was rendered with old markup.
+
+```mermaid
+flowchart TD
+  E["Edit of a source file"] --> R{"Read by a browser module and by a server route the browser does not load? Or by a rendered page the update does not reach?"}
+  R -- yes --> A{"Applied in place by the owner's Island Hosts, and shown nowhere as static HTML?"}
+  A -- yes --> U[HMR update]
+  A -- no --> L[reload]
+  R -- no --> F{"Shown in a Foreign Subtree of a hydrated Page?"}
+  F -- yes --> L
+  F -- no --> U
+```
+
+Two questions go to the strategy that handles the file: whether its update shows the edit on a given page (`updatesPage`), and whether its Island Hosts apply the edit in place on a page of another Integration (`appliesInPlaceOnForeignPages`). [Strategies](/dev/hmr-strategies#what-a-strategy-answers) lists the answers.
+
+What the pages showed as static HTML comes from `StaticComponentRenders`. While HMR runs, each render records the Components it rendered outside an Island Host ([Route rendering](/dev/route-rendering#render-sessions-and-context)). A page needs the reload in three cases:
+
+- the Html template reads the file, since every route renders the template
+- a route of the owning Integration reads the file, since all of its HTML is static
+- a route that reads the file showed a static Component of the owning Integration, or its render is not known, such as one in a Lit worker thread
+
+Rules that keep this right:
+
+- **A route keeps every static Component any of its renders showed**, because one URL can render other Components for another visitor.
+- **A route this process never rendered does not count**, since no open tab shows it. A restart begins with no records, and every open tab reloads when it reconnects.
+- **A hydrated Page**, one with an `entrypoint` binding of its own, renders its markup again in the browser, so an edit only such Pages read is an update. The binding is made at the render, so a Page that was only prefetched counts as one.
+- **Its Foreign Subtrees keep their server HTML** (`showsInForeignSubtree`). `importsFile()` follows the current sources to tell whether one of them reaches the file, and answers yes for a source it cannot read, such as MDX.
+- **A view rendered by a handler** is recorded under the view's own file. A handler file such as `src/pages/report.api.ts` imports its views itself, so the views it rendered count beside it (`renderedViewsOf`).
 
 ## Additional watch paths
 
-Each `additionalWatchPaths` entry resolves against the root directory. An entry without `*` is watched as given and matches itself and everything inside it. An entry with `*` is a glob: the segments before the first glob segment form the base the watcher subscribes to (`content` for `content/**/*.md`, the root directory for `**/*.config.ts`), and the rest is matched with `path.matchesGlob` against paths relative to that base, so glob characters in the root path never reach the matcher. A path segment starting with `.` matches only a pattern segment starting with `.`, on Node and Bun alike. Files reached only through a glob base are ignored unless the pattern matches them, so a broad base does not feed unrelated files into the pipeline. A glob whose base is the filesystem root logs a warning.
+Each `additionalWatchPaths` entry resolves against the root directory.
+
+- **Without `*`** it is watched as given and matches itself and everything inside it.
+- **With `*`** it is a glob. The segments before the first glob segment are the base the watcher subscribes to: `content` for `content/**/*.md`, the root directory for `**/*.config.ts`. The rest is matched against paths relative to that base, so glob characters in the root path never reach the matcher.
+- **A segment that starts with `.`** matches only a pattern segment that starts with `.`, on Node and Bun alike.
+- **Files reached only through a glob base** are ignored unless the pattern matches them. A glob whose base is the filesystem root logs a warning.
 
 ## Linked packages
 
-At startup the watcher resolves the app's declared dependencies, development dependencies and optional dependencies to their installed directories, following the declarations of each linked package to find transitive ones. A package whose real root lies outside `node_modules` is a linked root. A root is subscribed only once a recorded build input lies inside it, which covers server-only imports, subpath-only exports and a stylesheet the app's CSS imports as soon as they are used; an input recorded after startup activates its root then, and a root whose activation fails while more of its inputs arrive is retried once. Inside a root, `node_modules` and dot entries are ignored. Discovery runs once per process, so changing dependency declarations or links needs a restart.
+At startup the watcher resolves the app's dependencies, development and optional ones included, to their installed directories, and those of each linked package too. A package whose real root lies outside `node_modules` is a linked root.
 
-A create, change or delete in an active root is a `runtime-restart` when the app read the file or it is the package's `package.json`: vendor bundles live only in process memory (see [Dev server](/dev/dev-server)), and a new process rebuilds them and the server imports from the current package files. A file is read when it is a recorded build input (`BuildInputDependencyIndex.hasWatchPath`): the server graph records the closures it serves, and the vendor graph records every module and inlined stylesheet of a build that lies outside `node_modules`, which covers a module only the browser imports. The stylesheet pipeline records what it reads (`recordStylesheetReads`): the stylesheets the `@import`s and `@reference`s of a source reach, those a Processor reports, and the files a package stylesheet names. So an edit to a linked stylesheet restarts the server whoever reads it: a stylesheet of the app, a package's own one, a `<style>` of an HTML Page, or a stylesheet with `@apply` through the Tailwind preset's `referencePath`. An edit that fixes a failed stylesheet restarts it too, with two exceptions, which need a restart by hand or an edit to a stylesheet of the app that reads the file. A linked file that does not exist yet when it is imported is not recorded. Nor is a linked `referencePath` file that has been broken since the start, unless a stylesheet names it itself, since only the preset knows it and a failed transform reports no dependencies. Any other file of the package, such as a test, a story or a screenshot a test run writes, is planned like a file of the app and restarts nothing; a file the app starts to import is recorded when its importer is rebuilt.
+A root is subscribed once a recorded build input lies inside it, also when that happens after startup. Inside it, `node_modules` and dot entries are ignored. Discovery runs once per process, so a changed dependency declaration or link needs a restart.
+
+A create, change or delete in an active root is a `runtime-restart` when the app read the file or it is the package's `package.json`. Vendor bundles live only in process memory ([Dev server](/dev/dev-server)), and a new process rebuilds them and the server imports from the current package files.
+
+The app read a file when it is a recorded build input (`BuildInputDependencyIndex.hasWatchPath`):
+
+- **The server graph** records the closures it serves, and the files a failed build read, so a fix restarts the server also when the first build after a restart fails.
+- **The vendor graph** records every module and inlined stylesheet of a build that lies outside `node_modules`, which covers a module only the browser imports.
+- **The stylesheet pipeline** records what it reads (`recordStylesheetReads`): the stylesheets the `@import`s and `@reference`s of a source reach, those a Processor reports, and the files a package stylesheet names. An edit to a linked stylesheet therefore restarts the server whoever reads it: a stylesheet of the app, a package's own one, a `<style>` of an HTML Page, or a stylesheet with `@apply` through the Tailwind preset's `referencePath`.
+
+Any other file of the package, such as a test, a story or a screenshot a test run writes, is planned like a file of the app and restarts nothing. A file the app starts to import is recorded when its importer is rebuilt.
+
+An edit that fixes a failed stylesheet restarts the server too, except in two cases, which need a restart by hand or an edit to a stylesheet of the app that reads the file:
+
+- a linked file that did not exist when it was imported, since it was not recorded
+- a linked `referencePath` file that has been broken since the start, unless a stylesheet names it itself. Only the preset knows it, and a failed transform reports no dependencies
 
 ## Restarts
 
-The restart files are the config module, the project files it imports (`absolutePaths.configModuleFiles`, the source closure of the config graph's build under the CLI), the files of the server entry's graph under `ecopages dev`, and the supported dotenv files in the root directory (`.env`, `.env.local`, `.env.<NODE_ENV>`, `.env.<NODE_ENV>.local`), watched whether or not they exist yet. A restart category skips invalidation, Processors and HMR. The watcher coalesces pending restart requests and hands one to the runtime owner; a watcher without a restart callback only logs a warning.
+These files restart the process, and a restart skips invalidation, Processors and HMR:
 
-Under the CLI the owner lets in-flight HTTP responses flush within a bounded window, stops the runtime and exits with code 100. The supervisor in `packages/ecopages/bin/cli.js` launches a fresh child, so config modules and environment values load from scratch. A child that exits with an error, the first one included, keeps the supervisor alive: it watches the whole project and every linked package (`resolveDevelopmentRecoveryWatch`, with the same ignores as the Project Watcher), serves the error on the dev port, and relaunches on the next change. A restarted child is watched from before it launched, so a fix saved while it was loading relaunches it at once. Under `dev:watch` (`ECOPAGES_DEV_WATCH`) the child takes the same path for every change that would mark a module of the dev server graph stale, instead of rebuilding in place. See [CLI](/dev/cli).
+- the config module and the project files it imports (`absolutePaths.configModuleFiles`)
+- the files of the server entry's graph, because the runtime ran `app.mjs` as its main module and cannot swap it (`DevServerGraph.restartsOn`)
+- `.env`, `.env.local`, `.env.<NODE_ENV>` and `.env.<NODE_ENV>.local` in the root directory, also when they are created later
+- the files of linked packages described above
+
+The watcher merges pending requests and hands one to the runtime owner. Under the CLI the owner lets responses in flight finish within a bounded time, stops the runtime and exits with code 100. The supervisor in `packages/ecopages/bin/cli.js` then launches a new child, so config modules and environment values load from scratch.
+
+A child that exits with an error, the first one included, keeps the supervisor alive. It watches the whole project and every linked package (`resolveDevelopmentRecoveryWatch`), since a broken config cannot say what it imports. It serves the error on the dev port and relaunches on the next change. A restarted child is watched from before its launch, so a fix saved while it was loading is not missed.
+
+Under `ecopages dev:watch` (`ECOPAGES_DEV_WATCH`) every change that would mark a server module stale restarts the child. See [CLI](/dev/cli).

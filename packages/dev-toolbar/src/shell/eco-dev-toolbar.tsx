@@ -11,7 +11,7 @@ import '../apps/islands-panel.tsx';
 import '../apps/navigation-panel.tsx';
 import '../apps/settings-panel.tsx';
 import type { EcoDevManifest } from '../api/manifest-contract.ts';
-import { updateDevManifestInDocument } from '../api/dev-manifest.ts';
+import { readDevManifestFromDocument, updateDevManifestInDocument } from '../api/dev-manifest.ts';
 import type { BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import type { DevToolbarBadge } from '../api/types.ts';
 import { DEV_TOOLBAR_ELEMENT_NAME, DEV_TOOLBAR_PERSIST_KEY } from '../runtime/constants.ts';
@@ -51,6 +51,7 @@ export class EcoDevToolbar extends RadiantElement {
 	private documentListenersWired = false;
 	private unsubscribeNavigationEvents: (() => void) | undefined;
 	private unsubscribeBuildErrors: (() => void) | undefined;
+	private incomingManifest: EcoDevManifest | undefined;
 	private readonly stealthController: DevToolbarStealthController;
 	private readonly navigationLoading: DevToolbarNavigationLoading;
 
@@ -138,13 +139,20 @@ export class EcoDevToolbar extends RadiantElement {
 		this.badges = { ...this.badges, [appId]: badge };
 	}
 
+	/**
+	 * Brings the toolbar up to date with the shown page and closes the open panel.
+	 *
+	 * @remarks
+	 * The Build errors panel stays open while there are errors. An edit can both reload the page and fail to build,
+	 * and the reload may finish after the error arrived; closing the panel then would hide an error nobody has read.
+	 */
 	notifyRouteChange(manifest?: EcoDevManifest): void {
 		if (manifest) {
 			updateDevManifestInDocument(manifest);
 		}
 
 		this.navigationLoading.end();
-		this.closePanel();
+		if (this.activeAppId !== 'build-errors' || this.buildErrors.length === 0) this.closePanel();
 
 		this.querySelector<EcoDevToolbarNavigation>('eco-dev-toolbar-navigation')?.refreshSnapshot();
 	}
@@ -260,7 +268,9 @@ export class EcoDevToolbar extends RadiantElement {
 		this.closePanel();
 	};
 
-	private readonly handleNavigationStart = () => {
+	private readonly handleNavigationStart = (event: Event) => {
+		const { newDocument } = (event as CustomEvent<{ newDocument: Document }>).detail;
+		this.incomingManifest = readDevManifestFromDocument(newDocument);
 		this.navigationLoading.begin();
 	};
 
@@ -268,8 +278,14 @@ export class EcoDevToolbar extends RadiantElement {
 		this.navigationLoading.end();
 	};
 
-	private readonly handleRouteChange = () => {
-		this.notifyRouteChange();
+	/**
+	 * @remarks
+	 * Only `eco:after-swap` writes the manifest of the incoming document: an `eco:page-load` can belong to the
+	 * navigation before a pending one.
+	 */
+	private readonly handleRouteChange = (event: Event) => {
+		const swapped = event.type === ECO_NAVIGATION_LIFECYCLE_EVENTS.AFTER_SWAP;
+		this.notifyRouteChange(swapped ? this.incomingManifest : undefined);
 	};
 
 	private toggleApp(appId: string): void {

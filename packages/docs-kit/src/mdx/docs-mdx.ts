@@ -16,8 +16,8 @@ export type DocsMdxOptions = {
 /** The site's own plugins, added after the kit's. */
 export type DocsMdxPlugins = {
 	/**
-	 * Plugins that change what a page says, such as an include. Extraction runs them too: give the same list to
-	 * `markdownTwinFile()`.
+	 * Plugins that change what a page says, such as an include. Extraction runs them too: the route files take the list
+	 * from `withDocs()`.
 	 */
 	remarkPlugins?: PluggableList;
 	/** Plugins that only change how a page looks; extraction skips them. */

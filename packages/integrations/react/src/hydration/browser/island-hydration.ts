@@ -14,6 +14,7 @@ import {
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
 	ISLAND_MODULE_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
+import { liftLazyTriggers } from './lazy-triggers.ts';
 import { getIslandHydrationRuntime, type IslandHydrationRuntime } from './island-runtime.ts';
 
 export type { IslandHydrationRuntime } from './island-runtime.ts';
@@ -110,6 +111,7 @@ function IslandLifecycle({ target, runtimeState, runtime, Component, props }: Is
 	runtime.useEffect(() => {
 		const record = runtimeState.hosts.get(target);
 		if (!record) return;
+		record.restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
 		record.onHydrated?.();
@@ -211,6 +213,7 @@ export function hydrateTarget(
 	component: IslandComponent,
 	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
+	const restoreTriggers = liftLazyTriggers(target, runtimeState.hmr?.reportReplacedLazyTriggers);
 	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
 		identifierPrefix: getComponentId(target) ?? undefined,
 		onRecoverableError: (error) => {
@@ -218,7 +221,7 @@ export function hydrateTarget(
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
 	});
-	runtimeState.hosts.set(target, { root, hydrated: false });
+	runtimeState.hosts.set(target, { root, hydrated: false, restoreTriggers });
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */

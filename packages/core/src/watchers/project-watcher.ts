@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem, type FileChange, type FileWatcher, type WatchOptions } from '@ecopages/file-system';
 import { appLogger } from '../global/app-logger.ts';
-import { getEcopagesEnv } from '../env.ts';
+import { getEcopagesEnv } from '../environment.ts';
 import { isPathInside } from '../utils/path-containment.ts';
 import type { EcoPagesAppConfig, IHmrManager, IClientBridge } from '../config/internal-types.ts';
 import { writeTypesEntry } from '../plugins/types-entry.ts';
@@ -771,11 +771,11 @@ export class ProjectWatcher {
 		 * A recorded input may not be published again, so inputs arriving during registration request one retry on failure.
 		 */
 		const workspacePackageRootsToRetry = new Set<string>();
-		const addWorkspacePackageRoot = (root: string) => {
+		const addWorkspacePackageRoot = (root: string, readSince = Date.now()) => {
 			activeWorkspacePackageRoots.add(root);
 			this.watchedPaths.add(root);
 			workspacePackageRootsAdding.add(root);
-			void watcher.add([root]).then(
+			void watcher.add([root], readSince).then(
 				() => {
 					workspacePackageRootsAdding.delete(root);
 					workspacePackageRootsToRetry.delete(root);
@@ -784,7 +784,8 @@ export class ProjectWatcher {
 					workspacePackageRootsAdding.delete(root);
 					activeWorkspacePackageRoots.delete(root);
 					this.watchedPaths.delete(root);
-					if (!this.closed && workspacePackageRootsToRetry.delete(root)) addWorkspacePackageRoot(root);
+					if (!this.closed && workspacePackageRootsToRetry.delete(root))
+						addWorkspacePackageRoot(root, readSince);
 				},
 			);
 		};
@@ -814,7 +815,7 @@ export class ProjectWatcher {
 			);
 		});
 
-		this.unsubscribeFromRecordedWatchPaths = buildInputIndex.subscribeToWatchPaths((filePath) => {
+		this.unsubscribeFromRecordedWatchPaths = buildInputIndex.subscribeToWatchPaths((filePath, readSince) => {
 			const watcher = this.watcher;
 			if (this.closed || !watcher) {
 				return;
@@ -832,7 +833,7 @@ export class ProjectWatcher {
 						if (workspacePackageRootsAdding.has(root)) workspacePackageRootsToRetry.add(root);
 						continue;
 					}
-					addWorkspacePackageRoot(root);
+					addWorkspacePackageRoot(root, readSince);
 				}
 				return;
 			}
@@ -846,7 +847,7 @@ export class ProjectWatcher {
 			}
 			literalPaths.add(resolvedPath);
 			this.watchedPaths.add(resolvedPath);
-			void watcher.add([resolvedPath]).catch(() => {
+			void watcher.add([resolvedPath], readSince).catch(() => {
 				literalPaths.delete(resolvedPath);
 				this.watchedPaths.delete(resolvedPath);
 			});

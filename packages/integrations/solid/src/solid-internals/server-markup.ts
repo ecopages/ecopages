@@ -1,4 +1,5 @@
-import { createComponent, NoHydration, resolveSSRNode, ssr, ssrHydrationKey } from '@solidjs/web';
+import type { ContentWrapper } from '@ecopages/core/integration';
+import { createComponent, escape, NoHydration, resolveSSRNode, ssr, ssrHydrationKey } from '@solidjs/web';
 import { createRoot, NotReadyError } from 'solid-js';
 import { markChildren } from './foreign-children.ts';
 import { FOREIGN_SUBTREE_TAG } from './foreign-subtree-tag.ts';
@@ -27,6 +28,15 @@ function resolveMarkup(node: unknown): ResolvedMarkup {
 /** Puts HTML in a Solid tree as it is, where Solid would escape a string. */
 export function markup(html: string): unknown {
 	return ssr(html as unknown as SsrArguments[0]);
+}
+
+/** Puts an element the browser never gets around content, so it takes no hydration key from the tree. */
+export function wrapContent(content: unknown, { tag, attributes }: ContentWrapper): unknown {
+	const written = Object.entries(attributes).map(([name, value]) => ` ${name}="${value}"`);
+	return ssr(
+		[`<${tag}${written.join('')}>`, `</${tag}>`] as unknown as SsrArguments[0],
+		escape(content as Parameters<typeof escape>[0]) as SsrArguments[1],
+	);
 }
 
 /** The hydration key of the next element in a Solid tree, or an empty text where the tree does not hydrate. */

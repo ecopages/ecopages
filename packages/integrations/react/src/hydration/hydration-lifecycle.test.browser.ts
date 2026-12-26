@@ -22,6 +22,7 @@ import {
 	type IslandReactRuntime,
 } from './browser/island-hydration.ts';
 import { createIslandHmr, updateIslandHosts } from './browser/island-hydration-hmr.ts';
+import { reportReplacedLazyTriggers } from './browser/lazy-trigger-notice.ts';
 import {
 	bootPage,
 	enablePageHmr,
@@ -48,6 +49,7 @@ function enableDevelopmentPageHmr(): () => void {
 		recoverRefusedImport,
 		markRootFailed: markPageRootFailed,
 		clearRootFailure: clearPageRootFailure,
+		reportReplacedLazyTriggers,
 	});
 	return () => {
 		disable();

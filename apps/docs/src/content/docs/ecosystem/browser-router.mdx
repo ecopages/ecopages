@@ -119,7 +119,7 @@ You can customize the router behavior by passing an options object:
 
 The browser router supports the native View Transitions API.
 
-A navigation is animated only when the current or the next page has an element with `data-view-transition`. The router turns off the browser's cross-fade of the whole page, which flashes on dark themes.
+A navigation is animated only when the current or the next page has an element with `data-view-transition` or [`data-eco-transition`](#transition-presets). The router turns off the browser's cross-fade of the whole page, which flashes on dark themes.
 
 To create a shared element transition, add `data-view-transition` with the same name to one element on each page. A name must be unique within a page:
 
@@ -285,9 +285,9 @@ To disable prefetching entirely, set `prefetch: false`.
 
 | Strategy   | Description                                                                                                         |
 | :--------- | :------------------------------------------------------------------------------------------------------------------ |
-| `intent`   | (Default) Prefetches on hover and focus, after `delay`. Links marked `data-eco-prefetch="viewport"` work too.       |
-| `hover`    | Same as `intent`, but `data-eco-prefetch="viewport"` on a link has no effect.                                       |
-| `viewport` | Prefetches links when they enter the viewport. `data-eco-prefetch="hover"` or `"intent"` on a link has no effect.   |
+| `intent`   | (Default) Prefetches on hover and focus, after `delay`.       |
+| `hover`    | Same as `intent`.                                       |
+| `viewport` | Prefetches links when they enter the viewport.   |
 
 A hover or focus prefetch is sent with the browser's default priority, because a click may follow at once. A click that comes while it is in flight waits for its response headers: when the page may be reused, the click waits for the rest and shows it without requesting the page again; when it may not, such as a `no-store` page, the click requests the page itself as soon as the headers say so, which makes a second request. A viewport prefetch, or one started with `router.prefetch()`, is sent with low priority, and a click never waits for it.
 
@@ -303,7 +303,7 @@ This is on by default because the page's author chose those images as the ones i
 
 #### Per-Link Control
 
-You can override prefetching behavior on individual links:
+You can override prefetching behavior on individual links. `data-eco-prefetch` takes `eager`, `viewport`, `hover` or `intent`, whatever the strategy of the router:
 
 ```html
 <!-- Disable prefetching for this link -->
@@ -353,7 +353,7 @@ The `ecopages` package includes view transition animations, with a shorter defau
 @import 'ecopages/css/view-transitions.css';
 ```
 
-Then give an element a preset with `data-eco-transition`. Use each preset for one element per page, since elements with the same preset share a transition name, and do not put it on an element with `data-view-transition`. The preset animates only on a navigation where one of the two pages also has an element with `data-view-transition`:
+Then give an element a preset with `data-eco-transition`. Use each preset for one element per page, since elements with the same preset share a transition name, and do not put it on an element with `data-view-transition`. The values are:
 
 | Value        | Description                                               |
 | :----------- | :-------------------------------------------------------- |
@@ -364,7 +364,6 @@ Then give an element a preset with `data-eco-transition`. Use each preset for on
 | `slide-down` | Slides the element vertically downward during transition. |
 
 ```html
-<h1 data-view-transition="page-title">...</h1>
 <main data-eco-transition="slide">
 	<!-- Content slides in -->
 </main>

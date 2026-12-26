@@ -10,9 +10,6 @@ import { ensureProductionBuildId } from './production-build-id.ts';
 
 export const PRODUCTION_ASSET_LEDGER_FILENAME = 'processed-assets.json';
 
-/** The route-shaped browser manifest earlier versions wrote instead of the asset ledger. */
-const LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME = 'browser-client-manifest.json';
-
 /**
  * Everything a production build emitted for the browser, as `ecopages start` restores it.
  *
@@ -130,15 +127,7 @@ function isLedgerFile(value: unknown): value is ProductionAssetLedgerFile {
 
 function readProductionAssetLedger(appConfig: EcoPagesAppConfig): ProductionAssetLedgerFile | undefined {
 	const ledgerPath = getLedgerPath(appConfig);
-	if (!fileSystem.exists(ledgerPath)) {
-		const legacyManifestPath = path.join(path.dirname(ledgerPath), LEGACY_BROWSER_CLIENT_MANIFEST_FILENAME);
-		if (fileSystem.exists(legacyManifestPath)) {
-			throw new Error(
-				`${path.relative(appConfig.rootDir, legacyManifestPath)} was written by an earlier version of Ecopages. Run \`ecopages build\` again.`,
-			);
-		}
-		return undefined;
-	}
+	if (!fileSystem.exists(ledgerPath)) return undefined;
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(fileSystem.readFileSync(ledgerPath).toString());

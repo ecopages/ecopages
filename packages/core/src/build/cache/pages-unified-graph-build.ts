@@ -8,7 +8,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isProductionRuntime } from '../../utils/runtime.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import {
 	requireBrowserBuildGlobalScriptResolution,
 	setupAppRuntimeIntegrations,
@@ -471,6 +471,10 @@ export type ServerGraphEntriesOutput = {
  * So the process keeps one instance of each module, and only new modules are written. A module of the server entry's
  * graph that imports views as View References is reused too, so the caller that cares, the dev graph, watches
  * `onReusedModule` for one (X1).
+ *
+ * A failed build has no closure to register, so the files it read are recorded to be watched: a fix may be in a linked
+ * package, whose folder is watched only once a file in it is recorded. They come with the time the build began, so a fix
+ * saved while it was still failing is noticed too.
  */
 export async function buildServerGraphEntries(
 	appConfig: EcoPagesAppConfig,
@@ -492,6 +496,7 @@ export async function buildServerGraphEntries(
 		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
 	const ssrScripts = new Set<string>();
+	const startedAt = Date.now();
 	const buildResult = await requireBuildQueue(appConfig).build(
 		createServerBuildRequest(appConfig, {
 			entrypoints,
@@ -521,6 +526,10 @@ export async function buildServerGraphEntries(
 		}),
 		'build',
 	);
+	if (!buildResult.success) {
+		const { buildInputIndex } = requireBuildRuntime(appConfig);
+		for (const file of buildResult.watchFiles ?? []) buildInputIndex.recordWatchPath(file, startedAt);
+	}
 	assertBuildSucceeded(buildResult, 'Server graph build of new entries failed');
 	return {
 		buildResult,

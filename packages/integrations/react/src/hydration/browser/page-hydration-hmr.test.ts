@@ -290,7 +290,7 @@ it('hydrates and cleans up a Page without adding a window channel', async () => 
 	vi.stubGlobal('window', pageWindow);
 	vi.stubGlobal('document', {
 		...documentWithPageData(),
-		body: { childNodes: [], removeAttribute: vi.fn() },
+		body: { childNodes: [], querySelectorAll: () => [], removeAttribute: vi.fn() },
 	});
 
 	startPageHydration({

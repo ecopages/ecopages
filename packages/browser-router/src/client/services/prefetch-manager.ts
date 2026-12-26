@@ -55,23 +55,17 @@ export class PrefetchManager {
 	}
 
 	/**
-	 * Initializes prefetching based on the configured strategy.
+	 * Starts prefetching the links of the page.
 	 *
-	 * Sets up IntersectionObserver for viewport-based prefetching and/or
-	 * hover/focus listeners for intent-based prefetching. Immediately begins
-	 * observing existing links on the page.
+	 * @remarks
+	 * Both the observer and the hover and focus listeners are set up whatever the strategy, since a link can set
+	 * another one with `data-eco-prefetch`.
 	 */
 	start(): void {
 		if (!this.shouldPrefetch()) return;
 
-		if (this.options.strategy === 'viewport' || this.options.strategy === 'intent') {
-			this.setupIntersectionObserver();
-		}
-
-		if (this.options.strategy === 'hover' || this.options.strategy === 'intent') {
-			this.setupHoverListeners();
-		}
-
+		this.setupIntersectionObserver();
+		this.setupHoverListeners();
 		this.observeLinks();
 	}
 

@@ -19,6 +19,7 @@ import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.
 import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import {
+	buildServerGraphEntries,
 	emitMissingServerModules,
 	emitProductionServerModules,
 	scanServerEntryViews,
@@ -285,6 +286,36 @@ describe('production server-module graph', () => {
 		const emitted = path.join(manifest.outdir, manifest.modules['src/added-view.ts']!);
 		const { note } = (await import(path.toFileUrl(emitted).href)) as { note: URL };
 		assert.equal(readFileSync(note, 'utf8'), 'the note');
+	});
+
+	it('records what a failed build of a new entry read, so a fix in any of the files is noticed', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		const write = (name: string, code: string) => {
+			const file = path.join(appDir, 'src', name);
+			writeFileSync(file, code);
+			return path.fromNative(realpathSync(file));
+		};
+		const page = write('broken-page.ts', "export * from './reads.ts';\n");
+		const reads = write('reads.ts', "export * from './broken.ts';\n");
+		const broken = write('broken.ts', 'export const = 1;\n');
+		const { buildInputIndex } = requireBuildRuntime(appConfig);
+		assert.equal(buildInputIndex.hasWatchPath(broken), false);
+		const readSince = new Map<string, number | undefined>();
+		buildInputIndex.subscribeToWatchPaths((file, since) => readSince.set(file, since));
+
+		const failing = buildServerGraphEntries(appConfig, {
+			entryPaths: [page],
+			outdir: path.join(appDir, 'graph'),
+			serverEntryPath: path.join(appDir, 'app.ts'),
+			reuseModules: new Map(),
+		});
+		const begunAt = Date.now();
+		await assert.rejects(failing, /broken\.ts/u);
+
+		for (const file of [page, reads, broken]) {
+			assert.equal(buildInputIndex.hasWatchPath(file), true, file);
+			assert.ok(readSince.get(file)! <= begunAt, file);
+		}
 	});
 
 	it('drops the outside-root warning an earlier graph build recorded, so a build logs only its own', async () => {

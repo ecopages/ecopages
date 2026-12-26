@@ -48,7 +48,7 @@ Without the `devToolbar` option, nothing is injected and the package is not need
 | **Build errors** | Current development build errors, with a badge showing distinct messages |
 | **Settings** | Dock placement, stealth mode, and documentation link |
 
-A build error opens the Build errors app automatically and reveals the toolbar in stealth mode. The next non-error HMR update clears its messages and badge. When the toolbar is disabled or no client handles the error, core displays an in-page fallback.
+A build error opens the Build errors app automatically and reveals the toolbar in stealth mode. It stays open when an edit reloads the page, on back and forward, and when code navigates. A click outside the toolbar, also on a link, closes it. The next non-error HMR update clears its messages and badge. When the toolbar is disabled or no client handles the error, core displays an in-page fallback.
 
 ## Dev manifest
 

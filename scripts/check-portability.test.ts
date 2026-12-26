@@ -477,7 +477,7 @@ describe('serve closure of the repository', () => {
 			await findServeClosureCrossings([
 				'@ecopages/core',
 				'packages/core/src/build/server/server-modules-manifest.ts',
-				'packages/core/src/env.ts',
+				'packages/core/src/environment.ts',
 				'packages/core/src/plugins/find-integration-for-file.ts',
 				'packages/core/src/utils/content-hash.ts',
 				'packages/core/src/utils/source-key.ts',

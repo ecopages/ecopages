@@ -7,6 +7,6 @@ const NullComponent: ComponentType = () => null;
 export function dynamic(
 	importFn: DynamicImport,
 	{ ssr = false }: DynamicLoaderOptions = {},
-): LazyExoticComponent<ComponentType<any>> | ComponentType {
+): LazyExoticComponent<ComponentType<any>> | ComponentType<any> {
 	return ssr ? lazy(importFn) : NullComponent;
 }

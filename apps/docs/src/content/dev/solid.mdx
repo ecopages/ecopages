@@ -23,7 +23,7 @@ sources:
 | Build plugins             | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment            |
 | Global dependencies       | Solid's hydration script, which records events until the roots hydrate                         |
 
-An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
+An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, such as those of the Dev Toolbar in this repository, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
 
 ## Folders
 
@@ -72,6 +72,8 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 ## Development
 
 `createSolidDevTransformContributor` claims Solid's modules, and any module in the variant of the Foreign Boundary. It declares the packages the bootstrap and the compiled modules import, so the dev server builds them together and the browser loads one Solid.
+
+**Packages with uncompiled JSX.** A workspace or linked package may ship its `.tsx` as written. The dev server [prebundles](/dev/dev-server#the-vendor-graph) packages without the app's build plugins, so the contributor adds Solid's browser plugins to that build: the package's server-only code is removed and its JSX compiled, as in production.
 
 **An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place, and the state outside the components that changed stays. A Page, a Layout, or a module that exports anything else reloads the document. An edit to a React module reloads a Solid Page that shows it as static HTML, a rule that is core's ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
 

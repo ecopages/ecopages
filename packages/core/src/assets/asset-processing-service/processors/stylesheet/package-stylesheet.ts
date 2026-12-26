@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { resolvePackageStylesheetPath } from '../../../../plugins/tsconfig-import-resolver.ts';
-import { isEmittableReferenceFile } from '../../../../plugins/stylesheet-kinds.ts';
+import { isEmittableReferenceFile, isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { ImportOrder } from './import-order.ts';
 import { warnStylesheetOnce } from './stylesheet-warnings.ts';
@@ -103,7 +103,7 @@ function resolveImportedStylesheet(stylesheet: string, specifier: string): strin
 		throw new Error(`[ecopages] ${stylesheet}: cannot resolve @import ${JSON.stringify(specifier)}.`);
 	}
 	const real = fileSystem.realpath(resolved);
-	if (path.extname(real).toLowerCase() !== '.css' || path.basename(real).startsWith('.')) {
+	if (!isImportableStylesheet(real)) {
 		throw new Error(
 			`[ecopages] ${stylesheet}: @import ${JSON.stringify(specifier)} names ${real}, which is not a stylesheet.`,
 		);

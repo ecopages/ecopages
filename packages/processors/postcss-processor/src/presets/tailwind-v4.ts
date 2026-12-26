@@ -12,6 +12,7 @@ import postcss from 'postcss';
 import postcssNested from 'postcss-nested';
 import { createAppAwarePostcssImport, resolveAppRootFromPath } from '../postcss-import-app-aware.ts';
 import { createPresetPlugins } from '../plugin-list.ts';
+import { checkTailwindV4Files } from '../tailwind-file-checks.ts';
 import type { PluginFactoryRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
 import { createAutoprefixer } from './browser-targets.ts';
 
@@ -84,7 +85,10 @@ export function tailwindV4Preset(options: TailwindV4PresetOptions): PostCssProce
 	const appRoot = resolveAppRootFromPath(referencePath);
 
 	const createTailwindPlugin = (): postcss.AcceptedPlugin => {
-		return tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin;
+		return postcss([
+			checkTailwindV4Files(appRoot),
+			tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin,
+		]);
 	};
 
 	const pluginFactories: PluginFactoryRecord = {

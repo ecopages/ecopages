@@ -18,7 +18,13 @@ export const SERVER_ENVIRONMENT = '?react-server';
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
-/** React DOM's entries that render or mount, which its build for server components has not. */
+/**
+ * React DOM's entries that render or mount. Server code gets those of the page.
+ *
+ * @remarks
+ * React's build for server components only throws in their place. The ordinary ones turn elements into HTML all the
+ * same, as for an email or a text comparison, since every React build makes the same elements.
+ */
 const REACT_DOM_RENDERER = /^react-dom\/(?:server|static|client|profiling)(?:\.|$)/;
 
 /**
@@ -196,11 +202,7 @@ function createServerEnvironment(resolve: ModuleResolver, documents: Documents) 
 		exportsOf,
 		/** The id server code gets for an import, or `undefined` for the module every other importer gets. */
 		async resolve(from: string, request: ModuleRequest): Promise<string | undefined> {
-			if (REACT_DOM_RENDERER.test(request.specifier)) {
-				throw new Error(
-					`${from} imports ${request.specifier}, which React has not got for server components, and this file runs as one or is loaded by one. Server components and functions return React elements, and Ecopages renders them.`,
-				);
-			}
+			if (REACT_DOM_RENDERER.test(request.specifier)) return undefined;
 			const target = await resolve(from, request);
 			if (!target || !isRead(target.file)) return undefined;
 			const isCopied = target.hasServerBuild || REACT_FILE.test(from) || (await needsCopy(target.file));

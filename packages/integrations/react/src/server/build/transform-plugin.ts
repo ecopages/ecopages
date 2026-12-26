@@ -10,6 +10,7 @@ import {
 	createDeclaredId,
 	findDeclaredCalls,
 	mayDeclareCalls,
+	SERVER_FUNCTION,
 	type DeclaredCall,
 } from './find-calls.ts';
 import { functionRoots, isCallable } from './function-registry.ts';
@@ -31,19 +32,27 @@ const fileOf = (id: string): string => id.replace(/[?#].*$/, '');
 /** The source map of a stub. Without one, the map of the module it replaces would stay, with the server code in it. */
 const NO_SOURCES = { version: 3, sources: [], names: [], mappings: '' };
 
-/** The client modules what `file` declares can render, with the id each has in Flight output. */
-async function findClientModules(
+/**
+ * The client modules what `file` declares can render, with the id each has in Flight output, and its calls. A function
+ * whose code makes React elements needs Flight to send them.
+ */
+async function readReach<Call extends DeclaredCall>(
 	app: AppConfig,
 	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
 	file: string,
+	calls: readonly Call[],
 	documents: Documents,
-): Promise<ClientModule[]> {
+): Promise<{ clientModules: ClientModule[]; calls: Call[] }> {
 	const { sourceKeys } = requireAppRuntime(app);
-	const { clientModules } = await walkServerModule(build, file, documents);
-	return clientModules.map((use) => ({
-		...use,
-		id: createClientModuleId(sourceKeys.key(use.file)),
-	}));
+	const functions = calls.filter(({ kind }) => kind === SERVER_FUNCTION).map(({ exportName }) => exportName);
+	const { clientModules, elementFunctions } = await walkServerModule(build, file, documents, functions);
+	return {
+		clientModules: clientModules.map((use) => ({ ...use, id: createClientModuleId(sourceKeys.key(use.file)) })),
+		calls: calls.map((call) => ({
+			...call,
+			needsFlight: call.needsFlight || elementFunctions.has(call.exportName),
+		})),
+	};
 }
 
 /**
@@ -74,14 +83,8 @@ export function createServerIdentityPlugin(app: AppConfig, documents: Documents)
 				}));
 				if (calls.length === 0) return undefined;
 				if (!id.endsWith(SERVER_ENVIRONMENT)) {
-					return {
-						code: createPageStandIn(
-							filePath,
-							calls,
-							await findClientModules(app, build, filePath, documents),
-						),
-						map: NO_SOURCES,
-					};
+					const reach = await readReach(app, build, filePath, calls, documents);
+					return { code: createPageStandIn(filePath, reach.calls, reach.clientModules), map: NO_SOURCES };
 				}
 				const source = new MagicString(code, { filename: id });
 				for (const { argumentEnd, identity } of calls)
@@ -127,9 +130,9 @@ export async function readBrowserStub(
 	if (calls.length === 0) return undefined;
 	assertDeclaredInApp(file, calls, functionRoots(app));
 	const { sourceKeys } = requireAppRuntime(app);
-	const clientModules = await findClientModules(app, build, file, documents);
+	const reach = await readReach(app, build, file, calls, documents);
 	const fastRefresh = isDevelopmentRuntime() && isPathInside(file, app.absolutePaths.srcDir);
-	return createBrowserStub(sourceKeys.key(file), calls, clientModules, fastRefresh);
+	return createBrowserStub(sourceKeys.key(file), reach.calls, reach.clientModules, fastRefresh);
 }
 
 /**

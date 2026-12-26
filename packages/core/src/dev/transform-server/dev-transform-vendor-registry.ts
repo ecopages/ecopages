@@ -18,7 +18,7 @@ import {
 	resolveBarePackageBrowserEntry,
 } from '../../plugins/tsconfig-import-resolver.ts';
 import { displayAppFile } from '../../utils/denied-browser-files.ts';
-import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
+import { toInstalledModuleSpecifier, toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { formatBuildLog } from '../../build/build-log.ts';
@@ -79,7 +79,7 @@ const CORE_BROWSER_SPECIFIERS = [
 
 type VendorGraphKey = 'browser-first' | 'module-first';
 
-/** A bare specifier and the directory an importer resolved it from. */
+/** A bare specifier, or the path of an installed package's file, and the directory an importer resolved it from. */
 type VendorEntrySource = {
 	specifier: string;
 	resolveDir: string;
@@ -188,8 +188,13 @@ export class VendorGraphUnsettledError extends Error {
 	}
 }
 
+/** A bare specifier as it is, and the path of an installed package's file from its package name on. */
+function nameEntry(specifier: string): string {
+	return path.isAbsolute(specifier) ? (toInstalledModuleSpecifier(specifier) ?? specifier) : specifier;
+}
+
 function getVendorGraphKey(specifier: string): VendorGraphKey {
-	return toPackageRootSpecifier(specifier) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
+	return toPackageRootSpecifier(nameEntry(specifier)) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
 }
 
 export type DevTransformVendorRegistryOptions = {
@@ -222,7 +227,7 @@ export type DevTransformVendorRegistryOptions = {
 };
 
 /**
- * Prebundles bare npm imports into process-local `/assets/vendors/*` files, one code-split Rolldown build per
+ * Prebundles imports of installed packages into process-local `/assets/vendors/*` files, one code-split Rolldown build per
  * vendor graph.
  *
  * @remarks
@@ -648,7 +653,8 @@ export class DevTransformVendorRegistry {
 	 * only as the fallback of a rebuild that fails as a whole. Each specifier resolves again from every directory
 	 * that reached its entry, so after a package upgrade each importer moves to the file it now reaches; an entry
 	 * that no source resolves any more is kept as it was. A source whose directory no longer exists, such as a
-	 * deleted workspace package, is dropped, and an entry left without sources goes with it.
+	 * deleted workspace package, is dropped, and so is one that names a file by a path the upgrade removed. An entry
+	 * left without sources goes with it.
 	 */
 	invalidateAll(): void {
 		this.state.reset();
@@ -669,7 +675,10 @@ export class DevTransformVendorRegistry {
 			graph.entries.clear();
 			for (const entry of previous) this.entriesByUrl.delete(entry.url);
 			for (const entry of previous) {
-				const sources = entry.sources.filter((source) => fileSystem.exists(source.resolveDir));
+				const sources = entry.sources.filter(
+					({ specifier, resolveDir }) =>
+						fileSystem.exists(resolveDir) && (!path.isAbsolute(specifier) || fileSystem.exists(specifier)),
+				);
 				if (sources.length === 0) continue;
 				let reached = false;
 				for (const source of sources) {
@@ -740,11 +749,11 @@ export class DevTransformVendorRegistry {
 	 * copies.
 	 */
 	private warnOnDuplicatePackageCopies(specifier: string): void {
-		const packageName = toPackageRootSpecifier(specifier);
+		const packageName = toPackageRootSpecifier(nameEntry(specifier));
 		const copies = new Map<string, Set<string>>();
 		for (const graph of this.graphs.values()) {
 			for (const entry of graph.entries.values()) {
-				if (toPackageRootSpecifier(entry.specifier) !== packageName) continue;
+				if (toPackageRootSpecifier(nameEntry(entry.specifier)) !== packageName) continue;
 				const packageDir = findPackageDir(entry.entryPath, packageName);
 				const importers = copies.get(packageDir) ?? new Set<string>();
 				for (const source of entry.sources) importers.add(source.resolveDir);
@@ -1554,5 +1563,5 @@ function formatVendorPrebundleError(specifier: string, details: string): string 
 }
 
 function sanitizeSpecifierForFileName(specifier: string): string {
-	return specifier.replaceAll(/^@/gu, '').replaceAll(/[/:@]/gu, '-');
+	return nameEntry(specifier).replaceAll(/^@/gu, '').replaceAll(/[/:@]/gu, '-');
 }

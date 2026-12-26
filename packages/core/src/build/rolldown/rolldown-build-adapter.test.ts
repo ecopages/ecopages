@@ -972,6 +972,32 @@ describe('RolldownBuildAdapter', () => {
 		expect(run.stdout.trim()).toBe('styled');
 	});
 
+	test('externalPackages names the Processor to add for an installed package that imports an image no Processor loads', async () => {
+		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
+		const packageDir = path.join(workDir, 'node_modules/ui-kit');
+		mkdirSync(packageDir, { recursive: true });
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: 'ui-kit', version: '1.0.0', type: 'module', exports: './index.js' }),
+		);
+		writeFileSync(path.join(packageDir, 'index.js'), "import logo from './logo.png';\nexport { logo };\n");
+		writeFileSync(path.join(packageDir, 'logo.png'), 'png');
+		const entrypoint = writeFixture('logo-entry.ts', "export { logo } from 'ui-kit';\n");
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+		});
+
+		if (result.success) throw new Error('the build passed');
+		expect(result.logs.map(({ message }) => message).join('\n')).toMatch(/logo\.png[^]*imageProcessorPlugin\(\)/);
+	});
+
 	test('externalPackages resolves a declared package import with its import attributes', async () => {
 		writeAppPackageJson({ type: 'module', dependencies: { 'ui-kit': '1.0.0' } });
 		const packageDir = path.join(workDir, 'node_modules/ui-kit');

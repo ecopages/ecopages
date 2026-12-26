@@ -124,7 +124,7 @@ export const Counter = () => <em>{typeof again}</em>;
 import { z } from 'zod';
 export const Footer = serverComponent({
 	input: z.object({}),
-	render: (_input, { signal }) => <footer>{String(signal instanceof AbortSignal)}</footer>,
+	render: (_input, { signal, children }) => <footer>{String(signal instanceof AbortSignal)}{children}</footer>,
 });
 `,
 	'src/panel.tsx': `import { serverComponent } from '@ecopages/react/server';
@@ -139,7 +139,7 @@ import { Row } from './row';
 import { Toggle } from '@/toggles';
 export const Panel = serverComponent({
 	input: z.object({ theme: z.string() }),
-	render: ({ theme }) => <><Themed /><Button /><Label /><Menu /><Menu.Item /><s>{word}</s><ThemeProvider theme={theme}><Card /><Card /><Row /><Notes /><Toggle /><Footer /></ThemeProvider></>,
+	render: ({ theme }) => <><Themed /><Button /><Label /><Menu /><Menu.Item /><s>{word}</s><ThemeProvider theme={theme}><Card /><Card /><Row /><Notes /><Toggle /><Footer><small>{theme}</small></Footer></ThemeProvider></>,
 });
 `,
 	'src/view.tsx': `import { eco } from '@ecopages/core';
@@ -233,7 +233,7 @@ export async function expectPage(view: View): Promise<void> {
 	expect(html).toContain('<h1>Notes</h1>');
 	expect(html.match(/<p><i>order<\/i><button>sort<\/button><\/p>/g)).toHaveLength(2);
 	expect(html).toContain('<u>toggle</u>');
-	expect(html).toContain('<footer>true</footer>');
+	expect(html).toContain('<footer>true<small>dark</small></footer>');
 	expect(listDependencies(view.config)).toEqual(expect.arrayContaining(['./sort.script.ts', './toggle.script.ts']));
 }
 

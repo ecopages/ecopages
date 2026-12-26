@@ -2031,6 +2031,62 @@ describe('DevTransformVendorRegistry', () => {
 		expect(message).toContain(path.join(path.fromNative(fs.realpathSync(rootDir)), 'packages', 'host', 'src'));
 	});
 
+	it('forgets a file named by a path that an upgrade removed', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-upgraded-path');
+		const manifest = { type: 'module', exports: './index.js' };
+		const old = path.join(modules, '.pnpm', 'kit@2.0.0', 'node_modules', 'kit');
+		for (const [dir, name] of [
+			[old, 'kit'],
+			[path.join(modules, 'other'), 'other'],
+		] as const)
+			writePackage(dir, name, manifest, { 'index.js': `export const name = '${name}';\n` });
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const pageModule = path.join(config.absolutePaths.srcDir, 'page.js');
+		fs.mkdirSync(config.absolutePaths.srcDir, { recursive: true });
+		await registry.resolveVendorUrl(path.join(old, 'index.js'), pageModule);
+		const otherUrl = await registry.resolveVendorUrl('other', pageModule);
+
+		fs.rmSync(old, { recursive: true });
+		registry.invalidateAll();
+		const bundle = vi.spyOn(BrowserBundleService.prototype, 'bundle');
+		await registry.tryHandleVendorRequest(otherUrl);
+
+		expect(bundleEntriesUnder(bundle, rootDir)).toEqual([[expect.stringContaining('/other/index.js')]]);
+	});
+
+	it('gives a file of @ecopages/core the URL its name has', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-core-by-path');
+		fs.mkdirSync(path.join(modules, '@ecopages'), { recursive: true });
+		const core = path.join(modules, '@ecopages', 'core');
+		fs.symlinkSync(path.join(repoRoot, 'packages', 'core'), core, 'dir');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const entry = resolveBarePackageBrowserEntry(rootDir, '@ecopages/core')!.path;
+		const byPath = path.join(core, path.relative(fs.realpathSync(path.join(repoRoot, 'packages', 'core')), entry));
+
+		const url = await registry.resolveVendorUrl('@ecopages/core');
+
+		expect(await registry.resolveVendorUrl(byPath)).toBe(url);
+	});
+
+	it('counts a copy that a module names by its path', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-copy-by-path');
+		const hosted = path.join(rootDir, 'packages', 'host', 'node_modules', 'dup-lib');
+		const files = { 'index.js': 'export const lib = true;\n' };
+		for (const dir of [path.join(modules, 'dup-lib'), hosted])
+			writePackage(dir, 'dup-lib', { type: 'module', exports: './index.js' }, files);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const warn = vi.spyOn(appLogger, 'warn');
+		const pageModule = path.join(config.absolutePaths.srcDir, 'page.js');
+
+		await registry.resolveVendorUrl('dup-lib', pageModule);
+		await registry.resolveVendorUrl(path.join(hosted, 'index.js'), pageModule);
+
+		expect(String(warn.mock.calls[0]?.[0])).toContain('Package "dup-lib" resolves to 2 installed copies');
+	});
+
 	it('drops the sources of a deleted importer directory after an invalidation', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-prune-sources');
 		const hostDir = path.join(rootDir, 'packages', 'host');

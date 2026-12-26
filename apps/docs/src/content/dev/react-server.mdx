@@ -22,7 +22,7 @@ The idea: a module that declares a server component or function stays on the ser
 
 ## Two environments in one server graph
 
-React has a build of its own for server components, under the package condition `react-server`. It has `cache()`, no `useState`, and cannot render HTML. A client component is only a reference there. So the server graph holds two copies of what differs: the ordinary module for Pages, and `<file>?react-server` for server components. `createServerEnvironmentPlugin()` makes the second.
+React has a build of its own for server components, under the package condition `react-server`. It has `cache()`, no `useState`, and cannot render HTML, so an import of `react-dom/server`, `/static`, `/client` or `/profiling` gets the module Pages have. A client component is only a reference there. So the server graph holds two copies of what differs: the ordinary module for Pages, and `<file>?react-server` for server components. `createServerEnvironmentPlugin()` makes the second.
 
 A module gets a copy when one of these holds for it, or for a module it reaches, a dynamic import included:
 
@@ -38,7 +38,7 @@ Every other module stays the one the Pages use, so a server function shares its 
 | A file with an island | The file, with a reference in place of each island |
 | Any other copied file | Its own code, with imports resolved the same way |
 
-**Where a file comes from.** `createModuleResolver()` looks for a `react-server` file first. Otherwise it asks the build, so a file of the app that a tsconfig alias or another plugin names gets a copy like any other. Imports between installed packages, and those a development compile marks external, are found with the conditions of the runtime. The plugin has `runsFirst`, since the first plugin to answer a resolve wins.
+**Where a file comes from.** `createModuleResolver()` looks for a `react-server` file first. Otherwise it asks the build, so a file of the app that a tsconfig alias or another plugin names gets a copy like any other. The file a linked package has only for browsers is not taken: the browser build must find what the server runs. Imports between installed packages, and those a development compile marks external, are found with the conditions of the runtime. The plugin has `runsFirst`, since the first plugin to answer a resolve wins.
 
 **Installed packages.** Pages leave a compiled package to the runtime. A copy or a stand-in names a file inside it by its path, and that import is left to the runtime as well (`createInstalledPackageExternalPlugin()`). So a file that needs no copy has one instance, and a context provider of a package that a Page renders reaches the package's client components in a part.
 
@@ -54,7 +54,7 @@ The compiler decides which imports count: one that only types use is gone from i
 
 ## Two kinds of part
 
-The code calls a declared server component a _part_. `walkServerModule()` follows the names its module uses, and that decides which kind its parts are.
+The code calls a declared server component a _part_. `walkServerModule()` follows the names its module uses, by scope, and that decides which kind its parts are. It also follows each server function alone: one whose code makes React elements, with JSX, `createElement` or `cloneElement`, answers with Flight, and any other with JSON unless its module reaches a client module.
 
 |         | Plain part                                                               | Flight part                                                        |
 | ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |

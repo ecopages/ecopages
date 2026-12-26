@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,8 @@ afterEach(() => {
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function writeApp(files: Record<string, string>) {
+/** @param built - What the build answers for a specifier, as the browser build does by its own conditions. */
+function writeApp(files: Record<string, string>, built: Record<string, string> = {}) {
 	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'react-server-')));
 	roots.push(root);
 	for (const [name, source] of Object.entries(files)) {
@@ -23,13 +24,17 @@ function writeApp(files: Record<string, string>) {
 	const watched: string[] = [];
 	const build = {
 		addWatchFile: (file: string) => void watched.push(path.relative(root, file)),
-		resolve: async () => undefined,
+		resolve: async (specifier: string) =>
+			specifier in built ? { id: path.join(root, built[specifier]!), external: false } : undefined,
 	};
 	const find = async (entry: string) =>
 		(await walkServerModule(build, path.join(root, entry), mdxDocuments)).clientModules.map(({ file, names }) =>
 			[path.relative(root, file), ...(names ?? [])].join(' '),
 		);
-	return { find, watched };
+	const elements = async (entry: string, functions: string[]) => [
+		...(await walkServerModule(build, path.join(root, entry), mdxDocuments, functions)).elementFunctions,
+	];
+	return { root, find, elements, watched };
 }
 
 const PART = `import { serverComponent } from '@ecopages/react/server';\n`;
@@ -72,7 +77,7 @@ describe('walkServerModule', () => {
 
 	it('follows only the names a part uses, through a barrel and a namespace', async () => {
 		const ui = {
-			'ui.tsx': `export { Card } from './card.tsx'; export * from './button.tsx';`,
+			'ui.tsx': `export { Card } from './card.tsx'; export * from './button.js';`,
 			'card.tsx': `export const Card = () => <p />;`,
 			'button.tsx': `import { useState } from 'react'; export function Button() { useState(0); return <button onClick={() => {}} />; }`,
 		};
@@ -106,6 +111,116 @@ describe('walkServerModule', () => {
 			'menu.tsx': `'use client'; export const Menu = () => null;`,
 		});
 		expect(await find('part.tsx')).toEqual(['menu.tsx']);
+	});
+
+	it('takes a local name for itself, not for what the module declares under it', async () => {
+		const { find } = writeApp({
+			'part.tsx': part(
+				`import { useState } from 'react';
+				import * as ui from './ui.tsx';
+				import { Menu } from './ui.tsx';
+				const save = () => {};
+				const label = <button onClick={save} />;`,
+				`{
+					const label = 'text';
+					const show = (useState: () => string, ui: { Menu: string }, { Menu }: Record<string, string>) =>
+						[useState(), ui.Menu, Menu];
+					return <p title={show(() => label, { Menu: '' }, {}).join()}>{label}</p>;
+				}`,
+			),
+			'ui.tsx': `'use client'; export const Menu = () => null;`,
+		});
+		expect(await find('part.tsx')).toEqual([]);
+	});
+
+	it('tells the functions whose code makes React elements, wherever that code is', async () => {
+		const { elements } = writeApp({
+			'package.json': '{}',
+			'actions.tsx': `import { Mail, compiled } from './mail.tsx'; import { byHand } from 'kit'; import { cache } from 'react';
+				const list = () => <ul />;
+				const count = cache(() => 1);
+				export const Part = () => <p />;
+				export const inline = make({ handler: () => <p /> });
+				export const helper = make({ handler: () => list() });
+				export const imported = make({ handler: () => Mail() });
+				export const packaged = make({ handler: () => compiled() });
+				export const manual = make({ handler: () => byHand() });
+				export const json = make({ handler: () => count() });`,
+			'mail.tsx': `export const Mail = () => <></>; export { compiled } from 'kit';`,
+			'node_modules/kit/package.json': JSON.stringify({ name: 'kit', type: 'module', exports: './index.js' }),
+			'node_modules/kit/index.js': `import { jsx as _jsx } from 'react/jsx-runtime'; import React from 'react';
+				export const compiled = () => _jsx('p', {}); export const byHand = () => React.createElement('p');`,
+		});
+		const functions = ['inline', 'helper', 'imported', 'packaged', 'manual', 'json'];
+		expect(await elements('actions.tsx', functions)).toEqual(functions.slice(0, -1));
+	});
+
+	it('counts what holds the functions of React that make elements, and a value with the name of a type', async () => {
+		const { elements } = writeApp({
+			'actions.tsx': `import React from 'react'; import * as All from 'react';
+				const { createElement: h } = React;
+				const Card = () => <p />;
+				type Card = { a: 1 };
+				export const taken = make({ handler: () => h('p') });
+				export const nested = make({ handler: () => All.default.createElement('p') });
+				export const typed = make({ handler: () => Card() });
+				function Row() { return <p />; }
+				namespace Row { export const size = 1; }
+				export const merged = make({ handler: () => Row() });
+				export const memo = make({ handler: () => React.useMemo(() => 1, []) });`,
+		});
+		const functions = ['taken', 'nested', 'typed', 'merged', 'memo'];
+		expect(await elements('actions.tsx', functions)).toEqual(functions.slice(0, -1));
+	});
+
+	it('gives the browser and the server one answer for a linked package with a file for browsers', async () => {
+		const files = {
+			'package.json': '{}',
+			'app/actions.tsx': `import { card } from 'mail'; export const send = make({ handler: () => card() });`,
+			'mail/package.json': JSON.stringify({
+				name: 'mail',
+				exports: { '.': { browser: './browser.js', default: './server.jsx' }, './old': './old.js' },
+				browser: { './server.jsx': './browser.js' },
+			}),
+			'mail/old.js': `export { card } from './server.jsx';`,
+			'app/old.tsx': `import { card } from 'mail/old'; export const send = make({ handler: () => card() });`,
+			'mail/browser.js': 'export const card = () => null;',
+			'mail/server.jsx': 'export const card = () => <p />;',
+			'mock/package.json': '{}',
+			'mock/mail.js': 'export const card = () => null;',
+		};
+		const link = ({ root }: { root: string }) => {
+			mkdirSync(path.join(root, 'app/node_modules'));
+			symlinkSync(path.join(root, 'mail'), path.join(root, 'app/node_modules/mail'), 'dir');
+		};
+		for (const [built, answer] of [
+			['mail/server.jsx', ['send']],
+			['mail/browser.js', ['send']],
+			['mock/mail.js', []],
+		] as const) {
+			const app = writeApp(files, { mail: built, './server.jsx': built });
+			link(app);
+			for (const entry of ['app/actions.tsx', 'app/old.tsx'])
+				expect(await app.elements(entry, ['send']), `${entry} ${built}`).toEqual(answer);
+		}
+	});
+
+	it('follows a chain of helpers of any length', async () => {
+		const helpers = Array.from(
+			{ length: 3000 },
+			(_, i) => `const f${i} = () => { if (f${i + 1}) return f${i + 1}(); };`,
+		);
+		const { elements } = writeApp({
+			'actions.tsx': `${helpers.join('\n')}\nconst f3000 = () => <p />;\nexport const last = make({ handler: () => f0() });`,
+		});
+		expect(await elements('actions.tsx', ['last'])).toEqual(['last']);
+	});
+
+	it('refuses a call of a hook, not of what the hook holds', async () => {
+		const uses = (code: string) =>
+			writeApp({ 'part.tsx': part(`import { useState } from 'react';`, `<p>{${code}}</p>`) }).find('part.tsx');
+		expect(await uses('useState.toString()')).toEqual([]);
+		await expect(uses('useState(1)')).rejects.toThrow(/useState\(\)/);
 	});
 
 	it('ends on an import cycle', async () => {
@@ -208,7 +323,7 @@ describe('Flight', () => {
 			Object.entries({ needsFlight, refreshes, takesChildren }).flatMap(([name, holds]) => (holds ? [name] : [])),
 		)[0];
 
-	it('is needed for slots, refresh and a function that holds JSX, and for nothing else', () => {
+	it('is needed for slots and refresh, and for nothing else in the call', () => {
 		const part = (options: string) => flightOf(`${PART}export const A = serverComponent({ input, ${options} });`);
 		const slots = ['needsFlight', 'takesChildren'];
 		expect(part('render: ({ id }) => <p>{id}</p>')).toEqual([]);
@@ -219,12 +334,6 @@ describe('Flight', () => {
 		expect(part('render: (input, context) => wrap(context)')).toEqual(slots);
 		expect(part('render: (input, { signal, ...rest }) => rest.children')).toEqual(slots);
 		expect(part('refresh: { middleware: [guard] }, render: () => null')).toEqual(['needsFlight', 'refreshes']);
-		const action = (handler: string) =>
-			flightOf(
-				`import { serverFunction } from '@ecopages/react/server';\nexport const f = serverFunction({ middleware: [guard], handler: ${handler} });`,
-			);
-		expect(action('() => <p />')).toEqual(['needsFlight']);
-		expect(action('() => 1')).toEqual([]);
 	});
 
 	it('refuses a refresh with no guard', () => {

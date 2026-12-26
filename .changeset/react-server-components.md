@@ -26,7 +26,7 @@ They render React components only: a component of another Integration fails ther
 
 A component with a `lazy` script loads it also inside a server component and in the React a function returns.
 
-Server components run with React's own build for them, so `cache()` works, and a `'use client'` component of an installed package can be rendered in one.
+Server components run with React's own build for them, so `cache()` works, and a `'use client'` component of an installed package can be rendered in one. They can import `react-dom/server` too, to make an HTML string such as an email.
 
 Turn it on with `reactPlugin({ experimental: { serverComponents: true } })`, and install `react-server-dom-parcel` at the version of `react`, 19.3.1 or later. An app without the option needs neither and builds the same browser files as before. Browser code that imports `@ecopages/react/server` without it fails, in development and in the build.
 

@@ -121,7 +121,7 @@ React's `cache()` works in server components: a server component and those it re
 
 A file that imports React or a client component, directly or through other files, is loaded once for pages and once for server components. Keep a database connection in a file that does neither.
 
-A file with a server component or function cannot import `react-dom/server`, directly or through other files: React has no such renderer there.
+To make HTML as a string, for an email for example, call `renderToStaticMarkup()` of `react-dom/server` in a server component or function. It cannot render a client component, or a component that calls a hook.
 
 ### Lazy scripts
 
@@ -271,7 +271,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 - **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react/server`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
 - **`input`** checks what the caller sent. Without it the function takes no input.
-- **The result** is JSON, or JSX written in the same file, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function with JSX in its options, which answers in React's own format.
+- **The result** is JSON, or JSX, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function whose code makes React elements, as JSX or with `createElement`, itself or in code it uses, even when the result holds none, and for every function in a file that reaches a client component. Such a function answers in React's own format, which the browser needs more code to read.
 - **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
 - **Kept pages are dropped.** A call makes the [React router](/docs/ecosystem/react-router#kept-pages) and the browser router forget the pages they keep, since it may have changed any of them. A refresh of a component does not.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.

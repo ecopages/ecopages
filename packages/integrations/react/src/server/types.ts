@@ -56,7 +56,7 @@ type NotSent<TReason extends string> = { readonly notSent: TReason };
  * drops or changes.
  *
  * @remarks
- * React elements stay as they are, since the result of a function that holds JSX travels as Flight. `any` and `unknown`
+ * React elements stay as they are, since a function whose code makes them answers with Flight. `any` and `unknown`
  * pass, and the server checks the value again before it answers. What fits {@link Json} passes as a whole, since a type
  * that names itself, such as that of a JSON column, has no end to walk to. An `Error` passes too: its type is that of any
  * object with a name and a message, and the server refuses a real one.

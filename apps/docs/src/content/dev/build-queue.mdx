@@ -38,7 +38,7 @@ A request is a complete `BuildOptions` object, built by `createServerBuildReques
 
 Every request names `environment: 'server' | 'browser'`. The environment selects the platform, the default target and format, and which plugins take part. `resolveBuildEnvironmentOptions()` holds the defaults, and a request names only what differs. An explicit numeric `target` changes transpilation without changing the environment.
 
-Browser requests also define what browser code may read from the environment: `NODE_ENV`, on `import.meta.env` and `process.env`, from the Ecopages process mode, the app's Base Path, and `location.origin` as its Base URL.
+Browser requests also define what browser code may read from the environment: `NODE_ENV`, on `import.meta.env` and `process.env`, from the Ecopages process mode, the app's Base Path, and `location.origin` as its Base URL. `process.env` itself holds only `NODE_ENV`, so any other variable is `undefined`.
 
 `createBuildRequestIdentity()` identifies a request by every `BuildOptions` field except `plugins`, plus each plugin's name, environments and `cacheKey` in order. The source of `setup` is not hashed, so a plugin whose behavior depends on its options must say so in its `cacheKey`.
 

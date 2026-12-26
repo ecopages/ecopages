@@ -377,6 +377,36 @@ test.each([
 	},
 );
 
+test('a browser build holds no variable of the environment but those Ecopages defines', async () => {
+	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-browser-env-')));
+	vi.stubEnv('KIT_SETTING', 'server-only');
+	vi.stubEnv('NODE_ENV', 'production');
+	try {
+		writeFileSync(
+			path.join(dir, 'entry.ts'),
+			"const { OTHER, NODE_ENV } = process.env;\nexport const settings = [process.env.KIT_SETTING, process.env['KIT_SETTING'], OTHER];\nexport const mode = NODE_ENV;\n",
+		);
+		const request = createBrowserBuildRequest(createOrderedAppConfig(), {
+			entrypoints: [path.join(dir, 'entry.ts')],
+			outdir: path.join(dir, 'dist'),
+			root: dir,
+			plugins: [],
+		});
+
+		const result = await new RolldownBuildAdapter().build({ ...request, plugins: [] });
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		assert.doesNotMatch(code, /process|server-only/u);
+		const { settings, mode } = await import(path.toFileUrl(result.outputs[0]!.path).href);
+		assert.deepEqual(settings, [undefined, undefined, undefined]);
+		assert.equal(mode, 'production');
+	} finally {
+		vi.unstubAllEnvs();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('server and browser builds of one file give each declaration the same component id', async () => {
 	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-identity-parity-')));
 	const appConfig = { ...createOrderedAppConfig(), rootDir: dir } as EcoPagesAppConfig;

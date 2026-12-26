@@ -72,12 +72,23 @@ const SOURCES = {
 export type PlainProps = { onPress: () => void };
 export default function Plain({ onPress }: PlainProps) { return <i onClick={onPress} />; }
 `,
+	'src/forms.tsx': `'use client';
+interface Props { a: string }
+type Options = { b: string };
+export { Above, Props, type Options };
+export const { Root, items: [Item] } = { Root: () => null, items: [() => null] };
+const Above = () => null;
+function Form(props: Props): null;
+function Form() { return null; }
+export default Form;
+`,
 	'src/lazy.tsx': `import { version } from 'react';\nimport { pool } from './db';\nexport { pool, version };\n`,
 	'src/db.ts': `import type { ReactNode } from 'react';\nimport { ReactElement, ReactPortal } from 'react';\nexport type Row = ReactNode | ReactElement;\nexport type { ReactPortal };\nexport { type ReactChild } from 'react';\nimport { connect, connections } from 'driver';\nexport const pool: { id: number } = connect();\nexport { connections };\n`,
 	'src/service.ts': `import { cache } from 'react';\nclass Service { constructor(readonly read = cache(() => ({}))) {} }\nexport const service = new Service();\n`,
 	'src/queries.ts': `import { cache } from 'react';\nimport { pool } from './db';\nexport const reads: number[] = [];\nexport const readUser = cache(async (id: number) => { reads.push(id); return \`user \${id} of pool \${pool.id}\`; });\n`,
 	'src/button.tsx': `'use client';\nimport { createContext, useState } from 'react';\nexport const Theme = createContext('light');\nexport function Button({ label }: { label: string }) { return <button>{useState(label)[0]}</button>; }\n`,
 	'src/feed.tsx': `import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { renderToPipeableStream } from 'react-server-dom-parcel/server.node';
 import { Dialog } from 'kit';
 import { build } from 'kit/build';
@@ -85,6 +96,7 @@ import { Button, Theme } from './button';
 import { connections, pool } from './db';
 import { kind } from 'legacy';
 import * as plain from './plain';
+import * as forms from './forms';
 import Isolated, { Panel as IsolatedPanel } from 'isolated';
 import * as isolated from 'isolated';
 import { service } from './service';
@@ -98,7 +110,10 @@ const services = new Set<object>();
 function Cached() { services.add(service.read()); return null; }
 export const loadIsolated = () => import('isolated').then((module) => module.default);
 export const flight = () => renderToPipeableStream(<Feed />);
-export { Button, build, connections, IsolatedPanel, kind, load, plain, pool, React, reads, services, stars };
+const Mail = ({ name }: { name: string }) => <p>Hello {name}</p>;
+export const mail = async () => (await import('react-dom/server')).renderToStaticMarkup(<Mail name="Ada" />);
+export const mailWithClient = () => renderToStaticMarkup(<Button label="Save" />);
+export { Button, build, connections, forms, IsolatedPanel, kind, load, plain, pool, React, reads, services, stars };
 `,
 	'src/pages/index.ts': `import * as React from 'react';
 import { build } from 'kit/build';
@@ -122,12 +137,15 @@ type Graph = {
 		reads: number[];
 		kind: string;
 		plain: Record<string, { $$typeof: symbol }>;
+		forms: Record<string, unknown>;
 		stars: Record<string, unknown>;
 		IsolatedPanel: unknown;
 		services: Set<object>;
 		loadIsolated(): Promise<unknown>;
 		lazy(): Promise<{ pool: Pool }>;
 		load(): Promise<{ Button: unknown; React: Record<string, unknown> }>;
+		mail(): Promise<string>;
+		mailWithClient(): string;
 		flight(): { pipe(destination: NodeJS.WritableStream): void };
 	};
 };
@@ -178,6 +196,8 @@ describe('server environment', () => {
 		expect(graph.feed.kind).toBe('require');
 		expect(Object.keys(graph.feed.plain)).toEqual(['default']);
 		expect(isReference(graph.feed.plain.default)).toBe(true);
+		expect(Object.keys(graph.feed.forms).sort()).toEqual(['Above', 'Item', 'Root', 'default']);
+		expect(Object.values(graph.feed.forms).every(isReference)).toBe(true);
 		expect(Object.keys(graph.feed.stars).sort()).toEqual(['Button', 'More', 'Theme', 'build', 'kind', 'pageOnly']);
 		expect(isReference(graph.feed.stars.Theme)).toBe(true);
 		expect(isReference(graph.feed.IsolatedPanel)).toBe(true);
@@ -186,6 +206,8 @@ describe('server environment', () => {
 		expect(isReference(hero.Button)).toBe(true);
 		expect(hero.React.useState).toBeUndefined();
 		expect((await graph.feed.lazy()).pool).toBe(graph.pool);
+		expect(await graph.feed.mail()).toBe('<p>Hello Ada</p>');
+		expect(() => graph.feed.mailWithClient()).toThrow('is a client component');
 		const flight = await readFlight(graph);
 		expect(flight.match(/user 1 of pool 0/g)).toHaveLength(3);
 		expect(graph.feed.reads).toEqual([1]);
@@ -280,16 +302,6 @@ describe('server environment', () => {
 
 		const { feed } = await graph.importModule<Graph>(path.join(appDir, 'src/pages/index.ts'));
 		expect(isReference(feed.load)).toBe(true);
-	});
-
-	it('names the renderer of React DOM that server code cannot import', async () => {
-		vi.stubEnv('NODE_ENV', 'development');
-		write('src/registry.ts', `import 'react-dom/server';\n${SOURCES['src/registry.ts']}`);
-		const graph = await attachDevServerGraph(await createConfig());
-
-		await expect(graph.importModule(path.join(appDir, 'src/pages/index.ts'))).rejects.toThrow(
-			'imports react-dom/server, which React has not got for server components',
-		);
 	});
 
 	it('names the fix for an island with no name beside server code', async () => {

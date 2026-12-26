@@ -22,7 +22,7 @@ export type DeclaredCall = {
 	takesChildren: boolean;
 	/** Where the first argument of the call ends in the source. */
 	argumentEnd: number;
-	/** Whether the call itself asks for Flight: a part with `refresh` or slots, or a function that holds JSX. */
+	/** Whether the call itself asks for Flight: a part with `refresh` or slots. What its code uses can ask for it too. */
 	needsFlight: boolean;
 	/** Whether the call is a part with `refresh`. */
 	refreshes: boolean;
@@ -306,11 +306,7 @@ function readFlightNeeds(
 	argument: AstNode,
 ): Pick<DeclaredCall, 'needsFlight' | 'refreshes' | 'takesChildren'> {
 	if (kind === SERVER_FUNCTION) {
-		let holdsJsx = false;
-		walk(argument, ({ type }) => {
-			if (type === 'JSXElement' || type === 'JSXFragment') holdsJsx = true;
-		});
-		return { needsFlight: holdsJsx, refreshes: false, takesChildren: false };
+		return { needsFlight: false, refreshes: false, takesChildren: false };
 	}
 	const properties = (unwrap(argument)?.properties ?? []) as AstNode[];
 	const render = unwrap(properties.find((property) => nameOf(property.key) === 'render')?.value);

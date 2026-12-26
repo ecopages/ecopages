@@ -10,6 +10,7 @@
  * @module
  */
 
+import { IMAGE_EXTENSIONS } from '../../plugins/app-assets.ts';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { path, type PathApi } from '@ecopages/file-system/path';
@@ -35,7 +36,7 @@ import { isPathInside } from '../../utils/path-containment.ts';
 import { findSourceKey, isPackageSourceKey } from '../../utils/source-key.ts';
 import { isEcopagesEnvEnabled } from '../../environment.ts';
 import { isBarePackageImportSpecifier } from '../../plugins/tsconfig-import-resolver.ts';
-import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
+import { toInstalledModuleSpecifier, toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
@@ -139,9 +140,18 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 	return req;
 }
 
-/** The extensions of the stylesheets and assets the build turns into modules. */
+/**
+ * The extensions of the stylesheets and assets the build turns into modules.
+ *
+ * @remarks
+ * An image counts without a Processor that loads it too: the build then says which Processor to add, where the runtime
+ * would stop at an unknown file extension.
+ */
 function buildLoadedExtensions(options: BuildOptions): string[] {
-	return [...(options.stylesheets?.extensions ?? ['.css']), ...(options.assets?.extensions ?? [])];
+	return [
+		...(options.stylesheets?.extensions ?? ['.css']),
+		...new Set([...(options.assets?.extensions ?? []), ...IMAGE_EXTENSIONS]),
+	];
 }
 
 /**
@@ -470,7 +480,7 @@ export function createInstalledPackageExternalPlugin(
 
 /** The name of the `node_modules` folder an installed file is in. */
 function installedNameOf(file: string): string {
-	return toPackageRootSpecifier(file.slice(file.lastIndexOf('/node_modules/') + '/node_modules/'.length));
+	return toPackageRootSpecifier(toInstalledModuleSpecifier(file) ?? file);
 }
 
 /** The file a module id names, or `undefined` for a virtual module or no importer. */

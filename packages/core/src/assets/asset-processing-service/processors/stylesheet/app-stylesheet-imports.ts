@@ -37,6 +37,29 @@ export function rebaseStylesheetReferences(css: string, sourceFile: string, entr
 	return scanCss(css, { reference: (reference) => rebaseReference(reference, sourceDir, entryDir) });
 }
 
+/**
+ * Writes an `@import` of `sourceFile` that is not inlined as `entryFile` has to, to name the same file once its CSS is
+ * there.
+ *
+ * @remarks
+ * A specifier that is no path from `sourceFile`, such as a package name, stays as written. Both ends are the paths as
+ * written, symlinks included, since an `@import` resolves from them.
+ */
+export function rebaseImport(
+	{ statement, specifier, conditions }: CssImport,
+	sourceFile: string,
+	entryFile: string,
+): string {
+	const sourceDir = path.dirname(sourceFile);
+	const entryDir = path.dirname(entryFile);
+	if (sourceDir === entryDir || isExternalReference(specifier)) return statement;
+	const { decoded } = splitReference(specifier);
+	if (!decoded.startsWith('.') && !fileSystem.exists(path.resolve(sourceDir, decoded))) return statement;
+	const rebased = rebaseReference(specifier, sourceDir, entryDir);
+	const reference = rebased.startsWith('.') || path.isAbsolute(rebased) ? rebased : `./${rebased}`;
+	return `@import ${JSON.stringify(reference)}${conditions && ` ${conditions}`};`;
+}
+
 /** The state of inlining the `@import`s of one app stylesheet. */
 type InlineContext = {
 	stylesheet: string;
@@ -58,31 +81,32 @@ function warn(context: InlineContext, message: string): void {
 	);
 }
 
-/** Inlines the partial an `@import` of `importer` names. Returns `undefined` to leave the `@import` as written. */
-function inlineImport(statement: CssImport, importer: string, context: InlineContext): string | undefined {
+/** Inlines the partial an `@import` of `importer` names, or returns the `@import` for the stylesheet to keep. */
+function inlineImport(statement: CssImport, importer: string, context: InlineContext): string {
 	if (isExternalReference(statement.specifier)) {
 		return context.order.hoist(statement.statement);
 	}
+	const kept = rebaseImport(statement, importer, context.stylesheet);
 	const { decoded } = splitReference(statement.specifier);
 	const partial = path.resolve(path.dirname(importer), decoded);
 	if (!fileSystem.exists(partial)) {
-		if (!decoded.startsWith('.')) return undefined;
+		if (!decoded.startsWith('.')) return kept;
 		if (isImportableStylesheet(partial)) context.dependencies.add(partial);
 		warn(
 			context,
 			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is left as written.`,
 		);
-		return undefined;
+		return kept;
 	}
 	const real = fileSystem.realpath(partial);
 	if (!isImportableStylesheet(real)) {
 		warn(context, formatRefusedImport(statement.specifier, importer, real));
-		return undefined;
+		return kept;
 	}
 	if (context.ancestors.includes(real)) return '';
 	if (statement.conditions && wrapInConditions('', statement.conditions) === undefined) {
 		warn(context, `cannot read the conditions of ${statement.statement} in ${importer}, so it is left as written.`);
-		return undefined;
+		return kept;
 	}
 	context.dependencies.add(partial);
 	context.ancestors.push(real);

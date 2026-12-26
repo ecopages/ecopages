@@ -138,7 +138,7 @@ Each component module exports both helpers with the attribute names of its rende
 
 ## Images in content collections
 
-Name the front matter fields that hold an image in the [collection](/docs/ecosystem/content-processor), and the type of its front matter in `entryType`, which types the images too:
+Name the front matter fields that hold an image in the [collection](/docs/ecosystem/content-processor), and the type of its front matter in `entryType`. The type makes a required image required in the generated types; without it, each image field is optional:
 
 ```typescript
 // src/content/post.ts

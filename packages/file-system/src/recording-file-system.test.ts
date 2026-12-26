@@ -1,10 +1,11 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from './path.ts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nodeFs } from './adapters/node.ts';
 import { fileSystem, installFileSystem } from './install.ts';
 import { createRecordingFileSystem } from './recording-file-system.ts';
+import type { FileSystem } from './types.ts';
 
 describe('recording file system', () => {
 	const restoreFns: Array<() => void> = [];
@@ -42,5 +43,17 @@ describe('recording file system', () => {
 
 		fileSystem.readFileSync(filePath);
 		expect(recording.recordedPaths).toEqual([]);
+	});
+
+	it('passes the time the caller read the added files on to the inner watcher', async () => {
+		const add = vi.fn(async () => {});
+		const inner = Object.create(nodeFs) as FileSystem;
+		inner.watch = () => ({ ready: Promise.resolve(), add, close: async () => {} });
+		const recording = createRecordingFileSystem(inner);
+
+		await recording.watch(['/a'], { onChange: () => {}, onError: () => {} }).add(['/b'], 1000);
+
+		expect(add).toHaveBeenCalledWith(['/b'], 1000);
+		expect(recording.recordedPaths).toEqual(['/a', '/b']);
 	});
 });

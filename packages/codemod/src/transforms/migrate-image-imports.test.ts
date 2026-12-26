@@ -882,4 +882,74 @@ export default defineConfig({
 			expect(migrate(root, file)).toEqual({ output, reports: [] });
 		}
 	});
+
+	it('reports each key beside the options that it drops from imageProcessorPlugin()', () => {
+		const config = CONFIG.replace(
+			'export default',
+			"import { syncCdn } from './sync-cdn.ts';\n\nexport default",
+		).replace("'src/images') } })", "'src/images') }, watch: { onChanges: syncCdn }, ...shared, name: 'img' })");
+
+		const { output, reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).toContain('processors: [imageProcessorPlugin()]');
+		expect(reports).toEqual([
+			'line 8: watch is gone from imageProcessorPlugin(), which takes { widths, quality, format }.',
+			'line 8: ...shared is gone from imageProcessorPlugin(), which takes { widths, quality, format }.',
+			'line 8: name is gone from imageProcessorPlugin(), which takes { widths, quality, format }.',
+		]);
+	});
+
+	it.each([
+		"import { imageAttributes, type ImageAttributes } from '@ecopages/image-processor/attributes';",
+		"import '@ecopages/image-processor';\ntype ImageSize = [number, number];",
+		"import { imageProcessorPlugin } from '@ecopages/image-processor';\nimport type { ImageMap } from './image-map.ts';",
+		"export * as images from '@ecopages/image-processor';",
+		"export images from '@ecopages/image-processor';",
+	])('reports no type as gone for %s', (imports) => {
+		expect(migrateSource(`${imports}\n`).reports).toEqual([]);
+	});
+
+	it.each([
+		"import type { ImageSize } from '@ecopages/image-processor';",
+		"import { type ImageAttributes as Attributes } from '@ecopages/image-processor';",
+		"export type { ImageMap } from '@ecopages/image-processor';",
+		"import type * as images from '@ecopages/image-processor';\ntype Variant = images.ImageVariant;",
+		"type Config = import('@ecopages/image-processor').ImageProcessorConfig;",
+		"import type { Anything } from '@ecopages/image-processor/types';",
+		"export * as types from '@ecopages/image-processor/types';",
+		'/// <reference types="@ecopages/image-processor/types" />',
+	])('reports the types that are gone for %s', (imports) => {
+		const line = imports.split('\n').length;
+
+		expect(migrateSource(`${imports}\n`).reports).toEqual([
+			`line ${line}: these types are gone; an imported image is an ImageSource of @ecopages/image-processor.`,
+		]);
+	});
+
+	it.each([
+		['one constant', "const imagesDir = 'src/images';", 'imagesDir'],
+		[
+			'two constants in a row',
+			"const imagesDir = 'src/images';\nconst outDir = 'dist';",
+			'imagesDir, outputDir: outDir',
+		],
+	])('takes only the blank line that goes with %s it removes', (_name, constants, sourceDir) => {
+		const banner = 'export const banner = `a\n\n\nb`;';
+		const config = CONFIG.replace("import path from 'node:path';\n", '')
+			.replace('export default', `${constants}\n\n${banner}\n\n\nexport default`)
+			.replace("path.resolve(import.meta.dirname, 'src/images')", sourceDir);
+
+		const { output } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).toBe(`import { defineConfig } from '@ecopages/core/config';
+import { imageProcessorPlugin } from '@ecopages/image-processor';
+
+${banner}
+
+
+export default defineConfig({
+	processors: [imageProcessorPlugin()],
+});
+`);
+	});
 });

@@ -2,6 +2,7 @@ import {
 	formatRefusedImport,
 	isExternalReference,
 	isImportableStylesheet,
+	rebaseImport,
 	rebaseStylesheetReferences,
 	resolvePackageStylesheetPath,
 	resolveProjectImportPath,
@@ -9,6 +10,7 @@ import {
 	splitReference,
 	toPackageScopeFile,
 	warnStylesheetOnce,
+	type CssImport,
 } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
@@ -160,8 +162,9 @@ class StylesheetBundle {
 	 * each partial prepared where it is imported.
 	 *
 	 * @remarks
-	 * The plugins rewrite the source of a partial first, as it is read. An external `@import` is taken out to be hoisted, since Lightning CSS fails on one that follows a bundled
-	 * `@import`, where core hoists them all to the top of the output. An `@import` that closes a cycle is taken out
+	 * The plugins rewrite the source of a partial first, as it is read. An `@import` that is not inlined is taken out to
+	 * be hoisted, since Lightning CSS fails on one that follows a bundled `@import`, where core hoists them all to the
+	 * top of the output. An `@import` that closes a cycle is taken out
 	 * with a warning, since Lightning CSS drops the CSS of every stylesheet in a cycle, where core inlines each once.
 	 */
 	async prepare(file = this.entry): Promise<void> {
@@ -181,17 +184,18 @@ class StylesheetBundle {
 		}
 		const composed = this.cssModules ? composedStylesheets(css) : [];
 		const decisions = new Map<number, string | undefined>();
-		const imports: Array<{ statement: string; specifier: string }> = [];
+		const imports: CssImport[] = [];
 		scanCss(css, {
 			import: (statement) => {
 				imports.push(statement);
 				return undefined;
 			},
 		});
-		for (const [index, { statement, specifier }] of imports.entries()) {
+		for (const [index, statement] of imports.entries()) {
+			const { specifier } = statement;
 			const imported = this.resolveImport(specifier, file);
 			if (!imported) {
-				this.hoisted.push(statement);
+				this.hoisted.push(rebaseImport(statement, file, this.entry));
 				decisions.set(index, '');
 			} else if (this.stack.includes(imported.real)) {
 				this.warn(

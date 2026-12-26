@@ -124,6 +124,8 @@ posts: {
 }
 ```
 
+In the generated types such a field is an `ImageSource`. It is optional unless the type `entryType` names declares it as required, so without `entryType` check the field before you pass it to `EcoImage`.
+
 It needs the [image Processor](/docs/ecosystem/image-processor#images-in-content-collections).
 
 ### Dev prewarm

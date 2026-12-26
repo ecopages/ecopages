@@ -20,13 +20,14 @@ function start(names: readonly string[]) {
 		.join('');
 	const modules = new Map(names.map((name) => [name, Promise.withResolvers<unknown>()]));
 	const hydrated: string[] = [];
+	const disposed: string[] = [];
 	hydrateRoots({
 		scriptId: `test-${names.join('-')}`,
 		framework: 'Test',
 		importModule: (moduleUrl) => modules.get(moduleUrl)!.promise,
 		hydrate: ({ root }) => {
 			hydrated.push(root.componentId);
-			return () => {};
+			return () => void disposed.push(root.componentId);
 		},
 	});
 	const arrive = async (name: string) => {
@@ -34,7 +35,7 @@ function start(names: readonly string[]) {
 		modules.get(name)!.resolve({ component });
 		await vi.advanceTimersByTimeAsync(0);
 	};
-	return { hydrated, arrive };
+	return { hydrated, disposed, arrive };
 }
 
 it('hydrates the roots together, in the order of the document', async () => {
@@ -61,4 +62,56 @@ it('hydrates the others without a module that does not arrive, and its root once
 	await arrive('stuck');
 	expect(hydrated).toEqual(['three', 'four', 'stuck']);
 	expect(document.querySelectorAll('[data-eco-hydrated]')).toHaveLength(3);
+});
+
+/** The host of the root that renders `name`. */
+const hostOf = (name: string) =>
+	[...document.querySelectorAll('b')].find((element) => element.textContent === name)!.parentElement!;
+
+/** Runs the callbacks of the mutations made so far, which are microtasks. */
+const observed = () => Promise.resolve();
+
+it('disposes a root once its HTML is removed without a navigation, also with an element around it', async () => {
+	const { disposed, arrive } = start(['five', 'six']);
+	await arrive('five');
+	await arrive('six');
+	const around = document.createElement('div');
+	document.body.append(around);
+	around.append(hostOf('six'));
+	await observed();
+
+	hostOf('five').remove();
+	await observed();
+	expect(disposed).toEqual(['five']);
+
+	around.remove();
+	await observed();
+	expect(disposed).toEqual(['five', 'six']);
+});
+
+it('keeps a root that is moved', async () => {
+	const { disposed, arrive } = start(['seven']);
+	await arrive('seven');
+	const around = document.createElement('div');
+	document.body.append(around);
+
+	around.append(hostOf('seven'));
+	await observed();
+
+	expect(disposed).toEqual([]);
+});
+
+it('observes the document only while it has hydrated roots', async () => {
+	const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+	const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+	const { arrive } = start(['eight']);
+	expect(observe).not.toHaveBeenCalled();
+
+	await arrive('eight');
+	expect(observe).toHaveBeenCalled();
+	expect(disconnect).not.toHaveBeenCalled();
+
+	hostOf('eight').remove();
+	await observed();
+	expect(disconnect).toHaveBeenCalled();
 });

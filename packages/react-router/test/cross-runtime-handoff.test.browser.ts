@@ -272,13 +272,13 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 		});
 	});
 
-	describe('React → browser-router before the first React commit', () => {
+	describe('React → browser-router while the React Page starts', () => {
 		const pageData = new Promise<string>(() => {});
 		const LeavingPage = createLinkPage('Leaving', '/browser-page', 'Outside');
 		const LoadingPage = () => createElement('p', null, use(pageData));
 
 		it.each([
-			{ state: 'has not rendered yet', Page: LeavingPage },
+			{ state: 'has just rendered', Page: LeavingPage },
 			{ state: 'waits for data with no Suspense boundary', Page: LoadingPage },
 		])('keeps the next page when the React Page $state', async ({ Page }) => {
 			const initialUrl = window.location.href;

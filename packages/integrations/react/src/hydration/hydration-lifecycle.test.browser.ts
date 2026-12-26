@@ -715,6 +715,7 @@ describe('React page first hydration keeps server HTML', () => {
 		startPageHydration(
 			createRealPageHydrationOptions(() => createElement('main', null, leaves ? use(data) : 'browser')),
 		);
+		await null;
 		if (leaves) cleanupPageRoot();
 		await flushTasks();
 		await flushTasks();
@@ -722,6 +723,17 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(warn.mock.calls.filter(([message]) => String(message).includes('Hydration error'))).toHaveLength(
 			reports,
 		);
+	});
+
+	it('leaves the body alone when the Page is left before its first render', async () => {
+		document.body.innerHTML = '<main>next page</main>';
+
+		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'left page')));
+		cleanupPageRoot();
+		await flushTasks();
+		await flushTasks();
+
+		expect(document.body.textContent).toBe('next page');
 	});
 
 	it('does not restore the first server HTML once the URL has changed', async () => {

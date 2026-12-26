@@ -288,9 +288,10 @@ function PageCommit({
  * together cannot call `hydrateRoot` twice for document.body: the second sees
  * the root of the first.
  *
- * The first render ends in the same task. `hydrateRoot` alone leaves it to a later one, and `unmount()` does not
- * cancel it: a navigation that releases the Page before then would have its new body cleared by that render. It runs
- * in a microtask, after the one in which the script injector lets go of the elements whose triggers were lifted.
+ * The first render is a synchronous one. `hydrateRoot` alone leaves it to a later task, and `unmount()` does not
+ * cancel it: a navigation that releases the Page before then would have its new body cleared by that render.
+ * `flushSync` runs it in this task, and `unmount()` itself finishes one that waits for data. It runs in a microtask,
+ * after the one in which the script injector lets go of the elements whose triggers were lifted.
  *
  * React tears the root down after any uncaught error, such as a `React.lazy`
  * chunk that never loads with no Page-level error boundary, and would leave the

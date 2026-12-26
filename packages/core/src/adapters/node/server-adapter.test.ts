@@ -22,6 +22,8 @@ import { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline
 import { createBuildHost, type ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
 import { createDevHost } from '../../dev.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { RouteRendererFactory } from '../../route-renderer/route-renderer.ts';
+import { createMockIntegrationPlugin } from '../../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
 
 const upgrades = vi.hoisted(() => ({ attach: vi.fn() }));
 const devBridge = vi.hoisted(() => ({ reload: vi.fn() }));
@@ -433,30 +435,84 @@ describe('NodeServerAdapter', () => {
 		}
 	});
 
-	it('says once that preview serves no API handler or server function', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-preview-post-')));
-		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-		fs.mkdirSync(appConfig.absolutePaths.distDir, { recursive: true });
-		const warn = vi.spyOn(appLogger, 'warn');
-		const adapter = makeNodeServerAdapter({
-			appConfig,
-			serveOptions: { hostname: '127.0.0.1', port: 0 },
-			options: { watch: false },
+	describe('what preview cannot serve', () => {
+		/** A preview under `/repo`, with an exported `about.html`, a Dynamic Page, a static Page and a `GET` handler. */
+		async function startPreview() {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-preview-refusal-')));
+			const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/repo', integrations: [] });
+			appConfig.templatesExt.push('.tsx');
+			const setup = vi.fn(async () => {});
+			appConfig.integrations.push(
+				createMockIntegrationPlugin({
+					name: 'mock',
+					extensions: ['.tsx'],
+					serveIntegration: {},
+					appTypes: () => ({}),
+					teardown: async () => {},
+					setup,
+				}),
+			);
+			const { distDir, pagesDir } = appConfig.absolutePaths;
+			fs.mkdirSync(distDir, { recursive: true });
+			fs.writeFileSync(path.join(distDir, 'about.html'), '<h1>About</h1>');
+			fs.mkdirSync(path.join(pagesDir, 'posts'), { recursive: true });
+			fs.writeFileSync(path.join(pagesDir, 'live.tsx'), '');
+			fs.writeFileSync(path.join(pagesDir, 'posts', '[slug].tsx'), '');
+			const getPageRenderer = vi
+				.spyOn(RouteRendererFactory.prototype, 'getPageRenderer')
+				.mockImplementation((filePath) => {
+					if (setup.mock.calls.length === 0) throw new Error('Plugin not initialized with app config');
+					const page = Object.assign(() => '', filePath.endsWith('live.tsx') ? { cache: 'dynamic' } : {});
+					return { loadPageModule: async () => ({ default: page }) } as unknown as ReturnType<
+						RouteRendererFactory['getPageRenderer']
+					>;
+				});
+			const warn = vi.spyOn(appLogger, 'warn');
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				serveOptions: { hostname: '127.0.0.1', port: 0 },
+				options: { watch: false },
+				apiHandlers: [{ method: 'GET', path: '/api/hello', handler: () => new Response('hello') }],
+			});
+			onTestFinished(async () => {
+				getPageRenderer.mockRestore();
+				warn.mockRestore();
+				await adapter.dispose();
+				fs.rmSync(rootDir, { recursive: true, force: true });
+			});
+			const origin = await adapter.servePreviewOnly();
+			return {
+				request: async (pathname: string, method = 'GET') =>
+					(await fetch(`${origin}${pathname}`, { method })).status,
+				messages: () =>
+					warn.mock.calls.map(([message]) => String(message)).filter((m) => m.includes('ecopages start')),
+			};
+		}
+
+		it('says nothing for a served file, a missing file or an unlisted path of a static Page', async () => {
+			const { request, messages } = await startPreview();
+
+			expect(await request('/repo/about')).toBe(200);
+			expect(await request('/repo/missing.png')).toBe(404);
+			expect(await request('/repo/missing')).toBe(404);
+			expect(await request('/repo/posts/unlisted')).toBe(404);
+			expect(messages()).toEqual([]);
 		});
 
-		try {
-			const previewOrigin = await adapter.servePreviewOnly();
-			if (!previewOrigin) throw new Error('Expected a preview origin');
-			const first = await fetch(`${previewOrigin}/api/hello`, { method: 'POST' });
-			const second = await fetch(`${previewOrigin}/_eco/server/rename`, { method: 'POST' });
+		it.each([
+			{ method: 'POST', pathname: '/repo/_eco/server/rename', status: 405 },
+			{ method: 'GET', pathname: '/repo/api/hello', status: 404 },
+			{ method: 'GET', pathname: '/repo/live', status: 404 },
+		])('names the public path of $method $pathname, once', async ({ method, pathname, status }) => {
+			const { request, messages } = await startPreview();
 
-			expect([first.status, second.status]).toEqual([405, 405]);
-			expect(warn.mock.calls.filter(([message]) => String(message).includes('ecopages start'))).toHaveLength(1);
-		} finally {
-			warn.mockRestore();
-			await adapter.dispose();
-			fs.rmSync(rootDir, { recursive: true, force: true });
-		}
+			expect(await request('/repo/about')).toBe(200);
+			expect(messages()).toEqual([]);
+			expect(await request(pathname, method)).toBe(status);
+			expect(await request('/repo/api/hello', 'POST')).toBe(405);
+			expect(messages()).toHaveLength(1);
+			expect(messages()[0]).toContain(`${method} ${pathname} with ${status}`);
+		});
 	});
 
 	it('previewing a finished build leaves it untouched', async () => {

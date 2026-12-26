@@ -419,30 +419,35 @@ export class NodeServerAdapter {
 	 * Serves the export under the Base Path, as a static host serving the output folder at that path does.
 	 *
 	 * @remarks
-	 * Preview reads no route, so the mount is resolved here as the request pipeline resolves it: the bare prefix
+	 * Preview renders no route, so the mount is resolved here as the request pipeline resolves it: the bare prefix
 	 * redirects, a path outside it is a plain 404, and header rules match the Site Path.
 	 */
 	private async handlePreviewRequest(request: Request): Promise<Response> {
 		const mount = resolveMount(new URL(request.url), this.appConfig.basePath);
 		if (mount.kind !== 'site') return createMountResponse(mount);
-		this.explainPreviewRefusal(request.method, mount.pathname);
-		return applyResponseHeaders(
-			await serveDistFile(request, mount.pathname, {
-				distDir: this.appConfig.absolutePaths.distDir,
-				watchMode: false,
-				resolveExportedPages: true,
-			}),
-			mount.pathname,
-			this.appConfig.headers,
-		);
+		const response = await serveDistFile(request, mount.pathname, {
+			distDir: this.appConfig.absolutePaths.distDir,
+			watchMode: false,
+			resolveExportedPages: true,
+		});
+		await this.explainPreviewRefusal(request, mount.pathname, response.status);
+		return applyResponseHeaders(response, mount.pathname, this.appConfig.headers);
 	}
 
-	/** Says why preview answers a request that is not a GET or a HEAD with a 405, on the first one. */
-	private explainPreviewRefusal(method: string, pathname: string): void {
-		if (this.previewRefusalLogged || method === 'GET' || method === 'HEAD') return;
+	/**
+	 * Says why preview refuses a request the app's server would answer, on the first one: a 405 for a method that is
+	 * not a GET or a HEAD, or a 404 for a route that only a running server can answer.
+	 */
+	private async explainPreviewRefusal(request: Request, sitePathname: string, status: number): Promise<void> {
+		if (this.previewRefusalLogged || (status !== 404 && status !== 405)) return;
+		const url = new URL(request.url);
+		if (status === 404 && !(await this.requestPipeline.answersAtRequestTime(url, sitePathname, this.apiRoutes))) {
+			return;
+		}
+		if (this.previewRefusalLogged) return;
 		this.previewRefusalLogged = true;
 		appLogger.warn(
-			`ecopages preview only serves the files of the build, so it answered ${method} ${pathname} with 405. API handlers and server functions need ecopages start.`,
+			`ecopages preview only serves the files of the build, so it answered ${request.method} ${url.pathname} with ${status}. API handlers, server functions and Dynamic Pages need ecopages start.`,
 		);
 	}
 

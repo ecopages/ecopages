@@ -91,7 +91,7 @@ Generates the production build of your project.
 Builds your project and starts a local production server for testing.
 
 - Useful for verifying the production build before deployment.
-- Runs the same build as `build` first, then serves `dist/client/` locally. It serves files only: API handlers and server functions need `start`, and get a 405 here.
+- Runs the same build as `build` first, then serves `dist/client/` locally. It serves files only, so API handlers, server functions and Dynamic Pages need `start`. Here a request that is not a GET or a HEAD gets a 405, and a GET of a handler or a Dynamic Page gets a 404. The command says so in its output on the first one.
 - Pass `--serve-only` (or set `ECOPAGES_PREVIEW_SERVE_ONLY=true`) to serve an existing client build without rebuilding or modifying `dist/`. This mode does not start the app's server runtime, so it serves built client files without API routes.
 
 ### `start`

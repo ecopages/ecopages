@@ -9,6 +9,7 @@ import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
 import { PageCacheService } from '../../../page-cache/page-cache-service.ts';
 import { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
+import { pageNeedsServer } from '../../../eco/page-data-hooks.ts';
 import { FileSystemServerResponseFactory } from '../http/fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import { ServerRouteHandler } from './server-route-handler.ts';
@@ -32,7 +33,10 @@ import { joinBasePath } from '../../../utils/base-path.ts';
 import { isHtmlResponse, withUncachedDevHtml } from '../http/dev-html.ts';
 import { isFileResponse } from '../http/dist-file-handler.ts';
 import type { EcoPageComponent, EcoPageFile } from '../../../types/contracts.ts';
-import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
+import {
+	ensureIntegrationRuntimeReady,
+	setupAppRuntimeIntegrations,
+} from '../../../build/app-build-manifest-runtime.ts';
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
 import type { CacheStore } from '../../../types/cache-types.ts';
 import type {
@@ -79,6 +83,7 @@ export class ServerRequestPipeline {
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
+	private explicitStaticRouteMatcher: ExplicitStaticRouteMatcher | undefined;
 	protected readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private sharedPageCacheService: PageCacheService | null | undefined;
 	/**
@@ -302,6 +307,7 @@ export class ServerRequestPipeline {
 		);
 
 		this.fileSystemResponseMatcher = fileSystemResponseMatcher;
+		this.explicitStaticRouteMatcher = explicitStaticRouteMatcher;
 		this.routeHandler = new ServerRouteHandler({
 			router: this.router,
 			fileSystemResponseMatcher: this.fileSystemResponseMatcher,
@@ -309,6 +315,34 @@ export class ServerRequestPipeline {
 			generatedFileRouteHandler: this.generatedFileRouteHandler,
 			explicitStaticRouteMatcher,
 		});
+	}
+
+	/**
+	 * Whether a production start would answer a `GET` of `sitePathname` from the running server: with an app handler,
+	 * an endpoint file, or a Page or `app.static()` view that renders at request time.
+	 *
+	 * @remarks
+	 * Preview asks this to explain a 404, so a path or a module that fails to load counts as not.
+	 */
+	public async answersAtRequestTime(url: URL, sitePathname: string, apiRoutes: ApiRoutes): Promise<boolean> {
+		const needsServer = (page: unknown) => pageNeedsServer(page, this.appConfig.cache?.defaultStrategy);
+		try {
+			const requestPath = createRequestPath(sitePathname);
+			if (this.apiRequestPipeline.match(new Request(url), apiRoutes, requestPath.segments)) return true;
+
+			const view = this.explicitStaticRouteMatcher?.match(requestPath.segments);
+			if (view) return needsServer((await view.route.loader()).default);
+
+			const route = this.router.matchPath(requestPath, url.searchParams)?.templateRoute;
+			if (route?.role === 'endpoint') return true;
+			if (route?.role !== 'page') return false;
+			await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
+			const renderer = this.routeRendererFactory.getPageRenderer(route.filePath);
+			return needsServer((await renderer.loadPageModule(route.filePath)).default);
+		} catch (error) {
+			appLogger.debug(`Could not tell how ${sitePathname} is answered at request time`, error as Error);
+			return false;
+		}
 	}
 
 	private createSharedResponseHandlerDependencies(

@@ -233,7 +233,7 @@ my-project/
 
 ## Environment variables
 
-No environment variable is required. To override a setting, create a `.env` file in your project root, add it to `.gitignore`, and uncomment only the lines you need. With `ECOPAGES_BASE_URL` set, `ecopages start` refuses every other host, `localhost` included.
+No environment variable is required. To override a setting, create a `.env` file in your project root, add it to `.gitignore`, and uncomment only the lines you need. With `ECOPAGES_BASE_URL` set, `ecopages start` refuses every other host, `localhost` included, unless `allowedHosts` lists it.
 
 ```bash
 # filepath: .env
@@ -257,7 +257,7 @@ No environment variable is required. To override a setting, create a `.env` file
 
 ## Run the production server on your computer
 
-`ecopages start` answers only the host of `baseUrl`, so on your computer it replies `this host is not served`. Set `ECOPAGES_BASE_URL` to the local address:
+`ecopages start` answers only the host of `baseUrl`, so on your computer it replies `this host is not served`. Set the `start` script in `package.json` to `ecopages start`, if it runs `ecopages preview`, and set `ECOPAGES_BASE_URL` to the local address:
 
 ```bash
 npm run build

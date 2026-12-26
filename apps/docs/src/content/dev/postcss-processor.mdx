@@ -141,7 +141,7 @@ PostCSS warnings are logged with file, line and column. A stylesheet goes throug
 
 `createAppAwarePostcssImport` wraps `postcss-import`, which resolves from the app root, with two changes:
 
-- **A stylesheet imported twice is inlined once, at its last import**, as the cascade, core and Lightning CSS order it. `postcss-import` alone keeps the first.
+- **A stylesheet imported twice under the same conditions is inlined once, at its last import**, as the cascade, core and Lightning CSS order it. `postcss-import` alone keeps the first. The conditions are the `layer()`, `supports()` and media query of the `@import` and of those that lead to it. A named layer keeps the order in which it is first imported.
 - **Relative `url()` references are rebased** onto the importing stylesheet, so `url(files/font.woff2)` from `@import '@fontsource/inter'` still names the package's file when core resolves it. Both ends are real paths, since `postcss-import` reads an imported file through its symlinks.
 
 ### New classes in content

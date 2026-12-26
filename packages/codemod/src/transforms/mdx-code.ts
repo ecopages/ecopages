@@ -22,6 +22,8 @@ interface CodePart {
 /** The code of an MDX file. */
 export interface MdxProgram {
 	source: string;
+	/** The pieces of code that do not parse, and so are not in `source`. */
+	unparsed: string[];
 	/** The line of the file a line of the program came from. */
 	toFileLine(line: number): number;
 	/** Moves edits of the program to the file. */
@@ -33,7 +35,6 @@ const FENCE = /[ \t>]*(`{3,}|~{3,})[^\n]*(?:\n(?![ \t>]*\1)[^\n]*)*(?:\n[^\n]*)?
 const INLINE_CODE = /(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)/y;
 const MODULE_BLOCK = /(?:import|export)\b(?=[\s{*'"])/y;
 const TAG = /<([A-Za-z][\w.]*)(?=[\s/>])/y;
-
 function matchAt(pattern: RegExp, source: string, index: number): RegExpExecArray | null {
 	pattern.lastIndex = index;
 	return pattern.exec(source);
@@ -159,6 +160,7 @@ export function readMdxProgram(
 	}
 	return {
 		source: program,
+		unparsed: parts.filter((part) => !readable.has(part)).map(({ text }) => text),
 		toFileLine: (line) => {
 			const place = placed.findLast((candidate) => candidate.line <= line);
 			return place ? place.fileLine + line - place.line : line;

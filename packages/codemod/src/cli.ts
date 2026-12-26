@@ -4,10 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import jscodeshift from 'jscodeshift';
 
 import { findAppRoot, findImageConfigFiles } from './transforms/image-catalog.ts';
+import { findModulesImportingImages, IMAGE_IMPORT_EXTENSIONS } from './transforms/images-imports.ts';
 import { REPORT_ENV, type MiddlewareReport } from './transforms/migrate-middleware-locals.ts';
 
 /**
@@ -94,18 +96,20 @@ export function run(argv: string[]): number {
 	}
 
 	const transform = fileURLToPath(new URL(`./transforms/${name}${extname(import.meta.url)}`, import.meta.url));
-	const jscodeshift = createRequire(import.meta.url).resolve('jscodeshift/bin/jscodeshift.js');
+	const jscodeshiftBin = createRequire(import.meta.url).resolve('jscodeshift/bin/jscodeshift.js');
 	const hasFlag = (flag: string) => rest.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
 	const paths = rest.filter((arg) => !arg.startsWith('-'));
 	const readsMarkdown = name === 'migrate-image-imports';
 
 	const args = [
-		jscodeshift,
+		jscodeshiftBin,
 		'-t',
 		transform,
 		'--fail-on-error',
 		...(hasFlag('--parser') ? [] : ['--parser', 'tsx']),
-		...(hasFlag('--extensions') ? [] : [`--extensions=ts,tsx,js,jsx${readsMarkdown ? ',md,mdx' : ''}`]),
+		...(hasFlag('--extensions')
+			? []
+			: [`--extensions=${readsMarkdown ? IMAGE_IMPORT_EXTENSIONS.join(',') : 'ts,tsx,js,jsx'}`]),
 		...rest,
 		...(paths.length > 0 ? [] : ['src']),
 	];
@@ -140,15 +144,59 @@ function runMiddlewareLocals(args: string[]): number {
  * @remarks
  * The modules need the image folder their config names, and jscodeshift reads files in several processes, so the
  * config must not change before they are done. The config sits beside the paths a run is usually given, so it is found
- * from them.
+ * from them. It is migrated only when every module was transformed, every folder of the app could be read and no
+ * module still loads `ecopages:images`, which is read from the files, not from the paths and options of the run.
  */
 function runImageImports(args: string[], paths: readonly string[]): number {
 	const appRoots = new Set(paths.map((path) => findAppRoot(join(path, '_'))).filter((root) => root !== undefined));
-	const configs = [...appRoots].flatMap(findImageConfigFiles);
+	const apps = [...appRoots].map((root) => ({ root, configs: findImageConfigFiles(root) }));
 	const modules = runJscodeshift([...args, '--phase=modules']);
+	if (apps.every(({ configs }) => configs.length === 0)) return modules;
+	if (modules !== 0) {
+		process.stderr.write(
+			'\nThe config is left as it was, since a file could not be transformed. Fix it and run the codemod again.\n',
+		);
+		return modules;
+	}
+	const isDry = args.some((arg) => ['-d', '--dry', '--dry=true'].includes(arg));
+	const configs = apps.flatMap(({ root, configs }) => {
+		if (configs.length === 0) return [];
+		const { importing, unread } = findModulesImportingImages(jscodeshift, root);
+		if (unread.length > 0) process.stderr.write(`\n${formatUnreadNote(unread)}\n`);
+		if (importing.length > 0) {
+			process.stderr.write(`\n${isDry ? formatDryRunNote(importing) : formatConfigLeft(importing)}\n`);
+		}
+		return unread.length === 0 && importing.length === 0 ? configs : [];
+	});
 	if (configs.length === 0) return modules;
 	const options = args.filter((arg) => !paths.includes(arg));
-	return Math.max(modules, runJscodeshift([...options, ...configs, '--phase=config']));
+	return runJscodeshift([...options, ...configs, '--phase=config']);
+}
+
+/** The first few of `files`, from the working folder, and how many more there are. */
+function listPaths(files: readonly string[]): string {
+	const shown = files.slice(0, 3).map((file) => relative(process.cwd(), file) || '.');
+	const more = files.length > shown.length ? ` and ${files.length - shown.length} more` : '';
+	return `${shown.join(', ')}${more}`;
+}
+
+/** How many modules load `ecopages:images`, with the paths of the first few. */
+function describeModules(files: readonly string[]): string {
+	const subject = files.length === 1 ? '1 module imports' : `${files.length} modules import`;
+	return `${subject} ecopages:images (${listPaths(files)})`;
+}
+
+function formatConfigLeft(files: readonly string[]): string {
+	const them = files.length === 1 ? 'it' : 'them';
+	return `The config is left as it was: ${describeModules(files)}. Run the codemod on ${them}, and change by hand what it reports: the run that leaves none migrates the config.`;
+}
+
+function formatUnreadNote(unread: readonly string[]): string {
+	return `The config is left as it was: ${listPaths(unread)} could not be read, so a module there may still import ecopages:images. Make it readable and run the codemod again.`;
+}
+
+function formatDryRunNote(files: readonly string[]): string {
+	return `A dry run writes no file, so it does not show whether the config would change: ${describeModules(files)} now.`;
 }
 
 function readReports(reportFile: string): MiddlewareReport[] {

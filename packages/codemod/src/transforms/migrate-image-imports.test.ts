@@ -21,6 +21,9 @@ const fixturesDir = fileURLToPath(new URL('./__fixtures__/migrate-image-imports'
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const j = jscodeshift.withParser('tsx');
 
+/** The command starts three processes in turn, which takes over 5 seconds on a busy machine. */
+const COMMAND_TIMEOUT_MS = 30_000;
+
 const folders: string[] = [];
 
 /** An app with `files`, given by path, and empty images. */
@@ -82,22 +85,28 @@ describe('migrate-image-imports', () => {
 			],
 		],
 		['kitchen-sink', ['src/images/kita-kamakura.png']],
-	])('migrates the files of %s from the command line', (app, images) => {
-		const root = createApp({}, images);
-		cpSync(path.join(fixturesDir, app, 'input'), root, { recursive: true });
+	])(
+		'migrates the files of %s from the command line',
+		(app, images) => {
+			const root = createApp({}, images);
+			cpSync(path.join(fixturesDir, app, 'input'), root, { recursive: true });
 
-		const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
-			cwd: root,
-			encoding: 'utf-8',
-		});
+			const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
+				cwd: root,
+				encoding: 'utf-8',
+			});
 
-		expect(run.status, run.stderr).toBe(0);
-		const expected = path.join(fixturesDir, app, 'output');
-		const files = listFiles(path.join(fixturesDir, app, 'input'));
-		expect(Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')]))).toEqual(
-			Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
-		);
-	});
+			expect(run.status, run.stderr).toBe(0);
+			const expected = path.join(fixturesDir, app, 'output');
+			const files = listFiles(path.join(fixturesDir, app, 'input'));
+			expect(
+				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')])),
+			).toEqual(
+				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
+			);
+		},
+		COMMAND_TIMEOUT_MS,
+	);
 
 	it.each([
 		['ezi-76GU53nkLSU-unsplash.jpg', 'ezi76Gu53NklsuUnsplashJpg'],

@@ -219,3 +219,21 @@ test('a refresh that fails says so, keeps the part, and the next one works', asy
 	await page.getByTestId('refresh').click();
 	await expect(page.getByTestId('left')).toHaveText(String(before - 1));
 });
+
+test('an error inside a part during a refresh stops at the boundary around it, and the page stays interactive', async ({
+	page,
+}) => {
+	await page.goto('/broken-refresh/');
+	await hydrate(page);
+	const counter = page.getByTestId('counter');
+	const clicks = await counter.textContent();
+	await page.getByTestId('refresh').click();
+	const fallback = page.getByRole('button', { name: 'Something went wrong. Try again' });
+	await expect(fallback).toBeVisible();
+	await expect(page.getByTestId('broken-lines')).toHaveCount(0);
+	await counter.click();
+	await expect(counter).not.toHaveText(clicks!);
+	await expect(page.locator('body')).toHaveAttribute('data-eco-hydrated', 'true');
+	await fallback.click();
+	await expect(page.getByTestId('broken-lines')).toHaveText('Two lines');
+});

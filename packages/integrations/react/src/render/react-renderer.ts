@@ -53,7 +53,7 @@ import { PagePayloadService } from '../hydration/page-payload.ts';
 import { HydrationAssetService } from '../hydration/hydration-asset.ts';
 import type { ComposedPage, DocumentShellLayoutInput } from '@ecopages/core/integration';
 import type { QueuedForeignSubtreeResolutionContext, ResolveForeignSubtreeTokens } from '@ecopages/core/integration';
-import { addToFirstElement } from './first-element.ts';
+import { addLazyTrigger } from './first-element.ts';
 import { asNonReactShellComponent, isReactManagedComponent } from './component-ownership.ts';
 import {
 	createComponentTree,
@@ -140,6 +140,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	/** A declared Island that each island render holds in place, by the context of that render. */
 	private readonly islandsInPlace = new WeakMap<object, EcoComponent>();
 
+	private readonly serverComponents: ReactRendererConfig['serverComponents'];
+
 	constructor(options: ReactRendererOptions) {
 		const { reactConfig, ...rendererOptions } = options;
 		const runtimeStateRef: ReactRendererRuntimeStateRef = {};
@@ -158,6 +160,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		super({ ...rendererOptions, hooks });
 
 		this.runtimeStateRef = runtimeStateRef;
+		this.serverComponents = reactConfig?.serverComponents;
 		this.hookTargets = hookTargets;
 		this.hookTargets.buildIslandClientAssets = (plan) => this.buildPageClientBrowserAssetsHook(plan);
 		this.hookTargets.collectAppBrowserClientBuildEntries = (plan) =>
@@ -379,17 +382,25 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return await this.renderReactManagedComponent(input, runtimeContext);
 	}
 
-	/**
-	 * @remarks
-	 * The element goes only around content whose first element React has yet to render. It would hide from React where
-	 * that content stands: React writes a document only when `<html>` is the root of the tree, and late rows only
-	 * inside a table it knows of. One element with one child leaves the ids of `useId` as they are, unlike a list.
-	 */
-	private wrapContentHook(content: ReactNode, { tag, attributes }: ContentWrapper): ReactNode {
-		const { react } = this.getReactRuntimeModules();
+	/** A Component of another Integration is refused inside a server component before its markup is queued. */
+	protected override createForeignChildRuntime(
+		options: Parameters<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']>[0],
+	): ReturnType<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']> {
+		const runtime = super.createForeignChildRuntime(options);
+		const { serverComponents } = this;
+		if (!serverComponents) return runtime;
+		return {
+			interceptForeignChild: (input) => {
+				serverComponents.refuseForeignComponent(input);
+				return runtime.interceptForeignChild(input);
+			},
+		};
+	}
+
+	private wrapContentHook(content: ReactNode, wrapper: ContentWrapper): ReactNode {
 		return (
-			addToFirstElement(react, content, { 'data-eco-trigger': attributes['data-eco-trigger'] }) ??
-			react.createElement(tag, attributes, content)
+			this.serverComponents?.wrapFlightContent(content, wrapper) ??
+			addLazyTrigger(this.getReactRuntimeModules().react, content, wrapper)
 		);
 	}
 

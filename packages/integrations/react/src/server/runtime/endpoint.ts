@@ -32,8 +32,8 @@ const refuse = (status: number, error: string, extra: Record<string, unknown> = 
  * The one route that answers every call to a server function.
  *
  * @remarks
- * Core refuses another method before the handler runs. Then, in order: a caller of this site, a known id, a JSON
- * request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
+ * Only a `POST` reaches it: another method on the address is answered like any other request of the app. Then, in
+ * order: a caller of this site, a known id, a JSON request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
  * time limit covers all of it, so a call always ends, and no step starts after that: a write must not follow a `504`.
  * Nothing a caller sent is read before the guard allows it. An error a handler throws goes to the app's own error
  * handling, which hides its message.
@@ -50,9 +50,9 @@ export function createServerFunctionRoute(options: ServerFunctionRouteOptions): 
 			if (refusal) return refusal;
 			const lifetime = startLifetime(context.request.signal, timeoutMs);
 			let streams = false;
-			const respond: Respond = ({ flight }, value) => {
+			const respond: Respond = async ({ flight, identity }, value) => {
 				if (lifetime.hasExpired()) throw new Error('The caller already has its answer.');
-				const response = flight?.respond(value, lifetime);
+				const response = await flight?.respond(value, lifetime, identity);
 				streams = response !== undefined;
 				return response;
 			};
@@ -105,7 +105,7 @@ function explainRedirect(response: Response, request: Request): Response {
 }
 
 /** Streams the value of a function with Flight output, or gives `undefined` for one that answers with data. */
-type Respond = (definition: ServerFunctionDefinition, value: unknown) => Response | undefined;
+type Respond = (definition: ServerFunctionDefinition, value: unknown) => Promise<Response | undefined>;
 
 async function call(
 	definition: ServerFunctionDefinition,
@@ -139,7 +139,7 @@ async function call(
 		if (signal.aborted) return refuseEnded();
 	}
 	const value = await definition.handler({ request, locals, input, signal });
-	const streamed = respond(definition, value);
+	const streamed = await respond(definition, value);
 	if (streamed) return streamed;
 	assertJsonResult(definition, value);
 	return Response.json({ value }, { headers: { 'Cache-Control': 'no-store' } });

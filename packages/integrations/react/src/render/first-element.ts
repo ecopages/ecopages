@@ -1,4 +1,4 @@
-import { isHiddenTag } from '@ecopages/core/integration';
+import { isHiddenTag, type ContentWrapper } from '@ecopages/core/integration';
 import type { ReactElement, ReactNode } from 'react';
 import type { ReactRuntimeModules } from './react-runtime.ts';
 
@@ -44,4 +44,23 @@ export function addToFirstElement(
 	if (typeof node.type !== 'string' || node.props.style?.display === 'contents') return undefined;
 	if (Object.keys(attributes).some((name) => name in node.props)) return undefined;
 	return react.cloneElement(node, attributes);
+}
+
+/**
+ * Puts the lazy trigger that `wrapper` holds on the content of a Component.
+ *
+ * @remarks
+ * The element of `wrapper` goes only around content whose first element React has yet to render. It would hide from
+ * React where that content stands: React writes a document only when `<html>` is the root of the tree, and late rows
+ * only inside a table it knows of. One element with one child leaves the ids of `useId` as they are, unlike a list.
+ */
+export function addLazyTrigger(
+	react: ReactRuntimeModules['react'],
+	content: ReactNode,
+	{ tag, attributes }: ContentWrapper,
+): ReactNode {
+	return (
+		addToFirstElement(react, content, { 'data-eco-trigger': attributes['data-eco-trigger'] }) ??
+		react.createElement(tag, attributes, content)
+	);
 }

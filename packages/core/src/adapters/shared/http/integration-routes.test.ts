@@ -49,6 +49,17 @@ describe('findAppRoutesOnIntegrationRoutes', () => {
 		]);
 	});
 
+	it('warns for a literal app route on an address a param of an Integration route takes', () => {
+		expect(findAppRoutesOnIntegrationRoutes([{ method: 'POST', path: '/_actions/save' }, route])).toEqual([
+			'The app route POST /_actions/save takes an address of the "orders" Integration route POST /_actions/:id. The app route answers it; the Integration\'s never does.',
+		]);
+	});
+
+	it('is quiet for a literal app route under a catch-all of an Integration', () => {
+		const assets = { method: 'GET' as const, path: '/_assets/*', integration: 'orders' };
+		expect(findAppRoutesOnIntegrationRoutes([{ method: 'GET', path: '/_assets/logo' }, assets])).toEqual([]);
+	});
+
 	it('is quiet for another method or pattern', () => {
 		const appRoutes = [
 			{ method: 'GET' as const, path: '/_actions/:id' },

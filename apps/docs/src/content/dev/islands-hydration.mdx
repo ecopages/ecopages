@@ -236,6 +236,8 @@ React streams late content for the place it stands in, such as a row in a table,
 - Two Components with the same root element share it: the inner trigger stays, and the server warns about the other.
 - A Component no `eco` factory made, such as an MDX Page, gets its trigger from `finalizeComponentMarkup()` on its HTML, or from a wrapper around it when its Integration composes it with its Layouts.
 
+Content that React Flight renders, in a server component or what a server function returns, gets a client reference in place of the attribute or the element ([React server components](/dev/react-server#lazy-triggers-in-flight-output)).
+
 React would report the attribute as a mismatch, since its browser render has none. `liftLazyTriggers()` (`hydration/browser/lazy-triggers.ts`) takes it off the elements a Page or Island is about to hydrate and puts it back after the first commit; the injector unbinds and binds again as the attribute changes. A click between the two does not start the script. After a mismatch React creates the elements again, without their triggers, and development warns, naming the scripts. A `<Suspense>` that hydrates later than that can still report it in development.
 
 After a client navigation React Router renders the Page in the browser, where no Component knows its trigger, so its lazy scripts do not load. In development `lazy-trigger-notice.ts` compares the page with the server document and warns, naming the scripts.

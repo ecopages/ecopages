@@ -1810,6 +1810,9 @@ importers:
 
   playground/react-server:
     dependencies:
+      '@kitajs/html':
+        specifier: ^5.0.1
+        version: 5.0.1
       playground-react-server-shared:
         specifier: workspace:*
         version: link:../react-server-shared
@@ -1829,6 +1832,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@ecopages/kitajs':
+        specifier: workspace:*
+        version: link:../../packages/integrations/kitajs
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../packages/integrations/react

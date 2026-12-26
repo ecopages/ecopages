@@ -16,7 +16,7 @@ const requireUser = createGuard((context, next) => {
 });
 
 function setup() {
-	const respond = vi.fn(() => new Response('flight'));
+	const respond = vi.fn(async () => new Response('flight'));
 	const check = vi.fn();
 	const flight = {
 		createPart: () => () => null,
@@ -63,13 +63,13 @@ describe('serverComponent({ refresh })', () => {
 		await expect(refresh({ 'x-user': 'ben' })).rejects.toMatchObject({ status: 403 });
 		expect(respond).not.toHaveBeenCalled();
 		expect(await refresh({ 'x-user': 'ana' })).toBe(200);
-		expect(respond).toHaveBeenCalledWith({ rendered: { owner: 'ana' } }, expect.anything());
+		expect(respond).toHaveBeenCalledWith({ rendered: { owner: 'ana' } }, expect.anything(), expect.anything());
 	});
 
 	const declare = (refresh: object) => {
 		const flight = {
 			createPart: () => () => null,
-			respond: () => new Response('flight'),
+			respond: async () => new Response('flight'),
 			renderPart: () => null as never,
 		} as Partial<FlightRuntime> as FlightRuntime;
 		return serverComponent(

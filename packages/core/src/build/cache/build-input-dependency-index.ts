@@ -38,7 +38,8 @@ export class BuildInputDependencyIndex {
 	private readonly sourceToBindingIds = new Map<string, Set<string>>();
 	private readonly bindingToSources = new Map<string, Set<string>>();
 	private readonly bindings = new Map<string, BuildInputBinding>();
-	private readonly watchPaths = new Set<string>();
+	/** Each recorded path with the earliest time a read of it is known to have begun. */
+	private readonly watchPaths = new Map<string, number>();
 	private readonly watchListeners = new Set<WatchPathListener>();
 	private readonly changeListeners = new Set<(filePaths: readonly string[]) => void>();
 
@@ -66,15 +67,21 @@ export class BuildInputDependencyIndex {
 	 * Records a path the build read so the Project Watcher can subscribe to it.
 	 *
 	 * @param readSince - When the build began, in milliseconds since the epoch, for a path recorded once it has ended:
-	 * an edit made in between is then not missed.
+	 * an edit made in between is then not missed. Without it the read begins now.
+	 *
+	 * @remarks
+	 * The listeners hear of a path again when it is recorded with an earlier time than before: a build can record a
+	 * file after another one that read it later.
 	 */
 	recordWatchPath(filePath: string, readSince?: number): void {
 		const normalized = normalizeSourcePath(filePath);
-		if (this.watchPaths.has(normalized)) {
+		const since = readSince ?? Date.now();
+		const known = this.watchPaths.get(normalized);
+		if (known !== undefined && known <= since) {
 			return;
 		}
 
-		this.watchPaths.add(normalized);
+		this.watchPaths.set(normalized, since);
 		for (const listener of this.watchListeners) {
 			listener(normalized, readSince);
 		}
@@ -210,7 +217,7 @@ export class BuildInputDependencyIndex {
 	 * Paths the watcher should subscribe to, including processor watch roots.
 	 */
 	recordedWatchPaths(): string[] {
-		return [...this.watchPaths];
+		return [...this.watchPaths.keys()];
 	}
 
 	/**
@@ -222,7 +229,7 @@ export class BuildInputDependencyIndex {
 	 */
 	subscribeToWatchPaths(listener: WatchPathListener): () => void {
 		this.watchListeners.add(listener);
-		for (const filePath of this.watchPaths) {
+		for (const filePath of this.watchPaths.keys()) {
 			listener(filePath);
 		}
 		return () => {

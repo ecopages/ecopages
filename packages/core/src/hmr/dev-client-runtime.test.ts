@@ -82,6 +82,11 @@ describe('injectDevClientRuntimes', () => {
 			'an enforced and a report-only policy that both name the nonce',
 			[enforced("script-src 'nonce-YWJj'"), reportOnly("script-src 'nonce-YWJj'")],
 		],
+		['a policy that governs no script', [enforced("frame-ancestors 'none'")]],
+		[
+			'an enforced policy that names the nonce beside a report-only one that governs no script',
+			[enforced("script-src 'nonce-YWJj'"), reportOnly("frame-ancestors 'none'")],
+		],
 	])('writes the recovery script inline under %s', async (_name, headers) => {
 		const document = await inject('<html><head></head></html>', headers);
 

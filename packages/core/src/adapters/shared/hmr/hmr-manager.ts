@@ -167,8 +167,8 @@ export class HmrManager implements IHmrManager {
 					...dependencies,
 				]);
 			},
-			onInlinedInputs: (files) => {
-				for (const file of files) this.buildInputIndex.recordWatchPath(file);
+			onInlinedInputs: (files, readSince) => {
+				for (const file of files) this.buildInputIndex.recordWatchPath(file, readSince);
 			},
 			onTransformError: (message) => this.sendError(message),
 			onVendorGraphChange: () => this.handleVendorGraphChange(),

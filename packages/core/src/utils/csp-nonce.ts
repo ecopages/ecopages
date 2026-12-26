@@ -17,24 +17,28 @@ export function readReportOnlyNonces(headers: Headers): string[] {
 }
 
 /**
- * Whether no policy of a response refuses or reports an inline script that carries `nonce`: each names it in the
- * directive that governs script elements. A response without a policy allows the script.
+ * Whether no policy of a response refuses or reports an inline script that carries `nonce`: each one with a
+ * directive that governs script elements names it there. A response without a policy, or with only policies that
+ * have no such directive, such as `frame-ancestors 'none'`, allows the script.
  */
 export function allowsInlineScript(headers: Headers, nonce: string | undefined): boolean {
 	const policies = ['Content-Security-Policy', 'Content-Security-Policy-Report-Only'].flatMap(
 		(name) => headers.get(name)?.split(',') ?? [],
 	);
-	return policies.every((policy) => nonce !== undefined && scriptSources(policy).includes(`'nonce-${nonce}'`));
+	return policies.every((policy) => {
+		const sources = scriptSources(policy);
+		return sources === undefined || (nonce !== undefined && sources.includes(`'nonce-${nonce}'`));
+	});
 }
 
 /** The sources of the first of `script-src-elem`, `script-src` and `default-src` that `policy` names. */
-function scriptSources(policy: string): string[] {
+function scriptSources(policy: string): string[] | undefined {
 	const directives = new Map<string, string[]>();
 	for (const directive of policy.split(';')) {
 		const [name, ...sources] = directive.trim().split(/\s+/);
 		if (!directives.has(name!.toLowerCase())) directives.set(name!.toLowerCase(), sources);
 	}
-	return directives.get('script-src-elem') ?? directives.get('script-src') ?? directives.get('default-src') ?? [];
+	return directives.get('script-src-elem') ?? directives.get('script-src') ?? directives.get('default-src');
 }
 
 function findNonces(policy: string | null): string[] {

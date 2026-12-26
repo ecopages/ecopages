@@ -442,6 +442,46 @@ export default defineConfig({
 		expect(output).toContain(before);
 	});
 
+	it.each([
+		['const quality = registerQuality();', ', quality: 80'],
+		["import width from './setup-width.ts';", ', sizes: [{ width: 320 }]'],
+	])('keeps %s, whose name only matches a key of the options', (before, options) => {
+		const { output, reports } = migrate(
+			createApp({ 'eco.config.ts': configWith(before, options) }),
+			'eco.config.ts',
+		);
+
+		expect(output).not.toContain('sourceDir');
+		expect(output).toContain(before);
+		expect(reports).toEqual([]);
+	});
+
+	it.each(['createImagesDir()', 'new Folders().images', 'registry.join()'])(
+		'keeps and reports a constant only the old options read, made with %s',
+		(initializer) => {
+			const config = configWith(`const imagesDir = ${initializer};`, '', 'imagesDir');
+
+			const { output, reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+			expect(output).toContain(`const imagesDir = ${initializer};`);
+			expect(reports).toEqual([
+				'imagesDir was only read by the old options and is left, since its value runs code: remove it if nothing needs that.',
+			]);
+		},
+	);
+
+	it.each([
+		["import { join } from 'node:path';", "join(process.cwd(), 'src/images')"],
+		["import { fileURLToPath } from 'node:url';", "fileURLToPath(new URL('src/images', import.meta.url))"],
+	])('removes a constant only the old options read, made with path helpers after %s', (imported, initializer) => {
+		const config = configWith(`${imported}\nconst imagesDir = ${initializer};`, '', 'imagesDir');
+
+		const { output, reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).not.toContain('imagesDir');
+		expect(reports).toEqual([]);
+	});
+
 	it('reports a publicPath on another host', () => {
 		const config = CONFIG.replace('options: {', "options: { publicPath: 'https://cdn.example.com/images',");
 

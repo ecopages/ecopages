@@ -616,12 +616,52 @@ function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
 		const text = renderOptions(code, options);
 		if (text === undefined) continue;
 		code.edits.push({ start: code.pos.start(argument), end: code.pos.end(argument), text });
-		j(argument as never)
-			.find(j.Identifier)
-			.forEach(({ node }) => removed.add(node.name));
+		for (const { name } of valueIdentifiers(j, j(argument as never))) removed.add(name);
 	}
 	const result = applyEdits(source, code.edits);
-	return result === source ? source : removeUnused(j, result, removed);
+	return result === source ? source : removeUnused(j, result, removed, report);
+}
+
+/** The identifiers under `scope` that stand for a binding: all but the keys of objects and the names of members. */
+function valueIdentifiers(j: JSCodeshift, scope: ReturnType<JSCodeshift>): Array<{ name: string }> {
+	return scope
+		.find(j.Identifier)
+		.paths()
+		.filter(({ node, parent }) => {
+			const user = parent.node as NodeLike;
+			if (user.computed) return true;
+			if (/MemberExpression$/.test(user.type)) return user.property !== node;
+			return user.key !== node || user.shorthand === true;
+		})
+		.map(({ node }) => node);
+}
+
+/** The local names a program imports from `node:path` and `node:url`, whose calls only build a path. */
+function readPathHelpers({ j, root }: Code): Set<string> {
+	return new Set(
+		root
+			.find(j.ImportDeclaration)
+			.nodes()
+			.filter((node) => /^(?:node:)?(?:path|url)$/.test(String(node.source.value)))
+			.flatMap((node) => (node.specifiers ?? []).map((specifier) => String(specifier.local?.name))),
+	);
+}
+
+/** Whether evaluating `expression` may do more than build a path: it calls something other than a path helper. */
+function runsCode({ j }: Code, expression: unknown, helpers: ReadonlySet<string>): boolean {
+	const isHelper = (callee: NodeLike): boolean => {
+		if (callee.type === 'Identifier') return callee.name === 'URL' || helpers.has(callee.name as string);
+		if (callee.type !== 'MemberExpression' || !isNode(callee.object)) return false;
+		const object = String(callee.object.name);
+		if (object === 'process') return isNode(callee.property) && callee.property.name === 'cwd';
+		return helpers.has(object);
+	};
+	const scope = j(j.expressionStatement(expression as never));
+	const calls = [...scope.find(j.CallExpression).nodes(), ...scope.find(j.NewExpression).nodes()];
+	return (
+		calls.some((call) => !isHelper(call.callee as unknown as NodeLike)) ||
+		scope.find(j.TaggedTemplateExpression).size() > 0
+	);
 }
 
 /** The new options as source text, `''` for the defaults, or `undefined` when the old ones do not show in the source. */
@@ -682,15 +722,16 @@ function reportGoneOptions(options: NodeLike, textOf: (node: NodeLike) => string
  * Removes the imports and constants among `names` that nothing reads any more.
  *
  * @remarks
- * An exported constant stays: another file may import it.
+ * An exported constant stays: another file may import it. So does one whose value runs code, which is reported.
  */
-function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>): string {
+function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>, report: Report): string {
 	let result = source;
 	for (let hasChanged = true; hasChanged;) {
 		hasChanged = false;
 		const code = readCode(j, result, () => {});
 		const uses = (name: string) => code.root.find(j.Identifier, { name }).length;
 		const unused: NodeLike[] = [];
+		const helpers = readPathHelpers(code);
 		code.root.find(j.ImportDeclaration).forEach(({ node }) => {
 			const locals = (node.specifiers ?? []).map((specifier) => String(specifier.local?.name));
 			if (locals.length > 0 && locals.every((name) => names.has(name) && uses(name) === 1))
@@ -701,7 +742,12 @@ function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>
 			const [declarator] = node.declarations;
 			if (node.declarations.length !== 1 || declarator?.type !== 'VariableDeclarator') return;
 			const { id } = declarator;
-			if (id.type === 'Identifier' && names.has(id.name) && uses(id.name) === 1) unused.push(node as never);
+			if (id.type !== 'Identifier' || !names.has(id.name) || uses(id.name) !== 1) return;
+			if (!runsCode(code, declarator.init, helpers)) unused.push(node as never);
+			else
+				report(
+					`${id.name} was only read by the old options and is left, since its value runs code: remove it if nothing needs that.`,
+				);
 		});
 		if (unused.length === 0) break;
 		result = applyEdits(

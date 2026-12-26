@@ -12,7 +12,7 @@ From the project root, with no install:
 npx @ecopages/codemod <transform> [paths...]
 ```
 
-Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --print` previews without writing files. `npx @ecopages/codemod --list` prints the transforms. Format the result afterwards, since a rewritten object gets one key per line and can mix tabs and spaces.
+Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --print` previews without writing files. `npx @ecopages/codemod --list` prints the transforms. The command exits with `1` when a file could not be transformed, so read the errors before you commit. Format the result afterwards, since a rewritten object gets one key per line and can mix tabs and spaces.
 
 ## Transforms
 

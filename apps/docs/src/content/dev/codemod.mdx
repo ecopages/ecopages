@@ -41,6 +41,8 @@ flowchart TD
   N --> X["Exit with jscodeshift's status"]
 ```
 
+Every run passes `--fail-on-error`: without it, jscodeshift exits with `0` when a transform throws or a file does not parse.
+
 The defaults are `--parser tsx`, `--extensions=ts,tsx,js,jsx` (with `md` and `mdx` for `migrate-image-imports`) and the path `src`. Each one gives way to an argument that sets it. Everything else goes to jscodeshift, so `--dry --print` previews a run.
 
 - **Same code from source and from npm.** The transform is looked up with the CLI's own extension: `.ts` in a checkout, `.js` in the published package. The `bin` points at `src/cli.js`, which `scripts/build-npm-packages.ts` creates from the TypeScript source.

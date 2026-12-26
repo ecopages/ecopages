@@ -1,12 +1,18 @@
-import type { WebSocket } from 'ws';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import type { SourceRelativeStylesheetDirs } from '../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import { ClientBridge } from '../shared/hmr/client-bridge.ts';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 
+/** What the bridge uses of a WebSocket. The published types of core must not name `ws`, which ships without types. */
+export type BridgeSocket = {
+	readonly readyState: number;
+	ping(): void;
+	send(data: string): void;
+};
+
 export class NodeClientBridge extends ClientBridge {
-	private subscribers = new Set<WebSocket>();
+	private subscribers = new Set<BridgeSocket>();
 	private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
 	constructor(stylesheetDirs: SourceRelativeStylesheetDirs) {
@@ -31,11 +37,11 @@ export class NodeClientBridge extends ClientBridge {
 		}
 	}
 
-	subscribe(ws: WebSocket): void {
+	subscribe(ws: BridgeSocket): void {
 		this.subscribers.add(ws);
 	}
 
-	unsubscribe(ws: WebSocket): void {
+	unsubscribe(ws: BridgeSocket): void {
 		this.subscribers.delete(ws);
 	}
 

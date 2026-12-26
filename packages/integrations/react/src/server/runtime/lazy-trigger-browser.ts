@@ -9,7 +9,16 @@
  * @module
  */
 
-import { createElement, Fragment, useLayoutEffect, useState, type FragmentInstance, type ReactNode } from 'react';
+import {
+	createElement,
+	Fragment,
+	useCallback,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type FragmentInstance,
+	type ReactNode,
+} from 'react';
 import type {} from 'react-dom';
 
 const TRIGGER_ATTRIBUTE = 'data-eco-trigger';
@@ -64,6 +73,11 @@ class TriggerPlacer extends ResizeObserver {
 		this.triggerId = triggerId;
 	}
 
+	/** Whether the element that held the trigger left the document. */
+	lostElement(): boolean {
+		return this.placed !== undefined && !this.placed.isConnected;
+	}
+
 	override observe(observed: Element): void {
 		const element = findTriggerElement(observed);
 		if (!element || element.hasAttribute(TRIGGER_ATTRIBUTE)) {
@@ -82,14 +96,32 @@ class TriggerPlacer extends ResizeObserver {
 	override unobserve(): void {}
 }
 
-/** @remarks A layout effect, not the ref itself, so an inner Component places its trigger before an outer one. */
+/**
+ * @remarks
+ * Layout effects, not the ref itself, so an inner Component places its trigger before an outer one. React tells an
+ * observer of new elements only, so when the element with the trigger is gone, a new placer reads the ones that stayed.
+ */
 export function LazyTrigger({ triggerId, children }: { triggerId: string; children?: ReactNode }): ReactNode {
 	const [fragment, setFragment] = useState<FragmentInstance | null>(null);
+	const placer = useRef<TriggerPlacer | null>(null);
+	const place = useCallback(
+		(target: FragmentInstance) => {
+			if (placer.current) target.unobserveUsing(placer.current);
+			placer.current = new TriggerPlacer(triggerId);
+			target.observeUsing(placer.current);
+		},
+		[triggerId],
+	);
 	useLayoutEffect(() => {
 		if (!fragment) return;
-		const placer = new TriggerPlacer(triggerId);
-		fragment.observeUsing(placer);
-		return () => fragment.unobserveUsing(placer);
-	}, [fragment, triggerId]);
+		place(fragment);
+		return () => {
+			if (placer.current) fragment.unobserveUsing(placer.current);
+			placer.current = null;
+		};
+	}, [fragment, place]);
+	useLayoutEffect(() => {
+		if (fragment && placer.current?.lostElement()) place(fragment);
+	});
 	return createElement(Fragment, { ref: setFragment }, children);
 }

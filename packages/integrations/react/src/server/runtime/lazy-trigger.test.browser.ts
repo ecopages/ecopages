@@ -52,6 +52,14 @@ describe('the lazy trigger of output only the browser renders', () => {
 		expect(holders()).toEqual(['other:listed']);
 	});
 
+	it('moves to the next element when the one that held it is gone, and no element is new', () => {
+		show([p('a'), p('b')]);
+		show([p('b')]);
+		expect(holders()).toEqual(['b:listed']);
+		show([createElement('section', { key: 'new', id: 'new' }), p('b')]);
+		expect(holders()).toEqual(['new:listed']);
+	});
+
 	it('leaves the trigger of an inner Component where it is', () => {
 		show(createElement(LazyTrigger, { triggerId: 'inner' }, p('shared')));
 		expect(holders()).toEqual(['shared:inner']);

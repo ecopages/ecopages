@@ -96,7 +96,7 @@ function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTe
  * owning renderer's asset pipeline, so calling a component directly throws.
  * The identity names the file by its source key, as the component meta transform names a Component's.
  *
- * This is the build's preparation of the file: it rejects a script that leads to a denied file, an inline module script with a relative import and a
+ * This is the build's preparation of the file: it rejects a script or stylesheet that leads to a denied file, an inline module script with a relative import and a
  * classic script that cannot be one, naming the HTML file. `ecopages build` records the result
  * (`serializeHtmlPageModule`), which a sealed start reads without checking again. A classic script that does not
  * exist is left to the render, which names it as missing.
@@ -122,7 +122,9 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 		isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options),
 	);
 	for (const asset of template.assets) {
-		if (asset.kind !== 'inline-style') assertBrowserScriptAllowed(appConfig.rootDir, asset.filepath);
+		if (asset.kind !== 'inline-style' && asset.kind !== 'preload') {
+			assertBrowserScriptAllowed(appConfig.rootDir, asset.filepath);
+		}
 		if (asset.kind === 'classic-script' && fileSystem.exists(asset.filepath)) {
 			assertClassicScriptFile(file, asset.reference, asset.filepath);
 		}

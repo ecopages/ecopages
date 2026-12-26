@@ -69,6 +69,13 @@ type ConnectionSettings = {
 	warnOnce: (message: string) => void;
 };
 
+/**
+ * Adapts a `ws` connection to the Ecopages socket.
+ *
+ * @remarks
+ * A string goes to `ws` as its UTF-8 bytes, still framed as text: `ws` counts a waiting string by its UTF-16 units in
+ * `bufferedAmount`, so the outgoing limit would admit up to three times its bytes.
+ */
 function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	ws: WsWebSocket,
 	kind: string,
@@ -82,8 +89,9 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	return createEcopagesSocket(
 		{
 			send: (data) => {
-				ws.send(data);
-				sent(Buffer.byteLength(data));
+				const bytes = typeof data === 'string' ? Buffer.from(data) : data;
+				ws.send(bytes, { binary: typeof data !== 'string' });
+				sent(bytes.byteLength);
 			},
 			close: (code, reason) => ws.close(code, reason),
 			terminate: () => ws.terminate(),

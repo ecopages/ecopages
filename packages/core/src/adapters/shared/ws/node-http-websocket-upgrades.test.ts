@@ -747,6 +747,48 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(warn.mock.calls[0][0]).toContain('[WS:/ws] ended a connection whose client does not read');
 	});
 
+	it('sends a string as a text message, an empty one included', async () => {
+		const { port } = await serve({
+			onConnect: (socket) => {
+				socket.send('');
+				socket.send('héllo 中');
+				socket.send(new Uint8Array([1]));
+			},
+		});
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+		const received: [string, boolean][] = [];
+		client.on('message', (data, isBinary) => received.push([data.toString(), isBinary]));
+
+		await vi.waitFor(() => expect(received).toHaveLength(3));
+		expect(received).toEqual([
+			['', false],
+			['héllo 中', false],
+			['\x01', true],
+		]);
+	});
+
+	it('counts the UTF-8 bytes of waiting text toward the outgoing limit', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		warn.mockClear();
+		const text = '中'.repeat(256 * 1024);
+		let sends = 0;
+		const { port } = await serve({
+			onConnect: (socket) => {
+				while (warn.mock.calls.length === 0 && sends < 200) {
+					socket.send(text);
+					sends += 1;
+				}
+			},
+		});
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+		client.on('error', () => {});
+		await once(client, 'close');
+
+		expect(sends * Buffer.byteLength(text)).toBeLessThan(OUTGOING_BUFFER_LIMIT_BYTES * 1.5);
+	});
+
 	it.each([
 		['1 MiB under a smaller message limit', 16 * 1024, HELD_MESSAGES_LIMIT.bytes],
 		['a larger message limit of its route', HELD_MESSAGES_LIMIT.bytes * 2, HELD_MESSAGES_LIMIT.bytes * 2],

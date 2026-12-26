@@ -452,14 +452,18 @@ function intersectStylesheetsByScript(
  * The error for an app without an Html template, naming a file that would render its Pages.
  *
  * @remarks
- * A Markdown extension is never suggested: an MDX module used as the Html template builds empty Pages.
+ * A JSX template comes first. MDX is suggested only as markup: an `html.mdx` with its own `export default` builds
+ * empty Pages. A `.md` file cannot hold the markup.
  */
 function missingHtmlTemplateMessage(htmlTemplateKey: string, templatesExt: readonly string[]): string {
 	const base = htmlTemplateKey.replace(/html\.[^/]+$/, 'html');
 	const extension = templatesExt.find((candidate) => !/\.(mdx?|html)$/u.test(candidate));
-	const remedy = extension
-		? `Add ${base}${extension} with the app's Html template as its default export.`
-		: `Add ${base}.html, a plain HTML template, or register an Integration with JSX templates, such as kitajsPlugin(), and add ${base}.kita.tsx.`;
+	let remedy = `Add ${base}.html, a plain HTML template.`;
+	if (extension) {
+		remedy = `Add ${base}${extension} with the app's Html template as its default export.`;
+	} else if (templatesExt.includes('.mdx')) {
+		remedy = `Add ${base}.mdx that writes the <html> element as MDX markup, with {props.children} in its <body> and no export default, or ${base}.html, a plain HTML template.`;
+	}
 	return `Missing Html template: expected ${base}.<ext> but no such file exists. ${remedy}`;
 }
 

@@ -2189,7 +2189,9 @@ describe('IntegrationRenderer', () => {
 
 	it.each([
 		{ templatesExt: ['.mdx', '.tsx', '.html'], suggested: 'Add src/includes/html.tsx' },
-		{ templatesExt: ['.mdx', '.html'], suggested: 'Add src/includes/html.html' },
+		{ templatesExt: ['.mdx', '.html'], suggested: 'Add src/includes/html.mdx that writes the <html> element' },
+		{ templatesExt: ['.mdx', '.html'], suggested: 'no export default' },
+		{ templatesExt: ['.md', '.html'], suggested: 'Add src/includes/html.html' },
 	])('suggests a template that renders Pages for $templatesExt', async ({ templatesExt, suggested }) => {
 		const appConfig = createMockAppConfig({
 			rootDir: '/missing-html-app',
@@ -2205,7 +2207,6 @@ describe('IntegrationRenderer', () => {
 			.getHtmlTemplate;
 
 		await expect(getHtmlTemplate.call(renderer)).rejects.toThrow(suggested);
-		await expect(getHtmlTemplate.call(renderer)).rejects.not.toThrow('src/includes/html.mdx');
 	});
 
 	describe('ssr script preloading', () => {

@@ -146,9 +146,10 @@ Static export runs in this order:
 
 1. Static export hooks of Integrations
 2. Pages, `app.static()` views and error pages
-3. `robots.txt`
+3. The `robots.txt` of `robotsTxt` in `eco.config.ts`
 4. **Sitemap** (when `enabled: true`)
-5. [Generated Files](/docs/core/generated-files), written last; one that would overwrite a file already written fails the build
+5. [Generated Files](/docs/core/generated-files); one that would overwrite a file already written fails the build
+6. The default `robots.txt` and error pages, where the app has none
 
 The sitemap is written **after** every page, so files generated during export can be listed in `extraUrls`.
 

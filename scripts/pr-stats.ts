@@ -413,9 +413,7 @@ export function renderComparison(base: Stats, head: Stats): string {
 	const staticAssets = (stats: Stats): number =>
 		stats.total.bytes - TYPES.reduce((sum, type) => sum + stats.types[type].bytes, 0);
 	const vendorGzip = (stats: Stats): number =>
-		stats.jsFiles
-			.filter((file) => path.posix.basename(file.file).startsWith('vendor-'))
-			.reduce((sum, file) => sum + file.gzip, 0);
+		stats.jsFiles.filter((file) => file.vendor).reduce((sum, file) => sum + file.gzip, 0);
 	lines.push(
 		'',
 		'<details><summary>Totals</summary>',

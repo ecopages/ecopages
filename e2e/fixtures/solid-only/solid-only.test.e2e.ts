@@ -15,6 +15,8 @@ test('hydrates a Page behind middleware in an app where Solid renders the whole 
 	await expect(page.getByTestId('late')).toHaveText('from server');
 	await page.getByTestId('count').click();
 	await expect(page.getByTestId('count')).toHaveText('count: 1');
+	await page.getByTestId('layout-count').click();
+	await expect(page.getByTestId('layout-count')).toHaveText('layout-count: 1');
 	expect(await readViolations()).toEqual([]);
 	expect(reports).toEqual([]);
 });

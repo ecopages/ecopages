@@ -128,7 +128,7 @@ Limits:
 
 - **Read async values in the JSX.** A component that reads one in its body, outside every `<Loading>`, is an error that says so.
 - **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are kept and run then.
-- **Failures.** Put `<Errored>` around a `<Loading>` whose content can fail. Its fallback then shows in place of the content. Without one, the failure stops the whole Page in the browser: the fallback stays and no control responds. In development, Solid logs the error in the browser unless the fallback is a function that takes it: `fallback={(error) => ...}`. In production, the browser gets a general message instead of that of a server error.
+- **Failures.** On a static or cached Page, a `<Loading>` whose content fails fails `ecopages build` or the render, with or without `<Errored>`. On a Page rendered per request, put `<Errored>` around a `<Loading>` whose content can fail. Its fallback then shows in place of the content. Without one, the failure stops the whole Page in the browser: the fallback stays and no control responds. In development, Solid logs the error in the browser unless the fallback is a function that takes it: `fallback={(error) => ...}`. In production, the browser gets a general message instead of that of a server error.
 - **Nested `<Loading>`.** When inner content is ready long before the content around it, the server can leave it out, and the browser loads it after the Page hydrates.
 - **Time limit.** A render has 10 seconds. After that, a `<Loading>` that still waits keeps its fallback. In a Page that does not stream, the browser loads the content instead.
 - **Components of another Integration.** They work in late content. A `<Loading>` among the `children` you pass to one fails when it has to wait. Put it around that component.
@@ -215,8 +215,9 @@ In `ecopages dev`, an edit to a file that exports only components shows in the r
 ## Differences from React
 
 - **MDX** has no Solid form. Render it with [Ecopages JSX](/docs/integrations/ecopages-jsx) and `EcoEmbed`, as the `blog-solid` template does. The MDX content is static HTML on a Solid Page.
-- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component later, use `lazy` of `solid-js` in a `<Loading>`, for a component that first shows after hydration, such as on a click. The server cannot render one on a Page that hydrates: the Page fails with `lazy() called but no asset manifest is set`.
+- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component later, use `lazy` of `solid-js` in a `<Loading>`, for a component that first shows after hydration, such as on a click. The server cannot render one on a Page that hydrates or in an island: the render fails with `lazy() called but no asset manifest is set`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
+- **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.
 - **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.
 
 ## Related guides

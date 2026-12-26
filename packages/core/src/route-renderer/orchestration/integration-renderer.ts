@@ -187,8 +187,8 @@ export type ExplicitViewRenderContext = ExplicitViewResponseOptions &
 	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>> & {
 		/**
 		 * Whether the response has the cache headers of the view's own Cache Strategy, as that of an `app.static()` route
-		 * does. A browser or a proxy may keep it then, so a failed part fails the render, unless the strategy is
-		 * `'dynamic'`.
+		 * does. A failed part then fails the render as it does on a Page: unless the strategy is `'dynamic'`, whether or
+		 * not the app's cache is on.
 		 */
 		usesCacheStrategy?: boolean;
 	};

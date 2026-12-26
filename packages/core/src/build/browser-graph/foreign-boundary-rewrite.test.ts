@@ -473,6 +473,24 @@ describe('rewriteForeignImports module variants', () => {
 		}
 	});
 
+	it('wraps a namespace whose barrel re-exports a foreign Component after one that is not', () => {
+		const root = createProject();
+		try {
+			writeFileSync(
+				path.join(root, 'components/ui.ts'),
+				"export { default as Button } from './button.tsx';\nexport { default as Counter } from './counter.lit.tsx';",
+			);
+			writeFileSync(path.join(root, 'components/barrel.ts'), "export { Button, Counter } from './ui.ts';");
+			const output = rewrite(
+				root,
+				"import * as ui from './components/barrel.ts';\nexport default () => [ui.Button, ui.Counter];",
+			);
+			expect(output).toContain('@ecopages/react/foreign-boundary');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it('keeps the plain id of a module no other graph shares', () => {
 		const root = createProject();
 		try {

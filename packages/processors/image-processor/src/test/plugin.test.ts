@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { crc32 } from 'node:zlib';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -271,5 +272,22 @@ describe('imageProcessorPlugin', () => {
 		expect(() => imageProcessorPlugin({ options: { sourceDir: 'src/images' } } as ImageProcessorOptions)).toThrow(
 			'Unknown option "options". imageProcessorPlugin() takes widths, quality and format.',
 		);
+	});
+
+	it('writes each cached file through a temporary file of its own', async () => {
+		const write = vi.spyOn(fileSystem, 'write');
+		const temporaries = async () => {
+			write.mockClear();
+			await (await createPlugin()).loadAsset(photo);
+			return write.mock.calls.map(([target]) => target).filter((target) => target.endsWith('.tmp'));
+		};
+
+		const first = await temporaries();
+		fs.rmSync(cacheDir(), { recursive: true });
+		const second = await temporaries();
+
+		expect(first.length).toBeGreaterThan(1);
+		expect(new Set([...first, ...second]).size).toBe(first.length + second.length);
+		write.mockRestore();
 	});
 });

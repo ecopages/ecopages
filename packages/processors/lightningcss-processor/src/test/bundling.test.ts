@@ -204,6 +204,25 @@ describe('@import bundling', () => {
 		expect(css.indexOf('overrides.css')).toBeLessThan(css.indexOf('.theme'));
 	});
 
+	test('names the file of a partial from the stylesheet its @import is hoisted to', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		write('src/styles/missing.css', '.wrong { color: red; }');
+		for (const folder of ['one', 'two']) {
+			write(`src/styles/${folder}/data.txt`, folder);
+			write(`src/styles/${folder}/a.css`, '@import "./data.txt" screen;\n@import url(./missing.css);');
+		}
+		const main = write('src/styles/main.css', '@import "./one/a.css";\n@import "./two/a.css";');
+
+		const { css } = await transform(main);
+
+		expect(css.trim().split('\n')).toEqual([
+			'@import "./one/data.txt" screen;',
+			'@import "./one/missing.css";',
+			'@import "./two/data.txt" screen;',
+			'@import "./two/missing.css";',
+		]);
+	});
+
 	test('stops at a failing partial with its own file and position', async () => {
 		write('src/styles/broken.css', '.a { color: red; }\n}\n');
 		const main = write('src/styles/main.css', '@import "./broken.css";');

@@ -17,7 +17,7 @@
 
 - `src/content/docs/recipes/` is the Recipes section. Each recipe is one page plus a fixture app under `examples/recipes/<name>/` (see `examples/recipes/README.md`), which CI typechecks and builds with `pnpm run smoke:recipes`. `agent-tools.mdx` has no fixture: its code comes from `templates/ecoshop`.
 - Recipe code on a page comes from the fixture. Leave the body of fences with `file="<path from the repo root>"` and optional `region="<name>"` empty. `remarkSnippetInclude` (`src/lib/docs/snippet-include.ts`) fills them, and a `CodeTabs` tab that names a `file` (and optional `region`) instead of `code`, from the repository root.
-- `src/lib/docs/content-remark-plugins.ts` is the site's content plugin list: `eco.config.ts` passes it to `withDocs()` as `mdx: { remarkPlugins }`, and the Markdown twin and search index route files pass it too, so all three read the same snippets. The kit's MDX preset adds heading ids, Pierre highlighting and Mermaid, and its stylesheets theme the diagrams.
+- `src/lib/docs/content-remark-plugins.ts` is the site's content plugin list: `eco.config.ts` passes it to `withDocs()` as `mdx: { remarkPlugins }`, and the kit's Markdown twin and search index routes run that list too, so all three read the same snippets; a route file passes none. The kit's MDX preset adds heading ids, Pierre highlighting and Mermaid, and its stylesheets theme the diagrams.
 - The brand palette in `src/styles/theme.css` overrides Radiant's raw tokens (`--background`, `--surface*`, `--primary`, `--secondary`, `--border`) in `:root`, as `light-dark()` pairs where dark mode differs. Do not override `--color-*` aliases: Radiant UI components read the raw tokens, and an alias override leaves two palettes on screen.
 
 ## Developer area

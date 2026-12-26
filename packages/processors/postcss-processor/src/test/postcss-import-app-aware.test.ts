@@ -324,4 +324,32 @@ describe('an @import of a file that is not a stylesheet', () => {
 
 		await expect(processed).rejects.toThrow('.yarnrc.yml, which is not a stylesheet.');
 	});
+
+	test('names the file of a partial from the stylesheet it moves to', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		for (const folder of ['one', 'two']) {
+			mkdirSync(path.join(appRoot, 'src', folder));
+			write(`src/${folder}/data.txt`, folder);
+			write(`src/${folder}/a.css`, `@import './data.txt' screen;\n.${folder}{color:red}`);
+		}
+
+		const result = await run('@import "./one/a.css";\n@import "./two/a.css";');
+
+		expect(
+			[...result.css.matchAll(/@import url\(["']?([^"')]+)["']?\) screen;/g)].map((match) => match[1]),
+		).toEqual(['one/data.txt', 'two/data.txt']);
+	});
+
+	test('keeps one @import of a file that two partials name by different paths', async () => {
+		mkdirSync(path.join(appRoot, 'src/one'));
+		write('src/data.txt', 'data');
+		write('src/one/a.css', "@import '../data.txt';");
+		write('src/b.css', "@import './data.txt';");
+
+		const result = await run('@import "./one/a.css";\n@import "./b.css";');
+
+		expect(result.css.match(/@import url\([^)]*\)/g)).toHaveLength(1);
+		expect(result.css).toContain('data.txt');
+		expect(result.css).not.toContain('../');
+	});
 });

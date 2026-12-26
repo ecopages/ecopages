@@ -4,6 +4,7 @@ export { warnStylesheetOnce } from './assets/asset-processing-service/processors
 export { formatRefusedImport, isImportableStylesheet } from './plugins/stylesheet-kinds.ts';
 export {
 	inlineStylesheetImports,
+	rebaseImport,
 	rebaseStylesheetReferences,
 } from './assets/asset-processing-service/processors/stylesheet/app-stylesheet-imports.ts';
 export {
@@ -11,6 +12,7 @@ export {
 	scanCss,
 	splitReference,
 	tokenizeCss,
+	type CssImport,
 	type CssToken,
 	type CssTokenType,
 } from './assets/asset-processing-service/processors/stylesheet/css-scanner.ts';

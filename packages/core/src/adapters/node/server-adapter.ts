@@ -137,6 +137,7 @@ export class NodeServerAdapter {
 	private readonly onDevelopmentRestart?: (changedFile: string) => Promise<void>;
 	private readonly runtimeHost: RuntimeHost;
 	private previewServer: NodeHttpServer | undefined;
+	private previewRefusalLogged = false;
 	private previewLifecycleTail: Promise<void> = Promise.resolve();
 	private disposal: Promise<void> | undefined;
 	/** Network requests wait until startup Integration setup and watch initialization are complete. */
@@ -424,6 +425,7 @@ export class NodeServerAdapter {
 	private async handlePreviewRequest(request: Request): Promise<Response> {
 		const mount = resolveMount(new URL(request.url), this.appConfig.basePath);
 		if (mount.kind !== 'site') return createMountResponse(mount);
+		this.explainPreviewRefusal(request.method, mount.pathname);
 		return applyResponseHeaders(
 			await serveDistFile(request, mount.pathname, {
 				distDir: this.appConfig.absolutePaths.distDir,
@@ -432,6 +434,15 @@ export class NodeServerAdapter {
 			}),
 			mount.pathname,
 			this.appConfig.headers,
+		);
+	}
+
+	/** Says why preview answers a request that is not a GET or a HEAD with a 405, on the first one. */
+	private explainPreviewRefusal(method: string, pathname: string): void {
+		if (this.previewRefusalLogged || method === 'GET' || method === 'HEAD') return;
+		this.previewRefusalLogged = true;
+		appLogger.warn(
+			`ecopages preview only serves the files of the build, so it answered ${method} ${pathname} with 405. API handlers and server functions need ecopages start.`,
 		);
 	}
 

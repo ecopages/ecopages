@@ -287,7 +287,7 @@ Development behaviour inside a request also comes from the dev session, not from
 
 The `Request` is never rewritten: handlers, middleware, `app.onError` and logs see the public URL with the prefix, and Params come from the Site Path. With no Base Path every pathname is the Site Path.
 
-Configured `headers` rules apply where responses leave the adapter, on the app server and on preview. They match the Site Path (`sitePathnameOf()`), and a matching rule replaces a same-named header and leaves the rest. Preview applies the same mount before it serves `dist/client`, which holds the export without the prefix.
+Configured `headers` rules apply where responses leave the adapter, on the app server and on preview. They match the Site Path (`sitePathnameOf()`), and a matching rule replaces a same-named header and leaves the rest. Preview applies the same mount before it serves `dist/client`, which holds the export without the prefix. It serves files only: the first request that is not a `GET` or a `HEAD` is logged with a pointer to `ecopages start`, and each one gets a 405.
 
 A development route refresh replaces the Route Registry only once the new one has scanned the pages directory. Until then a request, or a route handler rebuilt during the scan, keeps matching the previous routes.
 

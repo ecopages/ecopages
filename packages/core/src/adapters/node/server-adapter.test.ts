@@ -21,6 +21,7 @@ import { ServerRouteHandler } from '../shared/runtime/server-route-handler.ts';
 import { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline.ts';
 import { createBuildHost, type ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
 import { createDevHost } from '../../dev.ts';
+import { appLogger } from '../../global/app-logger.ts';
 
 const upgrades = vi.hoisted(() => ({ attach: vi.fn() }));
 const devBridge = vi.hoisted(() => ({ reload: vi.fn() }));
@@ -427,6 +428,32 @@ describe('NodeServerAdapter', () => {
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe('<h1>About</h1>');
 		} finally {
+			await adapter.dispose();
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('says once that preview serves no API handler or server function', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-preview-post-')));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		fs.mkdirSync(appConfig.absolutePaths.distDir, { recursive: true });
+		const warn = vi.spyOn(appLogger, 'warn');
+		const adapter = makeNodeServerAdapter({
+			appConfig,
+			serveOptions: { hostname: '127.0.0.1', port: 0 },
+			options: { watch: false },
+		});
+
+		try {
+			const previewOrigin = await adapter.servePreviewOnly();
+			if (!previewOrigin) throw new Error('Expected a preview origin');
+			const first = await fetch(`${previewOrigin}/api/hello`, { method: 'POST' });
+			const second = await fetch(`${previewOrigin}/_eco/server/rename`, { method: 'POST' });
+
+			expect([first.status, second.status]).toEqual([405, 405]);
+			expect(warn.mock.calls.filter(([message]) => String(message).includes('ecopages start'))).toHaveLength(1);
+		} finally {
+			warn.mockRestore();
 			await adapter.dispose();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}

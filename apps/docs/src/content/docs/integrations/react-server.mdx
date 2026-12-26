@@ -58,6 +58,8 @@ export default defineConfig({
 
 `ecopages build` and `ecopages start` are tested on Node and Bun, and `ecopages dev` on Node.
 
+Server functions and refresh need a server: `ecopages dev`, or `ecopages start` after `ecopages build`. `ecopages preview` only serves the files of the build, so it answers both with 405. Change a `start` script that runs `ecopages preview`, as in the templates, to `ecopages start`. To run it on your computer when `baseUrl` names your production site, set `ECOPAGES_BASE_URL`, such as `ECOPAGES_BASE_URL=http://localhost:3000`.
+
 ### React security updates
 
 `react` and `react-server-dom-parcel` are peer dependencies, so a fix in React does not wait for an Ecopages release. Update `react`, `react-dom` and `react-server-dom-parcel` together, then build and deploy again: the build contains the code of `react-server-dom-parcel`.

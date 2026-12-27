@@ -167,7 +167,7 @@ const noStore: Middleware = async (_ctx, next) => {
 };
 ```
 
-Such a function runs before and after the handler. It returns a new `Response`, since the headers of a redirect and of a `fetch()` answer cannot be changed. To decide who may go on, or to pass typed values to the handler, use the helpers of the next section.
+Such a function runs before and after the handler. It returns a new `Response`, since the headers of a `Response.redirect()` and of a `fetch()` answer cannot be changed. To decide who may go on, or to pass typed values to the handler, use the helpers of the next section.
 
 ### Providing Locals with Middleware
 

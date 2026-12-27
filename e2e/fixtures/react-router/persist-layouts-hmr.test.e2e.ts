@@ -148,7 +148,9 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 			),
 			'utf-8',
 		);
-		await expect(page.locator('.eco-error-page__title')).toBeVisible({ timeout: 10_000 });
+		await expect(page.getByRole('heading', { name: '500 - Internal Server Error' })).toBeVisible({
+			timeout: 10_000,
+		});
 		await errorPageConnected;
 		fs.writeFileSync(docsPageFile, patchDocsHeading(originalDocsPage, '(fixed)'), 'utf-8');
 

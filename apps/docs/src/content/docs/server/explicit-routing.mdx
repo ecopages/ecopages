@@ -161,12 +161,13 @@ const logMiddleware: Middleware = async (ctx, next) => {
 
 const noStore: Middleware = async (_ctx, next) => {
 	const response = await next();
-	response.headers.set('Cache-Control', 'no-store');
-	return response;
+	const headers = new Headers(response.headers);
+	headers.set('Cache-Control', 'no-store');
+	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 ```
 
-Such a function runs before and after the handler. To decide who may go on, or to pass typed values to the handler, use the helpers of the next section.
+Such a function runs before and after the handler. It returns a new `Response`, since the headers of a redirect and of a `fetch()` answer cannot be changed. To decide who may go on, or to pass typed values to the handler, use the helpers of the next section.
 
 ### Providing Locals with Middleware
 

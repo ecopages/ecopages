@@ -250,7 +250,7 @@ export default eco.page<{}, JsxRenderable>({
 							cta="Choose an Integration"
 							label="Get Started"
 							title="Pick an Integration"
-							description="Start with Ecopages JSX, or choose React, Lit, KitaJS, or MDX when a Page needs a different renderer."
+							description="Start with Ecopages JSX, or choose React, Solid, Lit, KitaJS, or MDX when a Page needs a different renderer."
 							position={1}
 						/>
 						<HomeFeedArticle
@@ -297,7 +297,7 @@ export default eco.page<{}, JsxRenderable>({
 						<HomePathCard
 							href="/docs/integrations/overview/"
 							title="Pick an Integration"
-							description="Start with Ecopages JSX, or swap in React, Lit, KitaJS, or MDX."
+							description="Start with Ecopages JSX, or swap in React, Solid, Lit, KitaJS, or MDX."
 						/>
 						<HomePathCard
 							href="/docs/core/pages/"

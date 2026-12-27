@@ -202,9 +202,11 @@ app.post('/api/create', async ({ response }) => {
 - `.error(data: string | object, explicitStatus?: number)`: Sends an error response. Defaults to status 500. An object is sent as JSON under an `error` key, so `.error({ message: 'No' })` sends `{ "error": { "message": "No" } }`; a string is sent as plain text.
 
 ```typescript
+import { withBasePath } from '@ecopages/core';
+
 app.get('/api/old-path', async ({ response }) => {
 	// Permanent redirect (301)
-	return response.status(301).redirect('/api/new-path');
+	return response.status(301).redirect(withBasePath('/api/new-path'));
 });
 
 app.delete('/api/items/:id', async ({ params, response }) => {

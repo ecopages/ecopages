@@ -82,7 +82,7 @@ export const LitCounter = eco.component({
 
 ## Streaming
 
-A Lit Page does not stream: with `stream: true` it is still sent as one finished document. To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page, and load the slow data in a component of that Integration. See [the Lit docs](https://ecopages.app/docs/integrations/lit#streaming).
+A Lit Page does not stream: with `stream: true` it is still sent as one finished document. To stream a page that shows Lit elements, let Ecopages JSX, Kita, React or Solid own the Page, and load the slow data in a component of that Integration. See [the Lit docs](https://ecopages.app/docs/integrations/lit#streaming).
 
 ## Custom-element registration
 

@@ -20,11 +20,17 @@ export function toBrowserImportKey(app: EcoPagesAppConfig, importer: string, spe
  *
  * @returns The answer at once from the record of the production build; a promise in the dev server, which has a URL
  * for every module.
- * @throws When the production build exposed no such import. The promise rejects when the dev server cannot resolve it.
+ * @throws When `key` is none of {@link toBrowserImportKey}, or the production build exposed no such import. The
+ * promise rejects when the dev server cannot resolve it.
  */
 export function resolveBrowserImport(app: EcoPagesAppConfig, key: string): BrowserImport | Promise<BrowserImport> {
 	const { sourceKeys, processedAssets, build } = requireAppRuntime(app);
 	const at = key.indexOf(IMPORT_QUERY);
+	if (at === -1) {
+		throw new Error(
+			`[ecopages] "${key}" names no import. Ecopages gives each import its id: do not pass one of your own.`,
+		);
+	}
 	const importer = key.slice(0, at);
 	const specifier = key.slice(at + IMPORT_QUERY.length);
 	const hmr = build?.hmr;

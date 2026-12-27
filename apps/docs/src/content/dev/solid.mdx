@@ -22,7 +22,7 @@ The model: the server writes each hydrating tree inside a **root** element that 
 | Plugin name / extensions | `solid` / `['.tsx']` by default; `extensions` replaces it |
 | Renderer | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry |
 | `bundlesPageDependencies` | `true` |
-| Build plugins | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment |
+| Build plugins | server-only removal and Foreign Boundaries for the browser, then the module ids of `lazy` and `@solidjs/compiler`, for each environment |
 | Global dependencies | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
 
 An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`). `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is imported.
@@ -43,8 +43,8 @@ Solid documents little of what `solid-internals/` reads. Each reader checks the 
 ## Compiling
 
 - `removeServerOnlyCode` runs first, on the source as written, with `lazy` as a client root.
-- The [`lazy` plugins](#components-of-lazy) run next, on every module that imports `lazy` from `solid-js`, packages included.
 - `createForeignBoundaryPlugin` runs next: it has to see the imports before the compiler changes the JSX that reads them.
+- The [`lazy` plugins](#components-of-lazy) run next, on every module that imports `lazy` from `solid-js`, packages included.
 - The compiler runs with `hydratable` for both environments, so server and browser number elements alike. Source maps go through both steps.
 - `@solidjs/compiler` is a native build tool. It loads at the first compile, and `build-only-packages.json` keeps it out of a production start.
 

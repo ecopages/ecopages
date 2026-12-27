@@ -33,6 +33,10 @@ describe('browser imports', () => {
 		);
 	});
 
+	it('names an id that is no key of an import', () => {
+		expect(() => resolveBrowserImport(createPartialAppConfig(root), 'chart')).toThrow(/"chart" names no import/);
+	});
+
 	it('takes the URL the importer is served with from the dev server', async () => {
 		const resolveModuleUrl = vi.fn(async () => '/assets/_hmr/panel.js?v=1');
 		const app = createPartialAppConfig(

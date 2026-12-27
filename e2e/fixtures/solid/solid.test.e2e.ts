@@ -70,6 +70,24 @@ test.describe('Finished Solid Pages', () => {
 		}
 	});
 
+	test('navigates between Pages with components of lazy, and hydrates each in place', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/lazy/?first');
+		await hydrated(page);
+		await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+		await expectCounter(page, 'lazy-counter', 0);
+
+		await page.getByTestId('to-lazy-islands').click();
+		await expectCounter(page, 'eager-island-counter', 0);
+		await page.goBack();
+
+		await expect(page.getByTestId('named-counter')).toBeVisible();
+		await hydrated(page);
+		for (const name of ['lazy-counter', 'named-counter', 'nested-counter']) await expectCounter(page, name, 0);
+		expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
+		expect(reports).toEqual([]);
+	});
+
 	test('hydrates an island with a component of lazy, and loads it before its trigger only without one', async ({
 		page,
 	}) => {
@@ -104,6 +122,19 @@ test.describe('Finished Solid Pages', () => {
 		await expectCounter(page, 'late-counter', 0);
 		expect(await readViolations()).toEqual([]);
 		expect(reports).toEqual([]);
+	});
+
+	test('renders a component again in the browser when its lazy comes from another module than solid-js', async ({
+		page,
+	}) => {
+		await markServerElements(page);
+
+		const response = await page.goto('/lazy-unseen/');
+		await hydrated(page);
+
+		expect(await response!.text()).toContain('data-testid="lazy-counter"');
+		await expect.poll(() => countReplaced(page)).toBe(1);
+		await expectCounter(page, 'lazy-counter', 0);
 	});
 
 	test('fails a Page that would hydrate a lazy call it cannot read', async ({ request }) => {

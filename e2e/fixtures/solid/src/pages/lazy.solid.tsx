@@ -14,6 +14,9 @@ function Opener(props: { first: boolean }) {
 			<button type="button" data-testid="open" onClick={() => setOpen(true)}>
 				Open
 			</button>
+			<a href="/lazy-islands/" data-testid="to-lazy-islands">
+				Islands
+			</a>
 			<Show when={open()}>
 				<Loading fallback={<p>Loading panel</p>}>
 					<LatePanel />

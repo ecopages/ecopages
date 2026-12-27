@@ -210,7 +210,7 @@ The page preloads those files. An island with a [trigger](#islands) loads them w
 Ecopages has to know which file each call loads, so:
 
 - **Import the module in the call:** `lazy(() => import('./chart'))`, with the path written out, and `export` for a named one. Another form, such as a `.then()` or a variable path, fails a server render that has to hydrate it, and the error names the file and line. It still works for a component that first shows after hydration.
-- **Call `lazy` where you import it from `solid-js`,** at the top of a module. A `lazy` you pass on or export again under another module is not seen.
+- **Call `lazy` where you import it from `solid-js`,** at the top of a module. Ecopages does not see one you pass on or export again from another module: the server renders its component, and the browser replaces that HTML with its own once the file is loaded.
 
 ## Mixed rendering
 

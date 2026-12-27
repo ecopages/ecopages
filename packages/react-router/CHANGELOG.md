@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+### Patch Changes
+
+- Updated dependencies [[`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb), [`4198b0a`](https://github.com/ecopages/ecopages/commit/4198b0aeb6d59374ea0628b4135de8bab312cf97)]:
+    - @ecopages/core@0.17.1
+    - @ecopages/react@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes

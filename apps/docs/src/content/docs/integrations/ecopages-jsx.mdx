@@ -236,6 +236,6 @@ export default eco.page({
 });
 ```
 
-React and Kita have an adapter of their own, `@ecopages/react/eco-embed` and `@ecopages/kitajs/eco-embed`; a Lit file calls `eco.embed()`. Import the adapter that matches the file you are authoring.
+React, Solid and Kita have an adapter of their own: `@ecopages/react/eco-embed`, `@ecopages/solid/eco-embed` and `@ecopages/kitajs/eco-embed`; a Lit file calls `eco.embed()`. Import the adapter that matches the file you are authoring.
 
 Children passed to a component of another Integration must be finished HTML, JSX, a template result (Kita, Lit) or a DOM-like node with `outerHTML`. A plain object, such as `{ slot: 'content' }`, throws a `TypeError` that suggests `EcoEmbed`.

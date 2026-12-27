@@ -5,7 +5,11 @@ import {
 	takeEarlyEvents,
 } from '../../../../../core/src/client/early-events.ts';
 import { getRegisteredRerunScript } from '../../../../../core/src/client/navigation-scripts/registry.ts';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { hydrateRoot } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import {
 	ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -96,6 +100,20 @@ it('tries again on the next click after its code failed to load, and not by itse
 	expect(hydrateIslandHost).toHaveBeenCalledTimes(2);
 	expect(host.getAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
 	vi.restoreAllMocks();
+});
+
+it('gives onMouseEnter of React the hover that started the island, when it waits for mouseover', async () => {
+	const onMouseEnter = vi.fn();
+	const host = addHost({ 'on:interaction': 'mouseover' });
+	hydrateIslandHost.mockImplementation(async (island) => {
+		const button = createElement('button', { type: 'button', onMouseEnter }, '0');
+		flushSync(() => void hydrateRoot(island, button));
+	});
+	navigate();
+
+	await userEvent.hover(host.querySelector('button')!);
+
+	await vi.waitFor(() => expect(onMouseEnter).toHaveBeenCalledOnce());
 });
 
 it('releases the listeners of a host that left the page, and loads nothing for it', async () => {

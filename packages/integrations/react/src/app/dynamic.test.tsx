@@ -1,6 +1,6 @@
-import { createElement } from 'react';
+import { type ComponentType, createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { dynamic } from '@ecopages/react/utils/dynamic';
 
 describe('dynamic on the server', () => {
@@ -12,5 +12,13 @@ describe('dynamic on the server', () => {
 
 		expect(renderToString(createElement(dynamic(load)))).toBe('');
 		expect(load).not.toHaveBeenCalled();
+	});
+
+	it('takes the props of the component it loads', () => {
+		const Chart = dynamic(async () => ({
+			default: ({ points }: { points: number[] }) => createElement('p', null, points),
+		}));
+
+		expectTypeOf(Chart).toEqualTypeOf<ComponentType<{ points: number[] }>>();
 	});
 });

@@ -1,12 +1,12 @@
-import { type ComponentType, type LazyExoticComponent, lazy } from 'react';
+import { type ComponentType, lazy } from 'react';
 import type { DynamicImport, DynamicLoaderOptions } from './dynamic.ts';
 
-const NullComponent: ComponentType = () => null;
+const NullComponent = () => null;
 
 /** The server's `dynamic`: it loads the component only with `ssr: true`. */
-export function dynamic(
-	importFn: DynamicImport,
+export function dynamic<P extends object>(
+	importFn: DynamicImport<P>,
 	{ ssr = false }: DynamicLoaderOptions = {},
-): LazyExoticComponent<ComponentType<any>> | ComponentType<any> {
+): ComponentType<P> {
 	return ssr ? lazy(importFn) : NullComponent;
 }

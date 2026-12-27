@@ -129,7 +129,7 @@ sequenceDiagram
 - A token's children render first, so nested tokens resolve before their parent. A cycle throws.
 - The owner's root attributes go on the leading element (`rewriteLeadingElement` reads only that start tag).
 - A `renderQueuedChildren` hook resolves tokens in the children it serializes, through its `resolveTokens` callback.
-- A `normalizeForeignChildProps` hook runs before queuing and may return a promise, which makes the Foreign Child async in the host's render. `awaitForeignChildren` is that hook for hosts whose markup can be a promise: Kita and standalone MDX.
+- A `normalizeForeignChildProps` hook runs before queuing and may return a promise, which makes the Foreign Child async in the host's render. `awaitForeignChildren` is that hook for hosts whose markup can be a promise: Kita, Lit and standalone MDX.
 - The queue lives in one render pass of one renderer. Children of the same Integration never enter it, except a declared Island the Integration isolates (`isolatesIsland`, [declared Islands](/dev/islands-hydration#declared-islands)).
 
 **Streamed Pages.** A Foreign Subtree renders finished, also in late content. Core resolves the tokens of each frame's `html` as those of a shell, inside a snapshot of the render's async context ([streamed Pages](/dev/route-rendering#streamed-pages)).
@@ -175,7 +175,7 @@ An Integration that hydrates compiles its Pages and Islands for the browser from
 It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
 
 - the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.page()`, `eco.component()` or `eco.layout()` call, less the `props` factory of an inline Layout entry;
-- a top-level call of a function in `clientRootCallees`, which React sets to `dynamic`;
+- a top-level call of a function in `clientRootCallees`, which React sets to `dynamic` and Solid to `lazy`;
 - an `export * from`.
 
 `requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.

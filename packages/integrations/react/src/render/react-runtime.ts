@@ -150,6 +150,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  * - An error inside a Suspense boundary serves that boundary's fallback for the browser to retry, and is logged with
  *   `console.error` when the render ends. An AbortError is ignored only after this render's timeout has fired, so an
  *   aborted fetch still logs. Abort from the render timeout is the warning below, not a logged error.
+ * - A redirect or a 404 thrown inside a boundary answers nothing, on a streamed Page or not: a boundary is for what the
+ *   Page can do without. It gives a warning in place of the error.
  * - An error outside every boundary rejects the render as it was thrown, also by a server component, and its log is the
  *   caller's. What else was thrown is logged then only when it is a failure, and no redirect or 404.
  * - An error of a server component is not logged here, since its own render did.
@@ -241,7 +243,8 @@ export async function renderReactHtml(
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
-		logErrors(failures);
+		logErrors(failures.filter(shouldLogPageFailure));
+		if (!failures.every(shouldLogPageFailure)) warnUnansweredThrow(budget.label);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} catch (error) {
 		const thrown = getThrownError(signal, error);
@@ -251,6 +254,13 @@ export async function renderReactHtml(
 		stop();
 		stopListening();
 	}
+}
+
+/** Names no redirect target, whose query can hold a token. */
+function warnUnansweredThrow(label: string): void {
+	appLogger.warn(
+		`A component of ${label} threw a redirect or an HttpError inside a <Suspense> boundary, which does not answer the request: the boundary shows its fallback and the status stays 200. Throw it outside the boundary.`,
+	);
 }
 
 const logErrors = (errors: readonly unknown[]): void => {
@@ -294,11 +304,11 @@ function renderFallbackHtml(
  * React's call that swaps an outlined boundary's hidden segment in, closing its inline script.
  *
  * @remarks
- * React writes boundary and segment ids as hex counters. The hidden segment's wrapper depends on
+ * React writes boundary and segment ids as hex counters, behind the `identifierPrefix` of the render. The hidden segment's wrapper depends on
  * where the boundary sits (`<div hidden>`, `<table hidden>`, `<svg>`), so the reveal call is the
  * one marker every outlined boundary shares.
  */
-const OUTLINED_BOUNDARY_REVEAL = /\$RC\("B:[0-9a-f]+","S:[0-9a-f]+"\)<\/script>/;
+const OUTLINED_BOUNDARY_REVEAL = /\$RC\("[^"]*B:[0-9a-f]+","[^"]*S:[0-9a-f]+"\)<\/script>/;
 
 /**
  * @remarks

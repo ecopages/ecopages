@@ -153,7 +153,7 @@ A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary.
 
 A `LitElement` renders at once, on the server and in the browser, so a promise in its own template is an error that names the element. Pass it the loaded data as a property, or show a placeholder with Lit's `until(promise, placeholder)`.
 
-To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page. Load the slow data in a component of that Integration, inside its boundary, and pass the result to the Lit component:
+To stream a page that shows Lit elements, let Ecopages JSX, Kita, React or Solid own the Page. Load the slow data in a component of that Integration, inside its boundary, and pass the result to the Lit component:
 
 ```tsx
 import { eco } from '@ecopages/core';

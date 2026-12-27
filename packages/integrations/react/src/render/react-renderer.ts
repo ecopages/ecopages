@@ -83,7 +83,7 @@ import {
 	LATE_ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../bundling/bootstrap-package-paths.ts';
-import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger } from './declared-island.ts';
+import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger, warnLostProp } from './declared-island.ts';
 import { renderedPage } from './rendered-page.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -562,6 +562,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			assertSingleRootAroundIsland(component, integrationContext && this.islandsInPlace.get(integrationContext));
 			return undefined;
 		}
+		if (!componentConfig?.island) warnLostProp(componentConfig, props);
 
 		return {
 			html: `<eco-island style="display:contents">${html}</eco-island>`,

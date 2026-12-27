@@ -272,7 +272,7 @@ export const renameProduct = serverFunction({
 
 Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Teapot' })`. The browser gets a reference, not the handler. Call it from an event handler or an effect, never while rendering.
 
-- **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react/server`. It runs before the input is read.
+- **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone`, both from `@ecopages/core`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
 - **`input`** checks what the caller sent. Without it the function takes no input. The input travels as JSON, so pass strings, finite numbers, booleans, `null`, and plain objects or arrays of them. Another value, such as a `Date` or `NaN`, is an error before the request, and a type error where the type shows it. Send a date as `date.toISOString()`.
 - **The result** is JSON, or JSX, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function whose code makes React elements, as JSX or with `createElement`, itself or in code it uses, even when the result holds none, and for every function in a file that reaches a client component. Such a function answers in React's own format, which the browser needs more code to read.

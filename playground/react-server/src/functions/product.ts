@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
-import { anyone, serverFunction } from '@ecopages/react/server';
+import { anyone } from '@ecopages/core';
+import { serverFunction } from '@ecopages/react/server';
 import { z } from 'zod';
 import { connection, db } from '../data/db';
 import { receiptNumber } from '../data/receipts.server';

@@ -5,11 +5,10 @@
  * Install the peers: pnpm add -D @tailwindcss/node @tailwindcss/oxide tailwindcss
  */
 
+import { resolveTailwindModule, resolveTailwindStylesheet } from '@ecopages/core/internal/build';
 import {
 	rebaseStylesheetReferences,
 	resolveProjectImportPath,
-	resolveTailwindModule,
-	resolveTailwindStylesheet,
 	type StylesheetInvalidation,
 } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';

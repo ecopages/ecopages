@@ -245,3 +245,5 @@ Use `@ecopages/core/client` for browser navigation and client runtime helpers, a
 ### Runtime-Loaded Entries
 
 `@ecopages/core/config/write-types`, `@ecopages/core/global-injector-bootstrap`, `@ecopages/core/hmr/client/hmr-runtime`, `@ecopages/core/html-pages/serve`, `@ecopages/core/serve`, `@ecopages/core/server-graph` and `@ecopages/core/view-reference` are exported because Ecopages loads them by path. `@ecopages/core/cli` holds what the `ecopages` CLI reads before it starts the app, so the CLI starts without loading the bundler. They are internal and can change in any release. App authors import the view file, not the `view-reference` subpath.
+
+`@ecopages/core/internal/build`, `@ecopages/core/internal/client` and `@ecopages/core/internal/server` hold what core shares with the official packages only. They can change in any release too; if your Integration needs something from them, open an issue.

@@ -1,4 +1,5 @@
-import { anyone, serverComponent } from '@ecopages/react/server';
+import { anyone } from '@ecopages/core';
+import { serverComponent } from '@ecopages/react/server';
 import { z } from 'zod';
 import { RefreshButton } from '../controls/refresh-button';
 import { Stepper } from '../controls/stepper';

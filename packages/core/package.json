@@ -105,6 +105,21 @@
 			"types": "./src/integration/browser-graph.ts",
 			"default": "./src/integration/browser-graph.ts"
 		},
+		"./internal/build": {
+			"import": "./src/internal/build.ts",
+			"types": "./src/internal/build.ts",
+			"default": "./src/internal/build.ts"
+		},
+		"./internal/client": {
+			"import": "./src/internal/client.ts",
+			"types": "./src/internal/client.ts",
+			"default": "./src/internal/client.ts"
+		},
+		"./internal/server": {
+			"import": "./src/internal/server.ts",
+			"types": "./src/internal/server.ts",
+			"default": "./src/internal/server.ts"
+		},
 		"./processor": {
 			"import": "./src/processor.ts",
 			"types": "./src/processor.ts",

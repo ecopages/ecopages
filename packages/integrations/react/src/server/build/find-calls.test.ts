@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createDeclaredId, findDeclaredCalls } from './find-calls.ts';
 
 const find = (source: string) => findDeclaredCalls('/app/src/parts/x.tsx', source);
-const functions = `import { serverFunction, anyone } from '@ecopages/react/server';\n`;
+const functions = `import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server';\n`;
 const parts = `import { serverComponent } from '@ecopages/react/server';\n`;
 
 describe('findDeclaredCalls', () => {
 	it('finds parts and functions, also under another local name', () => {
 		const calls = find(
-			`import { serverComponent as part, serverFunction, anyone } from '@ecopages/react/server';
+			`import { anyone } from '@ecopages/core'; import { serverComponent as part, serverFunction } from '@ecopages/react/server';
 export type Props = { id: string };
 export const Panel = part({ render: () => null });
 export const save = serverFunction({ middleware: [anyone], handler: async () => 1 });`,
@@ -38,8 +38,8 @@ export const save = serverFunction({ middleware: [anyone], handler: async () => 
 	it('leaves alone other names of the package, and keys called like its functions', () => {
 		expect(
 			find(
-				`import { anyone, type ServerFunction } from '@ecopages/react/server';
-${functions.replace(', anyone', '')}export const save = serverFunction({ middleware: [anyone], handler: () => ({ serverFunction: 1 }) });
+				`import { type ServerFunction } from '@ecopages/react/server';
+${functions}export const save = serverFunction({ middleware: [anyone], handler: () => ({ serverFunction: 1 }) });
 export type Save = typeof save;`,
 			),
 		).toHaveLength(1);

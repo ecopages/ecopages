@@ -13,7 +13,7 @@ beforeEach(() => {
 	mkdirSync(path.join(root, 'src'));
 	writeFileSync(
 		path.join(root, 'src/save.ts'),
-		`import { anyone, serverFunction } from '@ecopages/react/server';
+		`import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server';
 const KEY = 'SECRET_LITERAL';
 export const save = serverFunction({ middleware: [anyone], handler: () => KEY });`,
 	);

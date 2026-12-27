@@ -4,7 +4,8 @@
  * @module
  */
 
-import { assertTrustedOrigins, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { assertTrustedOrigins } from '@ecopages/core/internal/server';
 import type { EcoBuildPlugin, EcoBuildPluginBuilder, ServerRequirement } from '@ecopages/core/integration/build';
 import type { Documents } from './build/document-script.ts';
 import type { ReactBuildHooks, ReactServeOptions } from '../serve.ts';

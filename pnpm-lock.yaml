@@ -1874,6 +1874,9 @@ importers:
 
   playground/react-server-shared:
     dependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../packages/integrations/react

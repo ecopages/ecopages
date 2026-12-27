@@ -1,4 +1,5 @@
 import {
+	anyone,
 	composeMiddleware,
 	createGuard,
 	createMiddleware,
@@ -8,7 +9,7 @@ import {
 import { HttpError } from '@ecopages/core/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { anyone, serverFunction } from '../index.ts';
+import { serverFunction } from '../index.ts';
 import type { ServerFunctionOptions } from '../types.ts';
 import { createServerFunctionRoute, type CallLifetime } from './endpoint.ts';
 import type { ServerFunctionsOptions } from './function-limits.ts';

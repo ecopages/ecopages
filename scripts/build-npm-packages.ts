@@ -38,7 +38,7 @@ import {
 	type WorkspaceDependencyManifest,
 } from './package-utils.ts';
 
-type PackageManifest = WorkspaceDependencyManifest & {
+export type PackageManifest = WorkspaceDependencyManifest & {
 	private?: boolean;
 	files?: string[];
 	main?: string;
@@ -184,9 +184,9 @@ function collectPackageRoots(packageDir: string, manifest: PackageManifest): str
  * specifiers, and everything else is treated as a static asset. Test-like paths are
  * excluded even if they sit under an exported directory.
  */
-function scanPackageFiles(
+export function scanPackageFiles(
 	packageDir: string,
-	roots: string[],
+	manifest: PackageManifest,
 ): {
 	codeFiles: string[];
 	declarationFiles: string[];
@@ -227,7 +227,7 @@ function scanPackageFiles(
 		assetFiles.add(absolutePath);
 	};
 
-	for (const root of roots) {
+	for (const root of collectPackageRoots(packageDir, manifest)) {
 		visit(root);
 	}
 
@@ -628,16 +628,19 @@ function validatePackedFiles(distDir: string): void {
 }
 
 /**
- * Collects statically named module dependencies from emitted JavaScript.
+ * Collects statically named module dependencies of a source or of emitted JavaScript.
  *
  * @remarks
  * Parsing with TypeScript ignores import-like text inside comments and generated source strings. It
  * collects static imports and exports plus dynamic imports with string literal targets. Computed
  * dynamic imports cannot be resolved at build time.
  */
-function collectModuleSpecifiers(file: string, source: string): string[] {
+export function collectModuleSpecifiers(file: string, source: string): string[] {
 	const specifiers = new Set<string>();
-	using parsed = compiler.createSourceFile(file, source, { scriptKind: ScriptKind.JS });
+	const extension = path.extname(file);
+	const scriptKind =
+		extension === '.tsx' ? ScriptKind.TSX : tsSourceExtensions.has(extension) ? ScriptKind.TS : ScriptKind.JS;
+	using parsed = compiler.createSourceFile(file, source, { scriptKind });
 	const collectSpecifiers = (node: Node): void => {
 		if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier) {
 			if (isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
@@ -891,19 +894,8 @@ function transpileJavaScriptSource(sourceFile: string, source: string, compilerO
  * through the changesets `fixed` group, so the consuming package version is the
  * dependency version.
  */
-/**
- * Drops `./internal/*` subpaths, which only workspace packages and tests may import.
- */
-function omitInternalExports(exportsField: unknown): unknown {
-	if (!isRecord(exportsField) || isConditionalExportObject(exportsField)) {
-		return exportsField;
-	}
-
-	return Object.fromEntries(Object.entries(exportsField).filter(([key]) => !key.startsWith('./internal/')));
-}
-
 export function createDistManifest(manifest: PackageManifest, version: string): PackageManifest {
-	const rewrittenExports = normalizeExportTarget(rewriteExportMap(omitInternalExports(manifest.exports)));
+	const rewrittenExports = normalizeExportTarget(rewriteExportMap(manifest.exports));
 	const distManifest: PackageManifest = {
 		...manifest,
 		version,
@@ -1019,8 +1011,7 @@ async function buildPackage(packageDir: string): Promise<void> {
 		execFileSync('pnpm', ['run', 'build'], { cwd: packageDir, stdio: 'inherit' });
 	}
 
-	const roots = collectPackageRoots(packageDir, manifest);
-	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, roots);
+	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, manifest);
 	const clashes = findDeclarationClashes(codeFiles, declarationFiles).map((file) => path.relative(packageDir, file));
 	if (clashes.length > 0) {
 		throw new Error(

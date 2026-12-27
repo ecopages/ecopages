@@ -2,8 +2,8 @@ import {
 	assertTailwindModuleAllowed,
 	resolveTailwindModule,
 	resolveTailwindStylesheet,
-	tokenizeCss,
-} from '@ecopages/core/processor';
+} from '@ecopages/core/internal/build';
+import { tokenizeCss } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type postcss from 'postcss';

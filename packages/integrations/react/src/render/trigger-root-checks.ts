@@ -1,4 +1,4 @@
-import { TRIGGER_ROOT_TAG } from '@ecopages/core/integration';
+import { TRIGGER_ROOT_TAG } from '@ecopages/core/internal/server';
 import { ReactRenderError } from './errors.ts';
 
 const TRIGGER_ROOT = `<${TRIGGER_ROOT_TAG}[^>]* data-eco-file="([^"]*)">`;

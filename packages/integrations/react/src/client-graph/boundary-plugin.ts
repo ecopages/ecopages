@@ -14,7 +14,8 @@ import type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration/build';
-import { parseModuleSource, resolveLocalModulePath, rewriteForeignImports } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
+import { resolveLocalModulePath, rewriteForeignImports } from '@ecopages/core/internal/build';
 import {
 	createForeignBoundaryPlugin as createIntegrationForeignBoundaryPlugin,
 	type ForeignBoundary,

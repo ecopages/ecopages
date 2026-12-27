@@ -142,6 +142,7 @@ const coreFolderLayers = new Map<string, string>([
 	['config', 'assembly'],
 	['content-mapper', 'assembly'],
 	['integration', 'assembly'],
+	['internal', 'assembly'],
 ]);
 
 const coreRootFileLayers = new Map<string, string>([

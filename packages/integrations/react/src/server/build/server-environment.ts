@@ -365,6 +365,7 @@ function referToIslands(target: ReferenceTarget, file: string, source: string): 
 		strippedNodes: calls,
 		strippedBindings: new Map(),
 		editedImports: new Set(),
+		strippedCalls: new Map(),
 		requestedExports: '*',
 		clientRootCallees: [],
 	});

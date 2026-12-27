@@ -1,9 +1,12 @@
 import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import type { EcoBuildPlugin, EcoBuildPluginBuilder } from '../contracts/build-types.ts';
 import { readModuleVariant } from '../module-variant.ts';
-import { rewriteForeignImports, type ForeignBoundaryRewriteOptions } from './foreign-boundary-rewrite.ts';
+import {
+	createFollowedFiles,
+	rewriteForeignImports,
+	type ForeignBoundaryRewriteOptions,
+} from './foreign-boundary-rewrite.ts';
 import { foreignBoundaryVariant, foreignStubScheme } from './foreign-boundary.ts';
 import { createForeignStubSource, fromForeignStubSpecifier } from './foreign-module.ts';
 
@@ -48,6 +51,7 @@ export function createForeignBoundaryPlugin(options: ForeignBoundaryPluginOption
 		name: `ecopages-${integration}-foreign-boundary`,
 		environments: ['browser'],
 		setup(build) {
+			const followed = createFollowedFiles();
 			if (foreignModuleOf) {
 				build.onResolve({ filter: new RegExp(`^${scheme}`) }, (args) => ({ path: `\0${args.path}` }));
 				build.onLoad({ filter: new RegExp(`^\0${scheme}`) }, (loaded) => {
@@ -66,10 +70,7 @@ export function createForeignBoundaryPlugin(options: ForeignBoundaryPluginOption
 				(loaded) => {
 					const filePath = stripQuery(loaded.path);
 					build.addWatchFile(filePath);
-					return {
-						contents: fileSystem.readFileSync(filePath),
-						loader: path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx',
-					};
+					return { contents: fileSystem.readFileSync(filePath) };
 				},
 			);
 			build.transform({ filter: /\.(?:[cm]?[jt]sx?|mdx?)$/, exclude: /^\0|\/node_modules\// }, (code, id) => {
@@ -85,6 +86,7 @@ export function createForeignBoundaryPlugin(options: ForeignBoundaryPluginOption
 					foreignModuleOf,
 					watchFile: (file) => build.addWatchFile(file),
 					isSharedFile: (file) => graph.shares(file),
+					followed,
 				});
 			});
 		},

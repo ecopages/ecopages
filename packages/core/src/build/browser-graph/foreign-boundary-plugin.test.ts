@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
@@ -85,24 +86,48 @@ describe('createForeignBoundaryPlugin', () => {
 		expect(built['island.zest.tsx']).not.toContain('acme card');
 	});
 
-	it('compiles a barrel both Integrations import once for each, with the Components that are foreign to it', async () => {
-		write('cards.ts', [
-			"export { Card as AcmeCard } from './card.acme.tsx';",
-			"export { Card as ZestCard } from './card.zest.tsx';",
-		]);
-		const source = [
-			"import { AcmeCard, ZestCard } from './cards.ts';",
-			'export default () => [AcmeCard, ZestCard];',
-		];
-		write('page.acme.tsx', source);
-		write('island.zest.tsx', source);
+	it.each(['cards.ts', 'cards.mts'])(
+		'compiles the barrel %s both Integrations import once for each',
+		async (barrel) => {
+			write(barrel, [
+				'export type Size = "small" | "large";',
+				"export { Card as AcmeCard } from './card.acme.tsx';",
+				"export { Card as ZestCard } from './card.zest.tsx';",
+			]);
+			const source = [
+				`import { AcmeCard, ZestCard } from './${barrel}';`,
+				'export default () => [AcmeCard, ZestCard];',
+			];
+			write('page.acme.tsx', source);
+			write('island.zest.tsx', source);
 
-		const built = await buildEntries(['page.acme.tsx', 'island.zest.tsx']);
+			const built = await buildEntries(['page.acme.tsx', 'island.zest.tsx']);
 
-		expect(built['page.acme.tsx']).toContain('acme card');
-		expect(built['page.acme.tsx']).not.toContain('zest card');
-		expect(built['island.zest.tsx']).toContain('zest card');
-		expect(built['island.zest.tsx']).not.toContain('acme card');
+			expect(built['page.acme.tsx']).toContain('acme card');
+			expect(built['page.acme.tsx']).not.toContain('zest card');
+			expect(built['island.zest.tsx']).toContain('zest card');
+			expect(built['island.zest.tsx']).not.toContain('acme card');
+		},
+	);
+
+	it('reads a shared module as often for many modules that import it as for one', async () => {
+		write('format.ts', ['export const format = (text: string) => text.trim();']);
+		const pages = ['one.acme.tsx', 'two.acme.tsx', 'three.acme.tsx'];
+		for (const page of pages) {
+			write(page, ["import { format } from './format.ts';", "export default () => format('a');"]);
+		}
+		const read = vi.spyOn(fileSystem, 'readFileSync');
+		onTestFinished(() => read.mockRestore());
+		const countReads = async (entries: string[]) => {
+			read.mockClear();
+			await buildEntries(entries);
+			return read.mock.calls.filter(([file]) => file === path.join(root, 'format.ts')).length;
+		};
+
+		const forOne = await countReads(['one.acme.tsx']);
+
+		expect(forOne).toBeGreaterThan(0);
+		expect(await countReads(pages)).toBe(forOne);
 	});
 
 	it('leaves a module of no Integration as it is in the graph of a plain script', async () => {

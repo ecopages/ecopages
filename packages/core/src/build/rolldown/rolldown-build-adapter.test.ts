@@ -2458,6 +2458,42 @@ describe('RolldownBuildAdapter', () => {
 
 			expect(await built.run()).toMatchObject({ version: 2, own: 1 });
 		});
+
+		test.each([
+			['its own version of a dependency', 'dependencies', '2.0.0', 2],
+			["the app's copy of the same version of a dependency", 'dependencies', '1.0.0', 1],
+			["the app's instance of a peer", 'peerDependencies', '2.0.0', 1],
+			["the app's instance of a package it only develops with", 'devDependencies', '2.0.0', 1],
+		])('gives a linked package %s', async (_case, field, installed, expected) => {
+			writeAppPackageJson({ dependencies: { '@acme/ui': '*', dep: '1.0.0' } });
+			const writePackage = (dir: string, manifest: Record<string, unknown>, source: string) => {
+				mkdirSync(path.join(workDir, dir), { recursive: true });
+				writeFixture(
+					`${dir}/package.json`,
+					JSON.stringify({ type: 'module', version: '1.0.0', main: 'index.js', ...manifest }),
+				);
+				writeFixture(`${dir}/index.js`, source);
+			};
+			writePackage('node_modules/dep', { name: 'dep' }, 'export const version = 1;\n');
+			writePackage(
+				'packages/ui',
+				{ name: '@acme/ui', [field]: { dep: installed } },
+				"export { version } from 'dep';\n",
+			);
+			writePackage(
+				'packages/ui/node_modules/dep',
+				{ name: 'dep', version: installed },
+				'export const version = 2;\n',
+			);
+			mkdirSync(path.join(workDir, 'node_modules/@acme'), { recursive: true });
+			symlinkSync(path.join(workDir, 'packages/ui'), path.join(workDir, 'node_modules/@acme/ui'), 'junction');
+
+			const built = await buildKit(
+				"export { version } from '@acme/ui';\nexport { version as own } from 'dep';\n",
+			);
+
+			expect(await built.run()).toMatchObject({ version: expected, own: 1 });
+		});
 	});
 
 	test('externalPackages resolves undeclared core-owned packages with ESM conditions', async () => {

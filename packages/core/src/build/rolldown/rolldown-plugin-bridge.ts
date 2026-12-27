@@ -64,9 +64,12 @@ const VIRTUAL_MODULE_ID = /^\0/;
 
 const ROLLDOWN_MODULE_LOADERS = new Set(['js', 'jsx', 'ts', 'tsx']);
 
-function inferModuleType(filePath: string): SourceDescription['moduleType'] {
-	switch (path.extname(filePath).toLowerCase()) {
+/** The type of a module by the extension of its file; its id may have a query. */
+function inferModuleType(id: string): SourceDescription['moduleType'] {
+	switch (path.extname(id.replace(/\?.*$/u, '')).toLowerCase()) {
 		case '.ts':
+		case '.mts':
+		case '.cts':
 			return 'ts';
 		case '.tsx':
 			return 'tsx';

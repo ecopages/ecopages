@@ -43,7 +43,22 @@ export type ForeignBoundaryRewriteOptions = {
 	foreignModuleOf?: (filePath: string) => ForeignModule | undefined;
 	/** Receives each file whose exports a rewrite read, so a change to it transforms the importer again. */
 	watchFile?: (filePath: string) => void;
+	/** What the rewrites of one build learn of the files they follow, so each is read once; without it, a rewrite starts anew. */
+	followed?: FollowedFiles;
 };
+
+/** What following the imports and re-exports of a file found, by its path. */
+export type FollowedFiles = {
+	reexports: Map<string, any[]>;
+	imports: Map<string, any[]>;
+	/** Whether the file imports a foreign Component, directly or through a module that does. */
+	importing: Map<string, boolean>;
+	declared: Map<string, { names: Set<string>; stars: string[] } | undefined>;
+};
+
+export function createFollowedFiles(): FollowedFiles {
+	return { reexports: new Map(), imports: new Map(), importing: new Map(), declared: new Map() };
+}
 
 function moduleName(node: any): string {
 	return node.type === 'Identifier' ? node.name : String(node.value);
@@ -67,10 +82,11 @@ type OpenModules = { files: string[]; places: Map<string, number> };
  */
 class ForeignExports {
 	private readonly options: ForeignBoundaryRewriteOptions;
-	private readonly reexports = new Map<string, any[]>();
+	private readonly followed: FollowedFiles;
 
 	constructor(options: ForeignBoundaryRewriteOptions) {
 		this.options = options;
+		this.followed = options.followed ?? createFollowedFiles();
 	}
 
 	/** The specifier of the stub module of the foreign file `target`, as source text. */
@@ -94,10 +110,10 @@ class ForeignExports {
 	}
 
 	private getReexports(filePath: string): any[] {
-		let nodes = this.reexports.get(filePath);
+		let nodes = this.followed.reexports.get(filePath);
 		if (!nodes) {
 			nodes = [];
-			this.reexports.set(filePath, nodes);
+			this.followed.reexports.set(filePath, nodes);
 			if (SOURCE_FILE.test(filePath) && fileSystem.exists(filePath)) {
 				const source = fileSystem.readFileSync(filePath);
 				if (RE_EXPORT.test(source)) {
@@ -116,14 +132,11 @@ class ForeignExports {
 		return nodes;
 	}
 
-	private readonly importing = new Map<string, boolean>();
-	private readonly imports = new Map<string, any[]>();
-
 	private getImports(filePath: string): any[] {
-		let nodes = this.imports.get(filePath);
+		let nodes = this.followed.imports.get(filePath);
 		if (!nodes) {
 			nodes = [];
-			this.imports.set(filePath, nodes);
+			this.followed.imports.set(filePath, nodes);
 			if (SOURCE_FILE.test(filePath) && fileSystem.exists(filePath)) {
 				const source = fileSystem.readFileSync(filePath);
 				if (/\b(?:import|export)\b/.test(source)) {
@@ -146,13 +159,13 @@ class ForeignExports {
 
 	/** Whether `filePath` imports a foreign Component, directly or through a module that does. */
 	importsForeign(filePath: string): boolean {
-		if (!this.importing.has(filePath)) {
+		if (!this.followed.importing.has(filePath)) {
 			const open: OpenModules = { files: [], places: new Map() };
 			if (this.walkImports(filePath, open) === REACHES_FOREIGN) {
-				for (const file of open.files) this.importing.set(file, true);
+				for (const file of open.files) this.followed.importing.set(file, true);
 			}
 		}
-		return this.importing.get(filePath) === true;
+		return this.followed.importing.get(filePath) === true;
 	}
 
 	/**
@@ -180,7 +193,7 @@ class ForeignExports {
 		if (lowest === own) {
 			for (const file of open.files.splice(own)) {
 				open.places.delete(file);
-				this.importing.set(file, false);
+				this.followed.importing.set(file, false);
 			}
 		}
 		return lowest;
@@ -192,7 +205,7 @@ class ForeignExports {
 			return REACHES_FOREIGN;
 		}
 		if (this.options.isForeignFile(target)) return Infinity;
-		const known = this.importing.get(target);
+		const known = this.followed.importing.get(target);
 		if (known !== undefined) return known ? REACHES_FOREIGN : Infinity;
 		return open.places.get(target) ?? this.walkImports(target, open);
 	}
@@ -216,11 +229,9 @@ class ForeignExports {
 		);
 	}
 
-	private readonly declared = new Map<string, { names: Set<string>; stars: string[] } | undefined>();
-
 	private getDeclaredExports(filePath: string): { names: Set<string>; stars: string[] } | undefined {
-		if (this.declared.has(filePath)) return this.declared.get(filePath);
-		this.declared.set(filePath, undefined);
+		if (this.followed.declared.has(filePath)) return this.followed.declared.get(filePath);
+		this.followed.declared.set(filePath, undefined);
 		if (!SOURCE_FILE.test(filePath) || !fileSystem.exists(filePath)) return undefined;
 		const { program } = parseModuleSource(filePath, fileSystem.readFileSync(filePath));
 		const names = new Set<string>();
@@ -237,7 +248,7 @@ class ForeignExports {
 			}
 		}
 		const result = { names, stars };
-		this.declared.set(filePath, result);
+		this.followed.declared.set(filePath, result);
 		return result;
 	}
 

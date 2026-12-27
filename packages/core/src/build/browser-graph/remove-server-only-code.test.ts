@@ -2,6 +2,7 @@ import { SourceMap, type SourceMapPayload } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import type { RequestedExports } from './reachability-export-names.ts';
 import { removeServerOnlyCode } from './remove-server-only-code.ts';
+import { createServerOnlyExport } from './server-only-export.ts';
 
 function transform(
 	source: string,
@@ -157,8 +158,8 @@ describe('removeServerOnlyCode', () => {
 		const { transformed } = transform(source, '/app/src/components/button.tsx');
 
 		expect(transformed).not.toContain('readdirSync');
-		expect(transformed).toContain('export const readPosts = undefined;');
-		expect(transformed).toContain('export const listPosts = undefined;');
+		expect(transformed).toContain(`export const readPosts = ${createServerOnlyExport('readPosts')};`);
+		expect(transformed).toContain(`export const listPosts = ${createServerOnlyExport('listPosts')};`);
 		expect(transformed).toContain('export const Button = eco.component');
 	});
 
@@ -173,7 +174,7 @@ describe('removeServerOnlyCode', () => {
 		const { transformed } = transform(source, '/app/src/utils/mixed.ts', { requestedExports });
 
 		expect(transformed).toContain('export function formatDate');
-		expect(transformed).toContain('export const dbSecretQuery = undefined;');
+		expect(transformed).toContain(`export const dbSecretQuery = ${createServerOnlyExport('dbSecretQuery')};`);
 		expect(transformed).not.toContain('readFileSync');
 	});
 
@@ -187,7 +188,7 @@ describe('removeServerOnlyCode', () => {
 		const { transformed } = transform(source, '/app/src/utils/mixed.ts');
 
 		expect(transformed).toContain('export function formatDate');
-		expect(transformed).toContain('export const dbSecretQuery = undefined;');
+		expect(transformed).toContain(`export const dbSecretQuery = ${createServerOnlyExport('dbSecretQuery')};`);
 		expect(transformed).not.toContain('readFileSync');
 	});
 
@@ -202,7 +203,7 @@ describe('removeServerOnlyCode', () => {
 		const { transformed } = transform(source, '/app/src/pages/post.tsx');
 
 		expect(transformed).not.toContain('getPost');
-		expect(transformed).toContain('const loadPost = undefined;');
+		expect(transformed).toContain(`const loadPost = ${createServerOnlyExport('loadPost')};`);
 		expect(transformed).toContain('export { loadPost };');
 	});
 
@@ -280,32 +281,105 @@ describe('removeServerOnlyCode', () => {
 		expect(transformed).toContain('export const toName');
 	});
 
-	it('still transforms nested import() inside require() after handling the outer require call', () => {
-		const source = [
-			"const dynamicFs = require(import('node:fs'));",
-			'const Component = eco.component({ render: () => null });',
-			'export default Component;',
-		].join('\n');
+	it.each(["require(import('node:fs'))", "import(require('node:fs'))"])(
+		'finds the server-only call in %s',
+		(call) => {
+			const source = [
+				`const dynamicFs = ${call};`,
+				'const Component = eco.component({ render: () => null });',
+				'export default Component;',
+			].join('\n');
 
-		const { transformed, modified } = transform(source);
+			const { transformed } = transform(source);
 
-		expect(modified).toBe(true);
-		expect(transformed).not.toContain("import('node:fs')");
-		expect(transformed).toContain('require(Promise.resolve({}))');
+			expect(transformed).toBe(
+				'\nconst Component = eco.component({ render: () => null });\nexport default Component;',
+			);
+		},
+	);
+
+	it.each(["await import('./db.server')", "require('./db.server')"])(
+		'replaces an export that loads a server-only module with %s',
+		(load) => {
+			const source = [
+				`export async function readPosts() { const db = ${load}; return db.posts(); }`,
+				'export const format = (post) => post.title;',
+			].join('\n');
+
+			const { transformed } = transform(source);
+
+			expect(transformed).toContain(`export const readPosts = ${createServerOnlyExport('readPosts')};`);
+			expect(transformed).toContain('export const format = (post) => post.title;');
+		},
+	);
+
+	it.each([
+		["import './setup.server';", ''],
+		["await import('./setup.server');", 'await Promise.resolve({});'],
+		["void import('./setup.server');", 'void Promise.resolve({});'],
+		["require('./setup.server');", '({});'],
+		["if (typeof window === 'undefined') require('./setup.server');", "if (typeof window === 'undefined') ({});"],
+		["isServer && import('./setup.server');", 'isServer && Promise.resolve({});'],
+		["isServer && (await import('./setup.server'));", 'isServer && (await Promise.resolve({}));'],
+		["isServer ? require('./setup.server') : start();", 'isServer ? ({}) : start();'],
+		["try { await import('./setup.server'); } catch {}", 'try { await Promise.resolve({}); } catch {}'],
+		["(async () => { await import('./setup.server'); })();", '(async () => { await Promise.resolve({}); })();'],
+	])('loads no server-only module for its side effect in %s', (load, left) => {
+		const { transformed } = transform(`${load}\nexport const format = (post) => post.title;`);
+
+		expect(transformed).toBe(`${left}\nexport const format = (post) => post.title;`);
 	});
 
-	it('still transforms nested require() inside a non-literal import() after skipping the outer import()', () => {
-		const source = [
-			"const dynamicFs = import(require('node:fs'));",
-			'const Component = eco.component({ render: () => null });',
-			'export default Component;',
-		].join('\n');
+	it('replaces a function that only loads a server-only module, since it would do nothing', () => {
+		const { transformed } = transform("export async function seed() { await import('./seed.server'); }");
 
-		const { transformed, modified } = transform(source);
+		expect(transformed).toBe(`export const seed = ${createServerOnlyExport('seed')};`);
+	});
 
-		expect(modified).toBe(true);
-		expect(transformed).not.toContain("require('node:fs')");
-		expect(transformed).toContain('import(({}))');
+	it('fails when a statement uses what a server-only import() gives', () => {
+		expect(() => transform("(await import('./setup.server')).start();")).toThrow(
+			"An import of './setup.server' is used at /app/component.tsx:1:8",
+		);
+	});
+
+	it('fails when a default export loads a server-only module', () => {
+		const source = "export default async () => (await import('./db.server')).posts();";
+
+		expect(() => transform(source)).toThrow("An import of './db.server' is used at /app/component.tsx:1:35");
+	});
+
+	it('leaves an export that says why when the browser calls it', async () => {
+		const source = "import { db } from './db.server';\nexport const readPosts = () => db.posts();\n";
+
+		const { transformed } = transform(source, '/app/posts.ts');
+		const module = await import(`data:text/javascript,${encodeURIComponent(transformed)}`);
+
+		expect(() => module.readPosts()).toThrow(
+			"[ecopages] 'readPosts' is server-only, so the browser has no code for it.",
+		);
+		expect(transformed).not.toContain('db.server');
+	});
+
+	it.each(["export type * from './user.server';", "export type { User } from './user.server';"])(
+		'leaves %s to the compiler, which erases it',
+		(statement) => {
+			const source = `${statement}\nexport const Card = () => null;`;
+
+			expect(transform(source).modified).toBe(false);
+			expect(
+				transform(source, '/app/card.tsx', { requestedExports: new Map([['/app/card', '*']]) }).modified,
+			).toBe(false);
+		},
+	);
+
+	it('drops a re-export that names only types of a server-only module, also when every export is requested', () => {
+		const source = `export { type User } from './user.server';\nexport const Card = () => null;`;
+		const requestedExports = new Map([['/app/card', '*' as const]]);
+
+		const { transformed } = transform(source, '/app/card.tsx', { requestedExports });
+
+		expect(transformed).not.toContain('user.server');
+		expect(transformed).toContain('export const Card');
 	});
 
 	it('strips unreachable forbidden imports without throwing', () => {
@@ -385,7 +459,7 @@ describe('removeServerOnlyCode', () => {
 		expect(() => transform(source)).toThrow("Forbidden require('node:fs')");
 	});
 
-	it('stubs an unreachable forbidden require', () => {
+	it('removes a declaration nothing needs that requires a server-only module', () => {
 		const source = ['const unused = require("node:fs");', 'export default eco.page({ render: () => null });'].join(
 			'\n',
 		);
@@ -393,8 +467,7 @@ describe('removeServerOnlyCode', () => {
 		const { transformed, modified } = transform(source);
 
 		expect(modified).toBe(true);
-		expect(transformed).toContain('const unused = ({})');
-		expect(transformed).not.toContain("require('node:fs')");
+		expect(transformed).toBe('\nexport default eco.page({ render: () => null });');
 	});
 
 	it('throws when a forbidden dynamic import is reachable from render', () => {

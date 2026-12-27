@@ -9,6 +9,7 @@ import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
+import { removeServerOnlyCode } from '../../build/browser-graph/remove-server-only-code.ts';
 import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
 import { createForeignModuleReader } from '../../build/browser-graph/foreign-module.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
@@ -96,6 +97,42 @@ describe('DevTransformBundler', () => {
 		expect(shared.code).not.toContain('./card.other.tsx');
 		expect(shared.inputs).toEqual([barrel, path.join(rootDir, 'src', 'card.other.tsx')]);
 		expect(plain.code).toContain('./card.other.tsx');
+	});
+
+	it('compiles a module whose server-only export only a development tool reads, as React Refresh does', async () => {
+		const rootDir = createTempRoot('dev-transform-bundler-server-only');
+		const posts = path.join(rootDir, 'src', 'posts.ts');
+		fs.mkdirSync(path.dirname(posts), { recursive: true });
+		fs.writeFileSync(
+			posts,
+			"import { readdirSync } from 'node:fs';\nexport const PostList = () => readdirSync('posts');\nexport const Counter = () => 1;\n",
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			access: accessFor(config),
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+			contributors: [
+				{
+					ownsModule: () => true,
+					getModulePlugins: async () => [
+						{
+							name: 'refresh',
+							setup(build) {
+								build.transform({ filter: /posts\.ts$/ }, (code, id) => {
+									const { code: browserCode } = removeServerOnlyCode(code, id)!;
+									return `${browserCode}\nglobalThis.register(PostList, Counter);\n`;
+								});
+							},
+						},
+					],
+				},
+			],
+		});
+
+		const compiled = await bundler.compileModule(authorized(config, posts));
+
+		expect(compiled.code).toContain("'PostList' is server-only");
 	});
 
 	it('names the build plugin and the file that failed to load', async () => {

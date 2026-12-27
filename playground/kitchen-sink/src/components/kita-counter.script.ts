@@ -23,6 +23,7 @@ function mountKitaCounters(): void {
 			},
 			{ signal: abortController.signal },
 		);
+		root.dataset.kitaCounter = 'ready';
 	}
 
 	document.addEventListener(

@@ -63,6 +63,17 @@ function pushExportNamedFallbackRoots(
 	}
 }
 
+/** Whether `statement` exports something that is still there once the types are erased. */
+function isRuntimeExport(statement: ParseResult['program']['body'][number]): boolean {
+	switch (statement.type) {
+		case 'ExportNamedDeclaration':
+		case 'ExportAllDeclaration':
+			return statement.exportKind !== 'type';
+		default:
+			return statement.type === 'ExportDefaultDeclaration';
+	}
+}
+
 export function resolveFallbackClientRoots(
 	program: ParseResult['program'],
 	potentialClientRoots: unknown[],
@@ -81,7 +92,7 @@ export function resolveFallbackClientRoots(
 					potentialClientRoots.push(node);
 				}
 			} else if (node.type === 'ExportAllDeclaration') {
-				if (explicitlyRequestedExports === '*') {
+				if (explicitlyRequestedExports === '*' && node.exportKind !== 'type') {
 					potentialClientRoots.push(node);
 				}
 			}
@@ -89,14 +100,6 @@ export function resolveFallbackClientRoots(
 		return false;
 	}
 
-	for (const node of program.body) {
-		if (
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportDefaultDeclaration' ||
-			node.type === 'ExportAllDeclaration'
-		) {
-			potentialClientRoots.push(node);
-		}
-	}
+	potentialClientRoots.push(...program.body.filter(isRuntimeExport));
 	return true;
 }

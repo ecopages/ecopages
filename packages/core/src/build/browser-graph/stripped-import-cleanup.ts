@@ -114,14 +114,17 @@ function addUnusedExpressions(value: any, unused: Set<unknown>): void {
  * The expressions a statement evaluates only for their effect while its module loads.
  *
  * @remarks
- * It leaves out function bodies: a function that loads a server-only module does nothing without it, so its call must
- * fail instead.
+ * It leaves out the bodies of functions that something else calls: a function that loads a server-only module does
+ * nothing without it, so its call must fail instead. One called where it is written, `(async () => { ... })()`, runs
+ * while the module loads.
  */
 function collectLoadEffects(statement: any): Set<unknown> {
 	const unused = new Set<unknown>();
+	const calledInPlace = new Set<unknown>();
 	walkAstNodes(statement, (node) => {
 		if (node.type === 'ExpressionStatement') addUnusedExpressions(node.expression, unused);
-		return FUNCTION_TYPES.has(node.type);
+		if (node.type === 'CallExpression') calledInPlace.add(unwrapExpression(node.callee));
+		return FUNCTION_TYPES.has(node.type) && !calledInPlace.has(node);
 	});
 	return unused;
 }

@@ -172,8 +172,9 @@ An Integration that hydrates compiles its Pages and Islands for the browser from
 - **Imports.** A Node builtin, a content collection's `/server` module and a `.server` module (`isServerOnlySpecifier`) are removed, and so are a re-export, a dynamic `import()` and a `require()` of one.
 - **Page options.** The `cache`, `middleware`, `dependencies`, `metadata`, `props` and `paths` options of an `eco.page()` call are removed, and the `props` factory of each Layout entry written inline in `layout`.
 - **What only they used.** Top-level declarations and imports that only removed code referenced are removed (`stripped-import-cleanup.ts`).
+- **Effects of loading.** A server-only `import()` or `require()` whose result nothing uses, in code that runs while the module loads, such as `if (isServer) import('./setup.server')`, leaves an empty object or promise. In a function that is called later it counts as a use.
 
-It throws when browser code needs a server-only import, naming the binding and where it is used. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
+It throws when browser code needs a server-only import, naming the binding, or the specifier of a call, and where it is used. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
 
 - the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.page()`, `eco.component()` or `eco.layout()` call, less the `props` factory of an inline Layout entry;
 - a top-level call of a function in `clientRootCallees`, which React sets to `dynamic` and Solid to `lazy`;

@@ -323,6 +323,7 @@ describe('removeServerOnlyCode', () => {
 		["isServer && (await import('./setup.server'));", 'isServer && (await Promise.resolve({}));'],
 		["isServer ? require('./setup.server') : start();", 'isServer ? ({}) : start();'],
 		["try { await import('./setup.server'); } catch {}", 'try { await Promise.resolve({}); } catch {}'],
+		["(async () => { await import('./setup.server'); })();", '(async () => { await Promise.resolve({}); })();'],
 	])('loads no server-only module for its side effect in %s', (load, left) => {
 		const { transformed } = transform(`${load}\nexport const format = (post) => post.title;`);
 

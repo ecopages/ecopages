@@ -23,7 +23,6 @@ import type {
 	ServerFunctionOptions,
 } from './types.ts';
 
-export { anyone } from '@ecopages/core';
 export type { CallOptions, PartContext, RefreshCheckContext, ServerFunction, ServerFunctionContext } from './types.ts';
 
 function requireIdentity(identity: DeclaredIdentity | undefined, caller: string): DeclaredIdentity {

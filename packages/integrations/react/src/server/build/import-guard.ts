@@ -7,7 +7,7 @@ import { isNode, nameOf, walk, type AstNode } from './ast.ts';
 import { findDeclaringImport, SERVER_COMPONENT, SERVER_FUNCTION, SERVER_PACKAGE } from './find-calls.ts';
 
 /** The values `@ecopages/react/server` exports. Its other names are types, whose imports the compiler removes. */
-export const SERVER_VALUES: ReadonlySet<string> = new Set([SERVER_COMPONENT, SERVER_FUNCTION, 'anyone']);
+export const SERVER_VALUES: ReadonlySet<string> = new Set([SERVER_COMPONENT, SERVER_FUNCTION]);
 
 const thisFile = path.fromFileUrl(import.meta.url);
 const serverEntry = path.resolve(path.dirname(thisFile), `../index${path.extname(thisFile)}`);

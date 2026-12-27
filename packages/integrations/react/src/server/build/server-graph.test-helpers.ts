@@ -111,7 +111,7 @@ export const Toggle = eco.component<object, ReactNode>({
 });
 `,
 	'src/toggles.ts': `'use client';\nexport { Toggle } from './toggle';\n`,
-	'src/again.tsx': `import { anyone, serverFunction } from '@ecopages/react/server';
+	'src/again.tsx': `import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server';
 import { Counter } from './counter';
 export const again = serverFunction({ middleware: [anyone], handler: async () => <Counter /> });
 `,

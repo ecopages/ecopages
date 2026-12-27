@@ -101,6 +101,8 @@ export class ServerRequestPipeline {
 		this.apiRequestPipeline = new ApiRequestPipeline({
 			getRenderContext: () => this.getRenderContext(),
 			getCacheService: () => this.getCacheService(),
+			renderPageFailure: (request, error) =>
+				this.fileSystemResponseMatcher.renderServerError(new URL(request.url).pathname, error),
 			getMaxRequestBodySize: () => this.appConfig.maxRequestBodySize,
 			csrf: this.appConfig.csrf,
 		});

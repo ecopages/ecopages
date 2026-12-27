@@ -57,9 +57,14 @@ function collectSideEffectStylesheetImports(
 }
 
 /**
- * The entries that reach the module `start`, a Rolldown module id, itself included; no module means no entry.
+ * The entries that reach the module `start`, a Rolldown module id, itself included; no module means no entry. One of
+ * `exposedModules` is none: the entries that load it on demand are.
  */
-function entriesReaching(context: Pick<PluginContext, 'getModuleInfo'>, start: string | undefined): ModuleInfo[] {
+function entriesReaching(
+	context: Pick<PluginContext, 'getModuleInfo'>,
+	start: string | undefined,
+	exposedModules: ReadonlySet<string>,
+): ModuleInfo[] {
 	const seen = new Set<string>();
 	const pending = start === undefined ? [] : [start];
 	const entries: ModuleInfo[] = [];
@@ -68,7 +73,7 @@ function entriesReaching(context: Pick<PluginContext, 'getModuleInfo'>, start: s
 		seen.add(id);
 		const info = context.getModuleInfo(id);
 		if (!info) continue;
-		if (info.isEntry) entries.push(info);
+		if (info.isEntry && !exposedModules.has(id)) entries.push(info);
 		pending.push(...info.importers, ...info.dynamicImporters);
 	}
 	return entries;
@@ -114,8 +119,9 @@ function moduleIdsByFile(context: Pick<PluginContext, 'getModuleIds'>): Map<stri
  * records of this process reached it or its importer. With `build.deliveredStylesheetsByEntry`, the check runs at
  * the end of the build, against each entry that reaches the importer: every one must deliver it.
  *
- * @param build - The build's root, the stylesheets its Pages deliver and, for a server graph, its server entry; a
- * module under `node_modules` or outside the root is a package.
+ * @param build - The build's root, the stylesheets its Pages deliver, the modules that are entries only because an
+ * import of them is exposed and, for a server graph, its server entry; a module under `node_modules` or outside the
+ * root is a package.
  * @param stylesheets - The stylesheet extensions and the compiler; defaults to plain `.css` exported as written.
  * @param watchFiles - Receives the files each compiled stylesheet inlined, by module id.
  */
@@ -125,6 +131,7 @@ export function createStylesheetModulePlugin(
 		deliveredStylesheets?: readonly string[];
 		deliveredStylesheetsByEntry?: Readonly<Record<string, readonly string[]>>;
 		serverEntry?: string;
+		exposedModules?: ReadonlySet<string>;
 	},
 	stylesheets: BuildStylesheets | undefined,
 	watchFiles: WatchFilesByModule,
@@ -225,7 +232,7 @@ export function createStylesheetModulePlugin(
 			const idsByFile = moduleIdsByFile(this);
 			for (const { importer, cssFile, fromPackage, error } of checks) {
 				const file = fromRolldownModuleId(importer);
-				const entries = entriesReaching(this, idsByFile.get(file));
+				const entries = entriesReaching(this, idsByFile.get(file), build.exposedModules ?? new Set());
 				if (fromPackage && reachesNoDocument(entries)) continue;
 				const importerFile = file.replace(/[?#].*$/u, '');
 				const isDelivered = deliveredByEntry

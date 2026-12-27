@@ -42,6 +42,7 @@ function createBuilderHarness() {
 		transform() {},
 		onEnd() {},
 		addWatchFile() {},
+		async exposeImport() {},
 		resolve: async () => undefined,
 	};
 

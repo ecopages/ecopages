@@ -27,6 +27,7 @@ export function getPluginTransform(plugin: EcoBuildPlugin): RegisteredTransform 
 		},
 		addWatchFile() {},
 		resolve: async () => undefined,
+		exposeImport: async () => {},
 	});
 	if (!registered) {
 		throw new Error(`Plugin "${plugin.name}" registered no transform.`);

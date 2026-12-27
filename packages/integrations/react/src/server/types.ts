@@ -33,7 +33,7 @@ export type ServerFunctionContext<TSchema, TMiddleware extends MiddlewareList> =
 export type ServerFunctionOptions<
 	TSchema extends StandardSchema | undefined,
 	TMiddleware extends MiddlewareList,
-	TResult,
+	TReturn,
 > = {
 	/** Checks and types the input. Without it the function takes none, and a body is never read. */
 	input?: TSchema;
@@ -44,7 +44,7 @@ export type ServerFunctionOptions<
 	 * It runs before the body is read. A check on one record belongs in the handler, which has the input.
 	 */
 	middleware: TMiddleware;
-	handler: (context: ServerFunctionContext<TSchema, TMiddleware>) => Promise<TResult> | TResult;
+	handler: (context: ServerFunctionContext<TSchema, TMiddleware>) => TReturn;
 };
 
 type Json = string | number | boolean | null | undefined | readonly Json[] | { readonly [key: string]: Json };
@@ -65,7 +65,7 @@ type Sent<T> = unknown extends T
 	? T
 	: [T] extends [Json]
 		? T
-		: [ReactNode] extends [T]
+		: [Awaited<ReactNode>] extends [T]
 			? T
 			: T extends string | number | boolean | null | undefined | void | ReactElement
 				? T

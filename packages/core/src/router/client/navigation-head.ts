@@ -11,6 +11,7 @@ import {
 } from '../../client/navigation-scripts/index.ts';
 import { getNavigationScriptIdentity } from '../../client/navigation-scripts/identity.ts';
 import {
+	BROWSER_BUILD_META,
 	ECO_HMR_HREF_ATTRIBUTE,
 	ECO_HMR_INLINE_ATTRIBUTE,
 	ECO_PERSIST_ATTRIBUTE,
@@ -56,13 +57,18 @@ let serverHeadKeys: Set<string> | undefined;
 const pendingStylesheetLinks = new Map<HTMLLinkElement, StagedStylesheet>();
 let latestHeadUpdateGeneration = 0;
 
+/**
+ * @remarks
+ * The browser build has no key, so a merge neither changes nor adds it: it names the build whose modules the open page
+ * loaded, which the next document does not change.
+ */
 function resolveMetaElementKey(element: Element): string | null {
 	const identity =
 		element.getAttribute('name') ||
 		element.getAttribute('property') ||
 		element.getAttribute('http-equiv') ||
 		(element.hasAttribute('charset') ? 'charset' : null);
-	return identity ? `meta:${identity.toLowerCase()}` : null;
+	return identity && identity !== BROWSER_BUILD_META ? `meta:${identity.toLowerCase()}` : null;
 }
 
 /**

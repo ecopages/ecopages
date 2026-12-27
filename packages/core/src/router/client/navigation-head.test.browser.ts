@@ -14,6 +14,18 @@ afterEach(() => {
 });
 
 describe('shared navigation head updates', () => {
+	it('keeps the browser build the open page loaded, whatever copy the next page carries', async () => {
+		document.head.innerHTML = '<meta name="eco-browser-build" content="build"><title>Home</title>';
+		const update = await prepareNavigationHead(
+			parseDocument(
+				'<head><meta name="eco-browser-build" content="build"><title>About</title><meta content="stale" name="eco-browser-build"></head>',
+			),
+		);
+		update.commit();
+
+		expect(document.head.innerHTML).toBe('<meta name="eco-browser-build" content="build"><title>About</title>');
+	});
+
 	it('keeps a persisted duplicate stylesheet during a reorder', async () => {
 		const first = '/packages/core/src/router/client/navigation-head.fixture.css';
 		const second = '/packages/core/src/router/client/navigation-head-order.fixture.css';

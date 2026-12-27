@@ -1,4 +1,4 @@
-import { BROWSER_BUILD_META, DEV_CHANGE_META } from '../client/navigation-attributes.ts';
+import { BROWSER_BUILD_META, DEV_CHANGE_META, DEV_FAILED_DOCUMENT_META } from '../client/navigation-attributes.ts';
 import { createDevRecoveryTag, DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
@@ -143,6 +143,9 @@ export async function injectDevClientRuntimes(
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
+		...(response.status >= 500
+			? [`<meta name="${DEV_FAILED_DOCUMENT_META}" content="" ${DEV_INJECTED_ATTRIBUTE}>`]
+			: []),
 		recovery,
 		...runtimes.urls.map(
 			(url) =>

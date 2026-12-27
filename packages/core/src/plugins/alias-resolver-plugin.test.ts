@@ -128,6 +128,7 @@ test('createAliasResolverPlugin resolves tsconfig path aliases to concrete barre
 			onEnd() {},
 			addWatchFile() {},
 			resolve: async () => undefined,
+			exposeImport: async () => {},
 		});
 
 		assert.ok(registrations.length > 0);

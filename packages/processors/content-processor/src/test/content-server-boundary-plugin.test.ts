@@ -14,6 +14,7 @@ describe('createContentServerBoundaryPlugin', () => {
 			transform() {},
 			onEnd() {},
 			addWatchFile() {},
+			async exposeImport() {},
 			resolve: async () => undefined,
 		};
 

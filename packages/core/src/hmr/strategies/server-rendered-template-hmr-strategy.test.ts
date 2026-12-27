@@ -40,22 +40,19 @@ describe('ServerRenderedTemplateHmrStrategy', () => {
 		expect(strategy.priority).toBeGreaterThan(HmrStrategyType.INTEGRATION);
 	});
 
-	it('broadcasts a layout-update event for server-rendered template changes', async () => {
+	it('says that the document changed for an include, and not for a view', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: '/test/project' });
-		const invalidationService = new DevelopmentInvalidationService(appConfig);
-		const strategy = new ServerRenderedTemplateHmrStrategy(invalidationService);
-		const filePath = '/test/project/src/includes/seo.kita.tsx';
+		const strategy = new ServerRenderedTemplateHmrStrategy(new DevelopmentInvalidationService(appConfig));
+		const include = '/test/project/src/includes/seo.kita.tsx';
+		const view = '/test/project/src/admin/dashboard.kita.tsx';
 
-		const action = await strategy.process(filePath);
-
-		expect(action).toMatchObject({
+		expect(await strategy.process(include)).toEqual({
 			type: 'broadcast',
-			events: [
-				{
-					type: 'layout-update',
-					path: filePath,
-				},
-			],
+			events: [{ type: 'layout-update', path: include, timestamp: expect.any(Number), documentChanged: true }],
+		});
+		expect(await strategy.process(view)).toEqual({
+			type: 'broadcast',
+			events: [{ type: 'layout-update', path: view, timestamp: expect.any(Number) }],
 		});
 	});
 });

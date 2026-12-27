@@ -626,6 +626,7 @@ order: 2
 				transform() {},
 				onEnd() {},
 				addWatchFile() {},
+				async exposeImport() {},
 				resolve: async () => undefined,
 			} as EcoBuildPluginBuilder);
 
@@ -679,6 +680,7 @@ order: 2
 				transform() {},
 				onEnd() {},
 				addWatchFile() {},
+				async exposeImport() {},
 				resolve: async () => undefined,
 			} as EcoBuildPluginBuilder);
 
@@ -724,6 +726,7 @@ order: 2
 					transform() {},
 					onEnd() {},
 					addWatchFile() {},
+					async exposeImport() {},
 					resolve: async () => undefined,
 				} as EcoBuildPluginBuilder);
 			}

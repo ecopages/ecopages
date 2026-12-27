@@ -459,6 +459,31 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 	assert.ok(!JSON.stringify(ledgerOf(appConfig).serialize()).includes(rootDir));
 });
 
+test('buildAppBrowserClient exposes imports and records the public URL of each and of what it imports', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const importer = path.join(rootDir, 'src', 'page.tsx');
+	const withoutImports = required(bundleGroupedEntries.getMockImplementation());
+	bundleGroupedEntries.mockImplementation(async (entries, options) => {
+		const result = await withoutImports(entries, options);
+		const output = path.join(options.outdir, 'panel.js');
+		const shared = path.join(options.outdir, 'shared-chunk.js');
+		return {
+			...result,
+			outputs: [...result.outputs, { path: output }],
+			outputGraph: { [output]: { imports: [shared], dynamicImports: [] } },
+			exposedImports: [{ importer, specifier: './panel.tsx', output }],
+		};
+	});
+
+	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'lit', [{ script: undefined }])]);
+
+	assert.equal(required(bundleGroupedEntries.mock.calls[0])[1].exposedImports, true);
+	assert.deepEqual(ledgerOf(appConfig).lookupBrowserImport('src/page.tsx?import=./panel.tsx'), {
+		url: '/assets/panel.js',
+		imports: ['/assets/shared-chunk.js'],
+	});
+});
+
 test('identifies the app-wide browser build by all of its output names, independent of order', async () => {
 	const files = ['entry-hash.js', 'shared-a.js', 'shared-a.css', 'image-a.png'];
 	const build = async (names: string[]) => {

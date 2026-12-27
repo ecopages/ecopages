@@ -123,6 +123,15 @@ describe('serverComponent({ refresh })', () => {
 			const called: Promise<Order> = order({ id: '1' });
 			serverFunction({ middleware, handler: () => undefined });
 			serverFunction({ middleware, handler: async () => {} });
+			const remove = serverFunction({ middleware, handler: async () => null });
+			const removed: Promise<null> = remove();
+			serverFunction({ middleware, handler: async () => undefined });
+			serverFunction({
+				middleware,
+				handler: async () => {
+					throw new Error('refused');
+				},
+			});
 			serverFunction({ middleware, handler: async () => ({ title: 'a', card: createElement('p') }) });
 			serverFunction({ middleware, handler: (): ReactNode => null });
 			serverFunction({ middleware, handler: () => ({ parsed: JSON.parse('1') }) });
@@ -138,6 +147,8 @@ describe('serverComponent({ refresh })', () => {
 			});
 			// @ts-expect-error JSON turns a Date into a string.
 			serverFunction({ middleware, handler: () => ({ at: new Date() }) });
+			// @ts-expect-error JSON turns a Date into a string, also as the whole result.
+			serverFunction({ middleware, handler: async () => new Date() });
 			// @ts-expect-error JSON loses what a Map holds, at any depth.
 			serverFunction({ middleware, handler: async () => ({ deep: [{ found: new Map<string, number>() }] }) });
 			// @ts-expect-error JSON turns a Date into a string, also beside data that is JSON.
@@ -149,6 +160,7 @@ describe('serverComponent({ refresh })', () => {
 			// @ts-expect-error JSON has no bigint.
 			serverFunction({ middleware, handler: async () => 1n });
 			void called;
+			void removed;
 			// @ts-expect-error A function names its middleware.
 			serverFunction({ handler: () => 1 });
 			const plan = serverFunction({ input: z.object({ due: z.date() }), middleware, handler: () => 1 });

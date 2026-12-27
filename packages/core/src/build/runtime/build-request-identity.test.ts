@@ -95,6 +95,7 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 		deliveredStylesheets: [['/app/a.module.css'], ['/app/b.module.css']],
 		deliveredStylesheetsByEntry: [{ '/app/a.ts': ['/app/a.module.css'] }, { '/app/a.ts': ['/app/b.module.css'] }],
 		packageChunks: [{ minSize: 1 }, { minSize: 2 }],
+		exposedImports: [false, true],
 		serverGraph: [
 			{ entryPath: '/app/app.ts', appRoot: '/app', integrations: [] },
 			{ entryPath: '/app/main.ts', appRoot: '/app', integrations: [] },

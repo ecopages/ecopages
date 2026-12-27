@@ -24,3 +24,6 @@ export const LATE_BOOTSTRAP_SCRIPT_ID = 'ecopages-solid-late-bootstrap';
 
 /** The peer range of `solid-js` and `@solidjs/web`, whose internals `solid-internals/` reads. */
 export const SUPPORTED_SOLID_VERSIONS = '~2.0.6';
+
+/** Starts the module id of a `lazy` call this package cannot read; the place of the call follows. */
+export const UNREADABLE_LAZY_PREFIX = 'unreadable-lazy:';

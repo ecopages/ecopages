@@ -13,6 +13,7 @@ import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { MemoryCacheStore } from '../../../page-cache/memory-cache-store.ts';
 import { PageCacheService } from '../../../page-cache/page-cache-service.ts';
 import { HttpError } from '../../../errors/http-error.ts';
+import { toPageRenderError } from '../../../errors/page-render-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
@@ -902,9 +903,7 @@ describe('FileSystemResponseMatcher', () => {
 		it('should log the stack of the original error wrapped by a render failure', async () => {
 			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 			const original = new Error('page render failed');
-			const renderError = HttpError.InternalServerError('Error rendering page: page render failed', {
-				cause: original,
-			});
+			const renderError = toPageRenderError(original);
 			const throwingFactory = createRouteRendererFactoryWithThrowingPage(
 				routeRendererFactory,
 				INDEX_TEMPLATE_FILE,

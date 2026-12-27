@@ -28,7 +28,7 @@ Strategies extend `HmrStrategy` and are tried by descending `priority`, which is
 
 | Strategy | Owner | Priority | Claims | Sends |
 | --- | --- | --- | --- | --- |
-| `ServerRenderedTemplateHmrStrategy` | core | 150 | files in the includes directory and the views the server entry imported (View References) | `layout-update` |
+| `ServerRenderedTemplateHmrStrategy` | core | 150 | files in the includes directory and the views the server entry imported (View References) | `layout-update`, with `documentChanged` for an include |
 | `ReactHmrStrategy` | React | 100 | React entrypoints, files React-owned entrypoints import, and React modules the browser loaded | `update` of a changed component module with the Page update as `fallback`; otherwise `update` per module URL, or `layout-update` for a Layout |
 | `SolidHmrStrategy` | Solid | 100 | the files Solid compiles | `update` of a module that exports only components, with `reload` as `fallback`; `reload` for a Page, a Layout or any other module |
 | `EcopagesJsxHmrStrategy` | Ecopages JSX | 100 | JSX Pages and Layouts, and files rendered under JSX ownership | `layout-update` |

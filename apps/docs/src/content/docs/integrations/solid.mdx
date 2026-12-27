@@ -183,6 +183,36 @@ With `hydratePages: false`:
 
 An island works the same with either setting in a Solid Layout or Html template around a Page of another Integration, and in the `children` you pass to a component of one. On a Page that hydrates, and inside another island, the component hydrates with the tree around it. The option changes nothing there, and `ecopages dev` says so.
 
+## Lazy components
+
+`lazy` of `solid-js` puts a component in a file of its own. The server renders it like any other, and the browser loads the file before it hydrates, so put it in a `<Loading>` for the times it first shows in the browser.
+
+```tsx
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+import { lazy, Loading } from 'solid-js';
+
+const Chart = lazy(() => import('@/components/chart'));
+const Legend = lazy(() => import('@/components/legend'), { export: 'Legend' });
+
+export default eco.page<object, JSX.Element>({
+	render: () => (
+		<Loading fallback={<p>Loading chart</p>}>
+			<Chart />
+			<Legend />
+		</Loading>
+	),
+});
+```
+
+The page preloads those files. An island with a [trigger](#islands) loads them when it fires.
+
+Ecopages has to know which file each call loads, and which stylesheets come with it, so:
+
+- **Import the module in the call:** `lazy(() => import('./chart'))`, with the path written out, and `export` for a named one. Another form, such as a `.then()` or a variable path, fails a server render that has to hydrate it, and the error names the file and line. It still works for a component that first shows after hydration.
+- **Call `lazy` where you import it from `solid-js`,** at the top of a module. Ecopages does not see one you pass on or export again from another module: the server renders its component, and the browser replaces that HTML with its own once the file is loaded.
+- **Import its stylesheets where you call `lazy`,** or list them there in `dependencies.stylesheets`. A stylesheet the lazy file imports itself [does not come along](/docs/reference/eco-namespace#stylesheets).
+
 ## Mixed rendering
 
 A Solid `eco.component()` works as an island on a Page of any other Integration, which renders it with its own `EcoEmbed`, such as that of `@ecopages/kitajs/eco-embed`. It can take children of that Integration, which it shows and hides but does not render again. It needs no `island` option there, and may set one to get a trigger.
@@ -217,7 +247,7 @@ In `ecopages dev`, an edit to a file that exports only components shows in the r
 ## Differences from React
 
 - **MDX** has no Solid form. Render it with [Ecopages JSX](/docs/integrations/ecopages-jsx) and `EcoEmbed`, as the `blog-solid` template does. The MDX content is static HTML on a Solid Page.
-- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component later, use `lazy` of `solid-js` in a `<Loading>`, for a component that first shows after hydration, such as on a click. The server cannot render one on a Page that hydrates or in an island: the render fails with `lazy() called but no asset manifest is set`.
+- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component apart from the rest, use [`lazy`](#lazy-components) of `solid-js`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.
 - **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.

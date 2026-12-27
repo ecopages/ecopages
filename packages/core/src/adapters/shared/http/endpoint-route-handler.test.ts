@@ -19,6 +19,7 @@ function createHandler(module: Record<string, unknown>) {
 		apiRequestPipeline: new ApiRequestPipeline({
 			getRenderContext: () => ({}) as RenderContext,
 			getCacheService: () => null,
+			renderPageFailure: async () => new Response(null, { status: 500 }),
 		}),
 		importServerModule: async () => module,
 	});

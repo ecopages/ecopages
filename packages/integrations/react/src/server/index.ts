@@ -80,11 +80,11 @@ export function serverComponent<
 export function serverFunction<
 	TSchema extends StandardSchema | undefined = undefined,
 	const TMiddleware extends MiddlewareList = MiddlewareList,
-	TResult = unknown,
+	TReturn = unknown,
 >(
-	options: ServerFunctionOptions<TSchema, TMiddleware, TResult> & SendsResult<TResult>,
+	options: ServerFunctionOptions<TSchema, TMiddleware, TReturn> & SendsResult<Awaited<TReturn>>,
 	...build: unknown[]
-): ServerFunction<TSchema, TResult> {
+): ServerFunction<TSchema, Awaited<TReturn>> {
 	const identity = requireIdentity(build[0] as DeclaredIdentity | undefined, 'serverFunction');
-	return defineServerFunction(identity, options) as unknown as ServerFunction<TSchema, TResult>;
+	return defineServerFunction(identity, options) as unknown as ServerFunction<TSchema, Awaited<TReturn>>;
 }

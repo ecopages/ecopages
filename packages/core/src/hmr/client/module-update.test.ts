@@ -6,6 +6,7 @@ import { applyModuleUpdate } from './module-update.ts';
 const loadedPage = {
 	findCurrentUrl: async () => undefined,
 	isDocumentLoading: () => false,
+	isFailedDocument: () => false,
 	recordUpdate: () => undefined,
 	recordUnhandledUpdate: () => undefined,
 };
@@ -351,6 +352,24 @@ describe('applyModuleUpdate', () => {
 		});
 
 		expect(reloadPage).toHaveBeenCalledTimes(1);
+	});
+
+	it('reloads an error page for a module it does not show, which may be the one the request failed on', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		const importModule = vi.fn(async () => ({}));
+
+		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/pages/broken.js`, {
+			...loadedPage,
+			isFailedDocument: () => true,
+			getHandlers: () => [],
+			reloadCurrentPage: vi.fn(async () => true),
+			importModule,
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+		expect(importModule).not.toHaveBeenCalled();
 	});
 
 	it.each([

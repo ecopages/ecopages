@@ -1,6 +1,7 @@
 import type { EcoPagesUserConfig } from '../../../config/user-config-types.ts';
 import { refuseCrossSiteRequest } from './request-origin.ts';
 import { HttpError } from '../../../errors/http-error.ts';
+import { PageRenderError } from '../../../errors/page-render-error.ts';
 import { ApiResponseBuilder } from './api-response.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { runMiddlewareChain } from './run-middleware-chain.ts';
@@ -70,6 +71,8 @@ export function compileApiRoutes<TRequest extends Request = Request, TServer = u
 export type ApiRequestPipelineOptions = {
 	getRenderContext: () => RenderContext;
 	getCacheService: () => CacheInvalidator | null;
+	/** Logs why a view a handler rendered failed, and answers with the app's server error page. */
+	renderPageFailure: (request: Request, error: PageRenderError) => Promise<Response>;
 	csrf?: EcoPagesUserConfig['csrf'];
 	/**
 	 * The most bytes a `schema.body` reads, {@link DEFAULT_MAX_REQUEST_BODY_SIZE} when omitted. A bigger body
@@ -166,7 +169,8 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 	 *
 	 * @remarks
 	 * Precedence is a thrown `Response`, then the abort of the request (499), then the app
-	 * `onError` handler, then `HttpError.toResponse()`, then a logged plain 500.
+	 * `onError` handler, then `HttpError.toResponse()`, then the server error page for a view that failed to render,
+	 * then a logged plain 500.
 	 * A request aborts when its client leaves, which is no server fault, so an error that abort caused
 	 * is neither logged nor passed to `onError`. Any other error is, also after the client left. Runtime adapters
 	 * reuse this for errors that escape the whole request pipeline so `app.onError` also covers them.
@@ -196,6 +200,7 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		}
 
 		if (error instanceof HttpError) return error.toResponse();
+		if (error instanceof PageRenderError) return await this.options.renderPageFailure(options.request, error);
 		appLogger.error('[ecopages] Error handling request', error);
 		return new Response('Internal Server Error', { status: 500 });
 	}

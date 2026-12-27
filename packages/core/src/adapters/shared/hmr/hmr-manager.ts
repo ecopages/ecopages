@@ -994,6 +994,7 @@ function coalesceBatchEvents(events: ClientBridgeEvent[]): ClientBridgeEvent[] {
 		{
 			type: 'layout-update',
 			timestamp: Math.max(...layoutUpdates.map((event) => event.timestamp ?? 0)),
+			...(layoutUpdates.some((event) => event.documentChanged) ? { documentChanged: true } : {}),
 		},
 		...errors,
 	];

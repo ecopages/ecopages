@@ -10,6 +10,9 @@ import type { AssetDefinition, ProcessedAsset } from './assets.types.ts';
  */
 export type LedgerProcessedAsset = ProcessedAsset;
 
+/** The browser file of a module an `import()` loads, and the files it imports statically, as public URLs. */
+export type BrowserImport = { url: string; imports: string[] };
+
 export type LedgerEntry = { key: string; asset: LedgerProcessedAsset };
 
 /** The portable form of a {@link ProcessedAssetLedger}. */
@@ -18,6 +21,8 @@ export type SerializedProcessedAssetLedger = {
 	/** Every file the app-wide browser build emitted, chunks included; absent when no browser build ran. */
 	browserOutputs?: string[];
 	browserBuildId?: string;
+	/** The browser file of each import the app-wide browser build exposed, by `toBrowserImportKey` key. */
+	browserImports?: Record<string, BrowserImport>;
 	/** The processed shell Dependencies of each route shell, by {@link ProcessedAssetLedger.recordShell} key. */
 	shells?: Record<string, LedgerProcessedAsset[]>;
 	/** The processed Dependencies of each packaged dependency list, by {@link ProcessedAssetLedger.recordPackaged} key. */
@@ -39,6 +44,7 @@ export class ProcessedAssetLedger {
 	private readonly entries = new Map<string, LedgerProcessedAsset>();
 	private readonly shells = new Map<string, ProcessedAsset[]>();
 	private readonly packaged = new Map<string, ProcessedAsset[]>();
+	private readonly browserImports = new Map<string, BrowserImport>();
 	private browserOutputs: string[] | undefined;
 	private browserIdentity: string | undefined;
 	private sealed = false;
@@ -109,6 +115,15 @@ export class ProcessedAssetLedger {
 		this.browserIdentity = contentHash(this.browserOutputs.join('\0'));
 	}
 
+	/** Records the browser file of one import, by `toBrowserImportKey` key. */
+	recordBrowserImport(key: string, browserImport: BrowserImport): void {
+		this.browserImports.set(key, browserImport);
+	}
+
+	lookupBrowserImport(key: string): BrowserImport | undefined {
+		return this.browserImports.get(key);
+	}
+
 	/**
 	 * Records the processed Dependencies of one route shell: its Html template, Layouts and Page.
 	 *
@@ -151,6 +166,7 @@ export class ProcessedAssetLedger {
 	clearBuildOutputs(): void {
 		this.browserOutputs = undefined;
 		this.browserIdentity = undefined;
+		this.browserImports.clear();
 		this.shells.clear();
 		this.packaged.clear();
 	}
@@ -197,6 +213,9 @@ export class ProcessedAssetLedger {
 			entries,
 			...(this.browserOutputs ? { browserOutputs: [...this.browserOutputs] } : {}),
 			...(this.browserIdentity !== undefined ? { browserBuildId: this.browserIdentity } : {}),
+			...(this.browserImports.size > 0
+				? { browserImports: Object.fromEntries([...this.browserImports].sort(([a], [b]) => (a < b ? -1 : 1))) }
+				: {}),
 			...(this.shells.size > 0 ? { shells: this.serializeGroups(this.shells) } : {}),
 			...(this.packaged.size > 0 ? { packagedDependencies: this.serializeGroups(this.packaged) } : {}),
 		};
@@ -207,6 +226,8 @@ export class ProcessedAssetLedger {
 		for (const { key, asset } of ledger.entries) this.entries.set(key, asset);
 		this.browserOutputs = ledger.browserOutputs && [...ledger.browserOutputs];
 		this.browserIdentity = ledger.browserBuildId;
+		this.browserImports.clear();
+		for (const [key, value] of Object.entries(ledger.browserImports ?? {})) this.browserImports.set(key, value);
 		this.restoreGroups(this.shells, ledger.shells);
 		this.restoreGroups(this.packaged, ledger.packagedDependencies);
 	}

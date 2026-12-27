@@ -54,6 +54,26 @@ describe('EcoRouter HMR Integration', () => {
 		await expect.element(ctx.container).toMatchTextContent('Reloaded page');
 	});
 
+	it('leaves the reload to the document when the Html template changed, which it does not render', async () => {
+		const fetchSpy = vi.spyOn(globalThis, 'fetch');
+		ctx.root = createRoot(ctx.container);
+		ctx.root.render(
+			createElement(EcoRouter, {
+				page: createMockPageComponent('PageA'),
+				pageProps: {},
+				options: { viewTransitions: false },
+				// oxlint-disable-next-line no-children-prop
+				children: createElement(PageContent),
+			}),
+		);
+		await ctx.ready();
+
+		await expect(
+			getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true, documentChanged: true }),
+		).resolves.toBe(false);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
 	it('reloads fresh HTML instead of reusing the navigation cache', async () => {
 		const PageA = createMockPageComponent('PageA');
 		const moduleUrl = new URL('./fixtures/page-from-props.tsx', import.meta.url).toString();

@@ -175,6 +175,39 @@ describe('handleFileChanges dispatch', () => {
 		assert.deepEqual(broadcasts, [{ type: 'reload' }]);
 	});
 
+	test('one layout-update for a batch still says that the document changed', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-document-changed');
+		const srcDir = path.join(rootDir, 'src');
+		fs.mkdirSync(srcDir, { recursive: true });
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const files = ['template.tsx', 'layout.tsx'].map((name) => path.join(srcDir, name));
+		for (const file of files) fs.writeFileSync(file, 'export const value = true;\n', 'utf8');
+		manager.registerStrategy(
+			new FakeHmrStrategy(
+				HmrStrategyType.INTEGRATION,
+				(filePath) => files.includes(filePath),
+				(filePath) => ({
+					type: 'broadcast',
+					events: [
+						{
+							type: 'layout-update',
+							path: filePath,
+							timestamp: 1,
+							...(filePath === files[0] ? { documentChanged: true } : {}),
+						},
+					],
+				}),
+			),
+		);
+
+		await manager.handleFileChanges(files);
+
+		assert.deepEqual(
+			broadcasts.map(({ type, documentChanged }) => ({ type, documentChanged })),
+			[{ type: 'layout-update', documentChanged: true }],
+		);
+	});
+
 	test('a file that fails to process does not drop the rest of the batch, and its error is sent last', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-failing-file');
 		const srcDir = path.join(rootDir, 'src');

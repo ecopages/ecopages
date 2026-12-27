@@ -43,6 +43,7 @@ function createPluginTestHarness(
 		transform: () => {},
 		onEnd: () => {},
 		addWatchFile: (file) => void watched.push(file),
+		exposeImport: async () => {},
 		resolve: async () => undefined,
 	};
 
@@ -417,6 +418,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			transform: () => {},
 			onEnd: () => {},
 			addWatchFile: () => {},
+			exposeImport: async () => {},
 			resolve: async () => undefined,
 		};
 
@@ -1406,6 +1408,7 @@ describe('client graph boundary: one plan per build', () => {
 			transform: () => {},
 			onEnd: () => {},
 			addWatchFile: () => {},
+			exposeImport: async () => {},
 			resolve: async () => undefined,
 		};
 		for (const entrypointFile of ['/app/a.tsx', '/app/b.tsx']) {

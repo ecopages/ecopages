@@ -450,6 +450,10 @@ class RewriteSession {
 	 */
 	private scanScript(source: string, index: number, final: boolean): ScanResult {
 		for (let position = index; position < source.length; position++) {
+			if (this.scriptState === 'data') {
+				position = source.indexOf('<', position);
+				if (position === -1) break;
+			}
 			const char = source[position];
 			let step: ScriptStep = 0;
 			if (char === '-' && this.scriptState !== 'data') step = this.scanEscapeEnd(source, position, final);

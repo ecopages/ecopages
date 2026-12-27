@@ -67,6 +67,10 @@ it('lets the navigation owner take the Page module from the document it fetches,
 			timestamp: 5,
 		});
 		await vi.waitFor(() => expect(reloadCurrentPage).toHaveBeenNthCalledWith(2, { clearCache: false }));
+		socket.receive({ type: 'layout-update', documentChanged: true });
+		await vi.waitFor(() =>
+			expect(reloadCurrentPage).toHaveBeenNthCalledWith(3, { clearCache: true, documentChanged: true }),
+		);
 	} finally {
 		setActivePageModule(undefined);
 		unregister();
@@ -136,6 +140,27 @@ it('asks the recovery script, which counts the reload, when a hot update cannot 
 	FakeSocket.instances[0]!.receive({ type: 'layout-update', path: '/src/layouts/base.tsx' });
 
 	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
+it('reloads without counting it when the document around the page changed and no navigation owner takes it', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const reload = vi.fn();
+	const recover = vi.fn();
+	window.addEventListener(DEV_RELOAD_EVENT, reload);
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({
+		type: 'layout-update',
+		path: '/src/includes/html.tsx',
+		documentChanged: true,
+	});
+
+	await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+	expect(recover).not.toHaveBeenCalled();
+	window.removeEventListener(DEV_RELOAD_EVENT, reload);
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 

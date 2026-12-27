@@ -1,3 +1,4 @@
+import { HttpError } from '@ecopages/core/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import { serverFunctionReference } from './browser.ts';
 
@@ -27,6 +28,16 @@ it('names the page a call was redirected to, without its query', async () => {
 		name: 'ServerFunctionError',
 		status: 200,
 		message: 'save: The call was redirected to /sign-in',
+	});
+});
+
+it('fails with the status, message and details of the HttpError a handler threw', async () => {
+	vi.stubGlobal('fetch', async () => HttpError.Conflict('Taken', { suggestion: 'ada-2' }).toResponse());
+	await expect(serverFunctionReference('x', 'save')()).rejects.toMatchObject({
+		name: 'ServerFunctionError',
+		status: 409,
+		message: 'save: Taken',
+		details: { suggestion: 'ada-2' },
 	});
 });
 

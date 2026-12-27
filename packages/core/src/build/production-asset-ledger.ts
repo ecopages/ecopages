@@ -99,10 +99,16 @@ function isRecordOfArrays(value: unknown): boolean {
 	return value === undefined || (isRecord(value) && Object.values(value).every((item) => Array.isArray(item)));
 }
 
+function isBrowserImport(value: unknown): boolean {
+	return isRecord(value) && typeof value.url === 'string' && isStringArray(value.imports);
+}
+
 function hasBrowserBuildFields(value: Record<string, unknown>): boolean {
 	return (
 		(value.browserOutputs === undefined || isStringArray(value.browserOutputs)) &&
-		(value.browserBuildId === undefined || typeof value.browserBuildId === 'string')
+		(value.browserBuildId === undefined || typeof value.browserBuildId === 'string') &&
+		(value.browserImports === undefined ||
+			(isRecord(value.browserImports) && Object.values(value.browserImports).every(isBrowserImport)))
 	);
 }
 

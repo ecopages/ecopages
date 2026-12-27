@@ -53,7 +53,7 @@ flowchart TD
 2. **Middleware and cache.** Middleware wraps the page cache. A Dynamic Page always skips the cache.
 3. **Prepare.** `RouteRenderOrchestrator.prepareRenderOptions()` runs `props` and `metadata`, validates the Component graph and builds the Page Package. In a production start it reads the shell's assets from the ledger ([Ledger and start](/dev/ledger-and-start#recorded-shells)).
 4. **Render.** The owning renderer renders the Page, its Layouts and the Html template to one string.
-5. **Finish.** `executePrepared()` adds document attributes and assets, then runs the Integration's `finalizeDocument` hook. The `eco-browser-build` meta is stamped last, so no hook can replace it ([Navigation](/dev/navigation#browser-build-identity)).
+5. **Finish.** `executePrepared()` adds document attributes and assets, then runs the Integration's `finalizeDocument` hook. The `eco-browser-build` meta is stamped last and at the start of `<head>`, so it comes before any other copy ([Navigation](/dev/navigation#browser-build-identity)).
 
 The document stays a string from the render to the page cache. Only a [streamed Page](#streamed-pages) returns a stream.
 

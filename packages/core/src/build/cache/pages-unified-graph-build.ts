@@ -508,6 +508,11 @@ export async function buildServerGraphEntries(
 		onReusedModule?: (file: string) => void;
 		/** Set for a graph `ecopages start` runs; see `ServerGraphBuildOptions.moduleFiles`. */
 		moduleFiles?: ModuleFilesOptions;
+		/**
+		 * The number of this build in a process that builds modules again. It joins each file name, so the process runs
+		 * a module that got the content of an earlier version back, instead of finding that version already loaded.
+		 */
+		revision?: number;
 	},
 ): Promise<ServerGraphEntriesOutput> {
 	const entrypoints: Record<string, string> = {};
@@ -523,7 +528,7 @@ export async function buildServerGraphEntries(
 			splitting: true,
 			preserveModules: true,
 			preserveModulesRoot: appConfig.rootDir,
-			naming: '[name]-[hash].[ext]',
+			naming: input.revision === undefined ? '[name]-[hash].[ext]' : `[name]-[hash]-${input.revision}.[ext]`,
 			sourcemap: 'linked',
 			ssrScriptEntries: input.ssrScriptEntries === true,
 			serverGraph: {

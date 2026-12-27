@@ -48,7 +48,7 @@ import { createAssetModulePlugins } from './asset-module-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
-import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
+import { createRolldownPluginBridge, type BuildModuleRecords, type ExposedImports } from './rolldown-plugin-bridge.ts';
 import {
 	isDeclaredAppPackageImport,
 	isOwnPackageDependency,
@@ -853,6 +853,11 @@ function createPackageImportPlugins(
 	return onPackageImport ? [...external, createPackageImportReportPlugin(onPackageImport)] : external;
 }
 
+/** The records the plugin bridge fills: the exposed imports only for a build that asks for them. */
+function selectBridgeRecords({ exposedImports }: BuildOptions, records: BuildModuleRecords) {
+	return { ...records, exposed: exposedImports ? records.exposed : undefined };
+}
+
 /** The plugins of the server graph, and the one that tells each installed module it compiles where its file is. */
 function createServerModulePlugins(options: BuildOptions, installedFiles: InstalledFiles): RolldownPlugin[] {
 	const { serverGraph } = options;
@@ -876,7 +881,7 @@ async function buildRolldownInputPlugins(
 	const appPlugins = await createRolldownPluginBridge(
 		(options.plugins ?? []).filter((plugin) => plugin.environments?.includes(options.environment) ?? true),
 		contextRoot,
-		{ entrypoints, ...records },
+		{ entrypoints, ...selectBridgeRecords(options, records) },
 	);
 	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
 	const installedFiles = createInstalledFiles(contextRoot, outdir, options.serverGraph?.onPackageImport);
@@ -892,6 +897,7 @@ async function buildRolldownInputPlugins(
 				deliveredStylesheets: options.deliveredStylesheets,
 				deliveredStylesheetsByEntry: options.deliveredStylesheetsByEntry,
 				serverEntry: options.serverGraph?.entryPath,
+				exposedModules: records.exposed.modules,
 			},
 			options.stylesheets,
 			records.watchFiles,
@@ -1136,13 +1142,14 @@ function markReachedFrom(entryId: string, reach: EntryReach, context: ChunkingCo
  * Whether a module is loaded together with an entry, that is, an entry reaches it through static imports alone.
  *
  * @remarks
- * A module that only `import()` reaches, directly or through modules that only `import()` reaches, loads on demand.
+ * A module that only `import()` reaches, directly or through modules that only `import()` reaches, loads on demand,
+ * also when it is an entry only because a plugin exposed that import.
  * The search runs backwards over the static importers, so a module imported both ways counts as loaded with an
  * entry. Reaching an entry marks everything it imports statically, and a search that finds none marks every module
  * it visited as not loaded, so each module is walked once per pass however many modules ask. Rolldown reuses the
  * module info it returns for the whole chunking pass, so the module graph is read as is.
  */
-function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean {
+function isLoadedWithEntry(moduleId: string, context: ChunkingContext, exposedModules: ReadonlySet<string>): boolean {
 	let reach = entryReachByContext.get(context);
 	if (!reach) {
 		reach = { loaded: new Set(), unloaded: new Set() };
@@ -1160,7 +1167,7 @@ function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean 
 		visited.add(id);
 		const info = context.getModuleInfo(id);
 		if (!info) continue;
-		if (info.isEntry) {
+		if (info.isEntry && !exposedModules.has(id)) {
 			markReachedFrom(id, reach, context);
 			return true;
 		}
@@ -1184,15 +1191,20 @@ function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean 
  */
 function createGroupName(
 	chunkName: (moduleId: string) => string | null,
+	exposedModules: ReadonlySet<string>,
 ): (id: string, context: ChunkingContext) => string | null {
 	return (id, context) => {
 		const name = chunkName(id);
 		if (!name || context.getModuleInfo(id)?.isEntry) return null;
-		return isLoadedWithEntry(id, context) ? name : null;
+		return isLoadedWithEntry(id, context, exposedModules) ? name : null;
 	};
 }
 
-function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
+function buildRolldownOutputOptions(
+	options: BuildOptions,
+	outdir: string,
+	exposedModules: ReadonlySet<string>,
+): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
 	const serverOutputRoot = getServerOutputRoot(options);
 	return {
@@ -1225,12 +1237,12 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 					codeSplitting: {
 						groups: [
 							{
-								name: createGroupName(getEcopagesPackageChunkName),
+								name: createGroupName(getEcopagesPackageChunkName, exposedModules),
 								minSize: 0,
 								includeDependenciesRecursively: false,
 							},
 							{
-								name: createGroupName(getInstalledPackageChunkName),
+								name: createGroupName(getInstalledPackageChunkName, exposedModules),
 								minSize: options.packageChunks.minSize,
 							},
 						],
@@ -1263,7 +1275,7 @@ export async function resolveRolldownOptions(
 			rolldownPlatform,
 			records,
 		),
-		outputOptions: buildRolldownOutputOptions(options, outdir),
+		outputOptions: buildRolldownOutputOptions(options, outdir, records.exposed.modules),
 	};
 }
 
@@ -1314,7 +1326,8 @@ export function buildResultFromRolldownOutput(
 	entrypoints: BuildOptions['entrypoints'],
 	naming?: BuildOptions['naming'],
 	includeContent = false,
-): Pick<BuildSuccess, 'success' | 'outputs' | 'dependencyGraph' | 'outputGraph' | 'entryOutputs'> {
+	exposedImports: ExposedImports['imports'] = [],
+): Pick<BuildSuccess, 'success' | 'outputs' | 'dependencyGraph' | 'outputGraph' | 'entryOutputs' | 'exposedImports'> {
 	const entryNamingHashed = Boolean(naming?.includes('[hash]'));
 	const hashedFileNames = new Set(
 		output.output.filter((entry) => isContentHashedOutput(entry, entryNamingHashed)).map((entry) => entry.fileName),
@@ -1348,12 +1361,15 @@ export function buildResultFromRolldownOutput(
 	);
 
 	const entryOutputs: Record<string, string> = {};
+	const outputByModule = new Map<string, string>();
 	const requestedEntries = resolveRequestedBuildEntries(entrypoints, contextRoot);
 	for (const chunk of chunks) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) {
 			continue;
 		}
-		recordBuildEntryOutput(entryOutputs, normalizeOutputPath(chunk.fileName, outdir), {
+		const output = normalizeOutputPath(chunk.fileName, outdir);
+		outputByModule.set(chunk.facadeModuleId, output);
+		recordBuildEntryOutput(entryOutputs, output, {
 			facadeModuleId: resolveBuildEntryPath(chunk.facadeModuleId, contextRoot),
 			chunkName: chunk.name,
 			requestedEntries,
@@ -1366,5 +1382,9 @@ export function buildResultFromRolldownOutput(
 		dependencyGraph,
 		outputGraph,
 		entryOutputs,
+		exposedImports: exposedImports.flatMap(({ importer, specifier, moduleId }) => {
+			const output = outputByModule.get(moduleId);
+			return output ? [{ importer: importer.replace(/[?#].*$/u, ''), specifier, output }] : [];
+		}),
 	};
 }

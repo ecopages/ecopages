@@ -88,6 +88,7 @@ export type EcoBuildPlugin = {
 | `onEnd(cb)` | `buildEnd` | Check the finished build. Skipped when the build already failed; a throw fails it. |
 | `addWatchFile(path)` | `this.addWatchFile` | Declare a file the running `onResolve`, `onLoad` or `transform` callback read, so an edit to it rebuilds the module. |
 | `resolve(specifier, importer)` | `this.resolve` | Resolve a specifier the way the build does, from inside an `onResolve`, `onLoad` or `transform` callback. In `onResolve` it asks the other plugins, not the one that calls it. |
+| `exposeImport(specifier)` | `this.emitFile` | Give the module an `import()` of the running callback's module loads a browser file of its own. See [Exposed imports](#exposed-imports). |
 | `entrypoints` | (data) | The entry names and paths of this build request, the same map for every plugin of the build. |
 
 - **Register before `setup` ends.** A later call throws, because Rolldown reads hook filters when a plugin is registered.
@@ -183,6 +184,15 @@ What the bridge adds:
 - **Queries.** Transform filters are tested with the query and hash stripped.
 - **Source maps.** A transform that changes code without a usable map gets empty `mappings`, so debug locations never point at stale positions. `map: null` says that the transform moves no code and keeps the incoming map.
 - **Errors.** The bridge throws a copy of a callback's error with the module id it failed on, because Rolldown sets no `id` and writes onto the thrown value. The copy keeps the original as `cause`, so a plugin can share or freeze its errors.
+
+### Exposed imports
+
+A framework that hydrates a module loaded with `import()` has to load it first, so its server render needs the URL. The bundler may put such a module in a shared chunk under other export names, so it has none to give.
+
+- **Declare.** A browser plugin calls `build.exposeImport(specifier)` in the callback of the importing module. With `exposedImports`, which only the app-wide browser build sets, the bridge emits the module as a chunk that keeps its export names. In other builds the call does nothing.
+- **Still on demand.** `packageChunks` and the stylesheet check do not count that chunk as an entry.
+- **Record.** `BuildSuccess.exposedImports` pairs each import with its output, and the app-wide build records its public URL and static imports in the [ledger](/dev/ledger-and-start#the-processed-asset-ledger).
+- **Look up.** A server plugin names an import with `toBrowserImportKey(app, importer, specifier)`, and its renderer calls `resolveBrowserImport(app, key)` of `@ecopages/core/integration`. It answers at once in production, and with a promise in the dev server, which asks for the URL the importer is served with.
 
 ### Native plugins around the bridge
 

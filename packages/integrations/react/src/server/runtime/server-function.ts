@@ -31,8 +31,8 @@ const evaluatedGates = new Map<string, EvaluatedGates>();
 export function defineServerFunction<
 	TSchema extends StandardSchema | undefined,
 	TMiddleware extends MiddlewareList,
-	TResult,
->(identity: DeclaredIdentity, options: ServerFunctionOptions<TSchema, TMiddleware, TResult>): () => Promise<never> {
+	TReturn,
+>(identity: DeclaredIdentity, options: ServerFunctionOptions<TSchema, TMiddleware, TReturn>): () => Promise<never> {
 	const reference = () =>
 		Promise.reject(
 			new Error(

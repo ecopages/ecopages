@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createMiddleware } from '@ecopages/core';
+import { createGuard, toPagePath } from '@ecopages/core';
 import { fileSystem } from '@ecopages/file-system';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
@@ -112,7 +112,7 @@ export async function withSession<TSession, TAnonymous>(
 	return session ? onSession(session) : onAnonymous();
 }
 
-export const requireSession = createMiddleware((ctx, next) =>
+export const requireSession = createGuard((ctx, next) =>
 	withSession(
 		ctx,
 		(session) =>
@@ -120,5 +120,14 @@ export const requireSession = createMiddleware((ctx, next) =>
 				workspace: { session, sidebarOpen: sidebarStartsOpen(ctx.request.headers.get('cookie') ?? '') },
 			}),
 		() => Response.redirect(new URL('/', origin)),
+	),
+);
+
+/** Sends a signed-in visitor on to the dashboard. */
+export const requireAnonymous = createGuard((ctx, next) =>
+	withSession(
+		ctx,
+		() => Response.redirect(new URL(toPagePath('/dashboard'), origin)),
+		() => next(),
 	),
 );

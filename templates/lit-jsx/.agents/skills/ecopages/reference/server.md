@@ -4,6 +4,7 @@
 
 - defineApiHandler / defineGet…defineQuery
 - defineGroupHandler
+- Guards
 - json / html / redirect
 - Registering handlers
 - Endpoint files
@@ -57,7 +58,7 @@ On the Ecopages server (Node or Bun), `new URL(request.url).origin` is the `Host
 
 Core checks unsafe HTTP methods before validation, middleware and body reads. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass. An exact `Origin` in `csrf.trustedOrigins` passes. Otherwise `Sec-Fetch-Site` must be `same-origin` or `none` if present. Without it, `Origin` must equal the origin of `request.url`. Requests with neither header get HTTP 403 unless the route sets `crossSite: 'allow-non-browser'`, for example an authenticated webhook. `crossSite: false` disables the check for one handler. `csrf: false` disables it for the app and is unsafe with browser credentials. Behind a TLS proxy set `trustProxy: { proto: true }`. On Node, HTTP errors sent during an unfinished upload close the connection.
 
-A request that fails `schema` answers HTTP 400 with `{ error: 'Validation failed', issues }`. Give the route `onInvalid(issues, ctx)` (in a define helper, an endpoint file export or the `app.get()` options) to answer it yourself, for example `response.redirect('/cart?notice=invalid', 303)` for an HTML form. `params`, `query` and `headers` are checked before middleware and the body after it, so for a body failure `onInvalid` sees the middleware locals and an unset `body`.
+A request that fails `schema` answers HTTP 400 with `{ error: 'Validation failed', issues }`. Give the route `onInvalid(issues, ctx)` (in a define helper, an endpoint file export or the `app.get()` options) to answer it yourself, for example `response.redirect(withBasePath(toPagePath('/cart?notice=invalid')), 303)` for an HTML form. `params`, `query` and `headers` are checked before middleware and the body after it, so for a body failure `onInvalid` sees the middleware locals and an unset `body`.
 
 Method helpers: `defineGet`, `definePost`, `definePut`, `defineDelete`, `definePatch`, `defineOptions`, `defineHead`, `defineQuery`. `defineQuery`, `app.query()` and `api.query` handle the HTTP QUERY method, whose request body carries the query; it is not the context's `query` field (the URL's search parameters). Handlers may set `Accept-Query` themselves.
 
@@ -74,7 +75,7 @@ export const adminGroup = defineGroupHandler({
 	routes: (api) => [
 		api.get({
 			path: '/',
-			handler: async (ctx) => ctx.render(AdminView, { user: ctx.session.user }),
+			handler: async (ctx) => ctx.render(AdminView, { user: ctx.locals.session.user }),
 		}),
 		api.post({
 			path: '/items',
@@ -84,14 +85,20 @@ export const adminGroup = defineGroupHandler({
 });
 ```
 
+Here `authMiddleware` is a guard that provides `session`, as in [full-stack.md](full-stack.md#auth-handler-and-middleware).
+
 The `routes` callback also accepts the callable form `api({ path, method, handler })` when you need an uncommon method shape. Prefer `api.get` / `api.post` for standard verbs.
+
+## Guards
+
+A middleware that refuses a request is a guard: `import { createGuard, anyone } from '@ecopages/core'`. Refuse with a `Response` or an `HttpError`, let through with `return next(locals)`, and keep `createMiddleware` for providing values and changing the response. List `anyone` where everyone may go on beside a guarded wildcard. Details: [/docs/core/request-locals.md](https://ecopages.app/docs/core/request-locals.md#guard-a-route).
 
 ## json / html / redirect
 
 Standalone helpers from `@ecopages/core` for handlers that return a body without using `context.response`:
 
 ```typescript
-import { defineGet, json, html, redirect } from '@ecopages/core';
+import { defineGet, json, html, redirect, toPagePath, withBasePath } from '@ecopages/core';
 
 export const health = defineGet({
 	path: '/api/health',
@@ -105,7 +112,7 @@ export const landing = defineGet({
 
 export const loginRedirect = defineGet({
 	path: '/login',
-	handler: async () => redirect('/sign-in', 303),
+	handler: async () => redirect(withBasePath(toPagePath('/sign-in')), 303),
 });
 ```
 

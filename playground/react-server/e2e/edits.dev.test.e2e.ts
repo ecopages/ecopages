@@ -197,7 +197,7 @@ test('a control that imports the server package is an error that names the file'
 		app,
 		'controls/counter.tsx',
 		"import { useState } from 'react';",
-		"import { useState } from 'react';\nimport { serverFunction } from '@ecopages/react/server';\n\nexport const open = serverFunction;",
+		"import { useState } from 'react';\nimport '@ecopages/react/server';",
 	);
 	await expect(page.locator('html')).toContainText(
 		/counter\.tsx brings '@ecopages\/react\/server' into browser code/,

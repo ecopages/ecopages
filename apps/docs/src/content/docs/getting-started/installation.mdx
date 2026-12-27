@@ -70,12 +70,16 @@ In a new folder, create a `package.json`:
 }
 ```
 
-pnpm 11 stops an install that meets an install script you have not approved, and `ecopages` brings in esbuild, which has one. Approve it in `pnpm-workspace.yaml` before you install, or run `pnpm approve-builds` after pnpm stops. `ecopages init` writes this file for you, unless you run it inside an existing workspace:
+pnpm 11 stops an install that meets an install script you have not approved, and `ecopages` brings in esbuild, which has one. Approve it before you install, in a `pnpm-workspace.yaml` beside the `package.json`. `ecopages init` writes the same file:
 
 ```yaml
+packages:
+  - .
 allowBuilds:
   esbuild: true
 ```
+
+Inside a pnpm workspace, add `allowBuilds` to the `pnpm-workspace.yaml` at its root instead. A second file in the app would cut it off from the other packages.
 
 Then install Ecopages, the Integration with the packages it renders with, and `ecopages`, the command line:
 

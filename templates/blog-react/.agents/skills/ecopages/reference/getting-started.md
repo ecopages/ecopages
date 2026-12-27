@@ -44,7 +44,7 @@ pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant
 pnpm add -D ecopages @ecopages/lightningcss-processor @tailwindcss/node @tailwindcss/oxide tailwindcss typescript @types/node
 ```
 
-pnpm 11 stops at the unapproved install script of esbuild, which `ecopages` brings in. `ecopages init` approves it; in a project made by hand, put `allowBuilds:` with `esbuild: true` in `pnpm-workspace.yaml` first.
+pnpm 11 stops at the unapproved install script of esbuild, which `ecopages` brings in. `ecopages init` approves it. In a project made by hand, first write a `pnpm-workspace.yaml` with `packages: ['.']` and `allowBuilds: { esbuild: true }`. Inside a pnpm workspace, add `allowBuilds` to the file at its root and create none in the app, which would cut it off from the workspace.
 
 `ecopages` provides the CLI. `@ecopages/jsx` and `@ecopages/radiant` are required peers of `@ecopages/ecopages-jsx`.
 

@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { activatePreparedNavigationScripts, prepareNavigationHead } from './navigation-pipeline.ts';
 import { stageStylesheets } from './staged-stylesheets.test-fixtures.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { registerRerunScript } from '../../client/navigation-scripts/registry.ts';
 
 function parseDocument(html: string): Document {
 	return new DOMParser().parseFromString(html, 'text/html');
@@ -531,6 +532,30 @@ describe('shared navigation head updates', () => {
 		expect(document.head.querySelectorAll('script#route-module')).toHaveLength(1);
 		expect(document.head.querySelector('script[src*="ecopages-react-"]')).toBeNull();
 		expect(update.rerunScriptActivations).toHaveLength(0);
+	});
+
+	it('runs a module rerun script once the body scripts have run, as a page load does', async () => {
+		const ran: string[] = [];
+		const scope = window as unknown as { recordRun?: (name: string) => void };
+		scope.recordRun = (name) => void ran.push(name);
+		const blocking = URL.createObjectURL(new Blob(["recordRun('blocking')"], { type: 'text/javascript' }));
+		const stop = registerRerunScript('hydrates-the-page', () => void ran.push('module'));
+		onTestFinished(() => {
+			stop();
+			URL.revokeObjectURL(blocking);
+			delete scope.recordRun;
+			document.body.replaceChildren();
+		});
+		const incoming = parseDocument(
+			`<html><head><script type="module" src="/page.js" data-eco-rerun data-eco-script-id="hydrates-the-page"></script><script data-eco-rerun data-eco-script-id="classic">recordRun('classic')</script></head><body><script src="${blocking}"></script><script>recordRun('data')</script></body></html>`,
+		);
+		const update = await prepareNavigationHead(incoming);
+		update.commit();
+		document.body.innerHTML = incoming.body.innerHTML;
+
+		activatePreparedNavigationScripts(update);
+
+		await expect.poll(() => ran).toEqual(['classic', 'blocking', 'data', 'module']);
 	});
 });
 

@@ -330,7 +330,7 @@ export class DevelopmentInvalidationService {
 
 	/** Whether modules import files like `filePath` as a value, through `Processor.loadAsset`. */
 	private isImportedAsset(filePath: string): boolean {
-		return resolveAppAssets(this.appConfig)?.extensions.includes(path.extname(filePath).toLowerCase()) ?? false;
+		return resolveAppAssets(this.appConfig)?.loads(filePath) ?? false;
 	}
 
 	/**

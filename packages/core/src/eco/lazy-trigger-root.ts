@@ -215,13 +215,18 @@ export function placeLazyTriggers(html: string): string {
 		})),
 	].sort((left, right) => left.start - right.start);
 
-	let placed = '';
+	const parts: string[] = [];
+	let last = '';
 	let copied = 0;
+	const add = (text: string): void => {
+		parts.push(text);
+		last = text.slice(-1) || last;
+	};
 	for (const { start, end, attribute } of edits) {
-		placed += html.slice(copied, start);
+		add(html.slice(copied, start));
 		copied = end;
-		if (attribute) placed += attribute;
-		else if (/[^>]$/.test(placed) && /^[^<]/.test(html.charAt(copied))) placed += '<!-- -->';
+		if (attribute) add(attribute);
+		else if (!['', '>'].includes(last) && !['', '<'].includes(html.charAt(copied))) add('<!-- -->');
 	}
-	return `${placed}${html.slice(copied)}`;
+	return `${parts.join('')}${html.slice(copied)}`;
 }

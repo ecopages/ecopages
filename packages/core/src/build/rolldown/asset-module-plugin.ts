@@ -10,7 +10,8 @@ import type { BuildAssets } from '../contracts/build-contracts.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import type { WatchFilesByModule } from './rolldown-plugin-bridge.ts';
 
-function endsWithExtension(extensions: readonly string[]): RegExp {
+/** Matches a path or specifier that ends in one of `extensions`, which may have two dots. */
+export function endsWithExtension(extensions: readonly string[]): RegExp {
 	return new RegExp(`(?:${extensions.map(escapeRegExp).join('|')})$`, 'iu');
 }
 
@@ -35,7 +36,7 @@ function displayPath(root: string, file: string): string {
  * repairing it, builds the importer again.
  *
  * @param root - The folder errors name files relative to, and whose tsconfig resolves aliases.
- * @param assets - The extensions to load, and the loader; `undefined` when the app loads none.
+ * @param assets - The files to load, and the loader; `undefined` when the app loads none.
  * @param watchFiles - Receives the files each importer waits for, by module id.
  */
 export function createAssetModulePlugins(
@@ -87,7 +88,8 @@ export function createAssetModulePlugins(
 				? {
 						load: {
 							filter: [include(idFilter(endsWithExtension(assets.extensions)))],
-							handler: (id: string) => load(id, assets.load),
+							handler: (id: string) =>
+								assets.loads(fromRolldownModuleId(id)) ? load(id, assets.load) : null,
 						},
 					}
 				: {}),

@@ -99,8 +99,8 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 			{ entryPath: '/app/main.ts', appRoot: '/app', integrations: [] },
 		],
 		assets: [
-			{ extensions: ['.jpg'], load: async () => null },
-			{ extensions: ['.jpg', '.png'], load: async () => null },
+			{ extensions: ['.jpg'], loads: () => true, load: async () => null },
+			{ extensions: ['.jpg', '.png'], loads: () => true, load: async () => null },
 		],
 		stylesheets: [
 			{ extensions: ['.css'], compileModule: async () => '' },

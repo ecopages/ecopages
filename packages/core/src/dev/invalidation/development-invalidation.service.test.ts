@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
-import { Processor } from '../../plugins/processor.js';
+import { Processor, type ProcessorAssetCapability } from '../../plugins/processor.js';
 import {
 	DevelopmentInvalidationService,
 	getDevelopmentInvalidationService,
@@ -782,6 +782,26 @@ describe('DevelopmentInvalidationService', () => {
 			invalidateServerModules: true,
 			reloadBrowser: true,
 		});
+	});
+
+	it.each([
+		{ kind: 'image' },
+		{ kind: 'image', extensions: ['*'], filter: /plant/ },
+		{ kind: 'stylesheet', extensions: ['*'] },
+		{ kind: 'script' },
+	] as const)('leaves a source file to its own category for a capability of %o', async (capability) => {
+		class EveryFileProcessor extends ImageProcessor {
+			override getAssetCapabilities(): ProcessorAssetCapability[] {
+				return [capability as unknown as ProcessorAssetCapability];
+			}
+		}
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		appConfig.processors.set('every-file', new EveryFileProcessor());
+		const service = new DevelopmentInvalidationService(appConfig);
+		const { srcDir, pagesDir } = appConfig.absolutePaths;
+
+		expect(service.planFileChange(path.join(pagesDir, 'plant.tsx'))).toMatchObject({ category: 'route-source' });
+		expect(service.planFileChange(path.join(srcDir, 'components/plant.tsx'))).toMatchObject({ category: 'source' });
 	});
 
 	it('invalidates server modules for a public file or processor-owned asset a route module read', async () => {

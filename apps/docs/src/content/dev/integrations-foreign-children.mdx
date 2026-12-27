@@ -210,6 +210,7 @@ A Processor subclasses `Processor` ([`processor.ts`](https://github.com/ecopages
 | `plugins(app)` | Build plugins, read once at finalization like an Integration's; see [Plugin pipeline](/dev/plugin-pipeline#contributing-plugins). |
 | `setup()` | Generates files, loads configuration, warms caches. |
 | `transformStylesheet(css, file)` | Called for each stylesheet matching the app's one `stylesheet` capability; returns `{ css, dependencies }`. See [Plugin pipeline](/dev/plugin-pipeline#stylesheet-processors). |
+| `loadAsset(file)` | Returns the default export a module gets that imports a file the `image` capability matches. See [Imported assets](/dev/build-pipeline#imported-assets). |
 | `invalidateStylesheets(files)` | Names the stylesheets a change to other files makes stale in development. |
 | `listProductionServerModuleEntries()` / `restoreBuildOutputs()` | Server modules for `server-modules.json`, and the restore a build worker (the Lit static-render worker) calls instead of `setup()`. |
 

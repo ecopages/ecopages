@@ -123,7 +123,8 @@ function stylesheetReach({ projectRoot, pathPrefixes, stylesheets, integrationOf
 			const module = resolvePackageLoad(importer, specifier, { projectRoot, pathPrefixes });
 			if (module === undefined) return undefined;
 			if (stylesheets.isStylesheet(module)) return true;
-			return isWalkedPackageModule(module, projectRoot) && !isDeclaration(module) ? module : undefined;
+			if (!isWalkedPackageModule(module, projectRoot)) return undefined;
+			return isDeclaration(module) ? { stoppedAt: module } : module;
 		},
 	}));
 }
@@ -439,6 +440,11 @@ function createUnscopedCssModuleError(projectRoot: string, importer: string, sou
 	);
 }
 
+/** Whether `source` is a `#` import of the package `importer` belongs to, which the `imports` field of its `package.json` resolves. */
+function isPackageOwnImport(source: string, importer: string, projectRoot: string): boolean {
+	return source.startsWith('#') && isPackageModule(importer, projectRoot);
+}
+
 /** The stylesheet an import delivers: a local plain one, still to resolve; a CSS Module, still to resolve; or a package one. */
 type StylesheetImportTarget = { kind: 'local' } | { kind: 'css-module' } | { kind: 'package'; file: string };
 
@@ -452,8 +458,8 @@ type StylesheetImportTarget = { kind: 'local' } | { kind: 'css-module' } | { kin
  * {@link resolvePackageStylesheetPath} decides, and a CSS Module of a package is delivered by any import. Throws for a CSS Module,
  * local or from a package, when no Processor scopes them (naming the package to install), for a package stylesheet
  * named with `.css` that does not resolve,
- * and for a `.css` specifier that is neither relative, aliased nor a package, such as `#styles/x.css` or an absolute
- * path, which no Page could receive.
+ * and for a `.css` specifier that is neither relative, aliased nor a package, such as an absolute path or an app's own
+ * `#styles/x.css`, which no Page could receive.
  */
 function classifyStylesheetImport(
 	entry: StaticImport,
@@ -464,7 +470,7 @@ function classifyStylesheetImport(
 ): StylesheetImportTarget | undefined {
 	if (entry.attributed) return undefined;
 	const isModule = kinds.isCssModule(entry.source);
-	if (isLocalSpecifier(entry.source, pathPrefixes)) {
+	if (isLocalSpecifier(entry.source, pathPrefixes) || isPackageOwnImport(entry.source, importer, projectRoot)) {
 		if (isModule) {
 			if (!kinds.scopesCssModules) throw createUnscopedCssModuleError(projectRoot, importer, entry.source);
 			return { kind: 'css-module' };
@@ -823,7 +829,8 @@ function resolveStylesheetImportPath(source: string, ownerFile: string, state: D
  * for any other import.
  *
  * @remarks
- * Throws as {@link classifyStylesheetImport} does, and for a local stylesheet that does not resolve.
+ * Throws as {@link classifyStylesheetImport} does, for a local stylesheet that does not resolve, and for one an
+ * installed package imports that is not CSS.
  */
 function resolveDeliveredStylesheet(
 	entry: StaticImport,
@@ -838,6 +845,9 @@ function resolveDeliveredStylesheet(
 		throw new Error(`[ecopages] Cannot resolve stylesheet import ${JSON.stringify(entry.source)} from ${importer}`);
 	}
 	assertBrowserScriptAllowed(state.projectRoot, named);
+	if (target.kind === 'local' && isInNodeModules(importer) && path.extname(named).toLowerCase() !== '.css') {
+		throw createPackageProcessedStylesheetError(state.projectRoot, importer, entry.source);
+	}
 	return {
 		file: fileSystem.realpath(named),
 		fromPackage:

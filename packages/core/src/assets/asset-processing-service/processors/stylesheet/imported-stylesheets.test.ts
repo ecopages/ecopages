@@ -17,7 +17,10 @@ test('lists the stylesheets the imports and references of a source reach, by the
 	write('ui/package.json', JSON.stringify({ name: '@acme/ui', exports: { './styles.css': './src/styles.css' } }));
 	const styles = write('ui/src/styles.css', "@import './tokens.css' layer(tokens);");
 	const tokens = write('ui/src/tokens.css', "@import './styles.css';\n:root { --accent: red; }");
-	const theme = write('ui/src/theme.css', '');
+	const theme = write('ui/src/theme.css', "@import './palette.pcss';");
+	const palette = write('ui/src/palette.pcss', "@import './shades.postcss';");
+	const shades = write('ui/src/shades.postcss', '');
+	write('ui/src/secret.txt', '');
 	write('app/node_modules/installed/package.json', JSON.stringify({ name: 'installed' }));
 	write('app/node_modules/installed/index.css', '.installed {}');
 	fs.mkdirSync(path.join(root, 'app/node_modules/@acme'), { recursive: true });
@@ -32,6 +35,7 @@ test('lists the stylesheets the imports and references of a source reach, by the
 		'@import url("@acme/ui/styles.css") screen;',
 		"@import 'installed/index.css';",
 		'@reference "../../ui/src/theme.css";',
+		"@import '../../ui/src/secret.txt';",
 		"@import './missing.css';",
 		"@import '@acme/missing/styles.css';",
 	].join('\n');
@@ -43,6 +47,8 @@ test('lists the stylesheets the imports and references of a source reach, by the
 		styles,
 		tokens,
 		theme,
+		palette,
+		shades,
 	]);
 	expect(listImportedStylesheets(path.join(root, 'app'), source, path.join(root, 'app/src/app.scss'))).toEqual([]);
 });

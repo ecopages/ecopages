@@ -169,7 +169,7 @@ order: 1
 			environment: 'server',
 			writeToDisk: false,
 			plugins: plugin.plugins(),
-			assets: { extensions: ['.jpg'], load: async () => null },
+			assets: { extensions: ['.jpg'], loads: () => true, load: async () => null },
 		});
 
 		expect(result.success ? [] : result.logs.map(({ message }) => message)).toEqual([

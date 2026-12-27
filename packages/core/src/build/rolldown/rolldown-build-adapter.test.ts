@@ -2332,7 +2332,7 @@ describe('RolldownBuildAdapter', () => {
 					extensions: ['.css', stylesheetExtension],
 					compileModule: async () => ({ code: 'export default "";' }),
 				},
-				assets: { extensions: ['.svg'], load: async () => 'icon' },
+				assets: { extensions: ['.svg'], loads: () => true, load: async () => 'icon' },
 			});
 			assertBuildSucceeded(result, 'Build failed');
 			const code = readFileSync(result.outputs[0]!.path, 'utf-8');

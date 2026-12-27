@@ -1,5 +1,6 @@
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { path } from '@ecopages/file-system/path';
+import { endsWithExtension } from '../../build/rolldown/asset-module-plugin.ts';
 import { IMAGE_EXTENSIONS } from '../../plugins/app-assets.ts';
 import {
 	isBarePackageImportSpecifier,
@@ -39,17 +40,12 @@ export function createDevTransformExternalizeImportsPlugin(
 	rootDir: string,
 	assetExtensions: readonly string[] = [],
 ): EcoBuildPlugin {
-	const inlined = new Set([...assetExtensions, ...IMAGE_EXTENSIONS]);
+	const inlined = endsWithExtension([...assetExtensions, ...IMAGE_EXTENSIONS]);
 	return {
 		name: 'ecopages-dev-transform-externalize-imports',
 		setup(build) {
 			build.onResolve({ filter: /.*/u, exclude: SCHEME_SPECIFIER }, (args) => {
-				if (
-					!args.importer ||
-					inlined.has(path.extname(args.path.replace(SPECIFIER_SUFFIX, '')).toLowerCase())
-				) {
-					return undefined;
-				}
+				if (!args.importer || inlined.test(args.path.replace(SPECIFIER_SUFFIX, ''))) return undefined;
 
 				const attributes = args.attributes;
 				if (attributes?.type === 'json' && resolvesToJson(rootDir, args.importer, args.path)) {

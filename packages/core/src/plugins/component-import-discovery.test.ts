@@ -392,6 +392,45 @@ export const Button = eco.component({ render: () => '' });`,
 				expect(result).toContain(`plainModuleStylesheets: ${JSON.stringify([entry])}`);
 				expect(result).toContain(`packageStylesheets: ${JSON.stringify([entry])}`);
 			});
+			it('delivers the CSS a package module names through the imports field of its package.json', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, {
+					'package.json': JSON.stringify({
+						name: 'ui-kit',
+						exports: { './button': './dist/button.js' },
+						imports: { '#styles/*': './dist/*' },
+					}),
+					'dist/button.js': `import '#styles/plain.css';\nimport styles from '#styles/button.module.css';\nexport const Button = () => styles.kit;`,
+					'dist/plain.css': '.plain {}',
+				});
+
+				expect(page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`)).toContain(
+					`packageStylesheets: ${JSON.stringify(['package:ui-kit/dist/plain.css', 'package:ui-kit/dist/button.module.css'])}`,
+				);
+			});
+			it('fails on a stylesheet a package module imports that is not CSS, which no Processor compiles', () => {
+				const { root } = moduleFixture();
+				installKit(root, {
+					'dist/button.js': `import './button.scss';\nexport const Button = () => 1;`,
+					'dist/button.scss': '$gap: 1px;',
+				});
+				const source = `import { eco } from '@ecopages/core';\nimport { Button } from 'ui-kit/button';\nexport default eco.page({ render: () => Button() });`;
+
+				expect(() =>
+					attributeComponentIdentity(source, path.join(root, 'page.ts'), {
+						integration: 'lit',
+						projectRoot: root,
+						stylesheets: createStylesheetKinds([
+							new ScopingProcessor({
+								name: 'sass',
+								capabilities: [{ kind: 'stylesheet', extensions: ['*.{css,scss}'] }],
+							}),
+						]),
+					}),
+				).toThrow(
+					'node_modules/ui-kit/dist/button.js: "./button.scss" is a package stylesheet that is not CSS.',
+				);
+			});
 			it.each(['export * from', 'export { other } from', 'import * as Other from'])(
 				'follows `%s` in a package module, which runs all it loads',
 				(reexport) => {

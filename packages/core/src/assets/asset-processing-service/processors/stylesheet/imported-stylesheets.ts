@@ -4,17 +4,18 @@ import {
 	resolvePackageStylesheetPath,
 	resolveProjectImportPath,
 } from '../../../../plugins/tsconfig-import-resolver.ts';
+import { isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
 import { isExternalReference, listCssReferences, splitReference } from './css-scanner.ts';
 
 /**
  * The file an `@import` or `@reference` of `importer` names: a sibling, a `tsconfig` alias or a stylesheet a package
- * exports, or `undefined` when it names no `.css` file or one that is installed.
+ * exports, or `undefined` when it names no stylesheet or one that is installed.
  */
 function resolveImport(rootDir: string, importer: string, specifier: string): string | undefined {
 	const { decoded } = splitReference(specifier);
 	const sibling = path.resolve(path.dirname(importer), decoded);
 	const file = fileSystem.exists(sibling) ? sibling : resolveBareImport(rootDir, importer, decoded);
-	if (!file || path.extname(file).toLowerCase() !== '.css' || !fileSystem.exists(file)) return undefined;
+	if (!file || !fileSystem.exists(file) || !isImportableStylesheet(fileSystem.realpath(file))) return undefined;
 	if (!file.split('/').includes('node_modules')) return file;
 	const linked = fileSystem.realpath(file);
 	return linked.split('/').includes('node_modules') ? undefined : linked;
@@ -41,8 +42,9 @@ const TAILWIND_REFERENCE = /@reference\s+(["'])(?<specifier>[^"'\n]+)\1/giu;
  * @remarks
  * Read from the sources, so it holds for any Processor. A name that resolves to nothing is left out, since the
  * Processor reports it, and so is an installed package's stylesheet, which no edit changes. A linked package's is
- * named by its real path, the one the Project Watcher reports. Only `.css` files are read: another syntax can hold
- * comments the scanner does not know, and its Processor reports what it reads.
+ * named by its real path, the one the Project Watcher reports. Only the files an `@import` may inline are read
+ * (`isImportableStylesheet`): another syntax can hold comments the scanner does not know, and its Processor reports
+ * what it reads.
  *
  * @param statements - `'imports'` leaves the `@reference`s out, for the stylesheets whose rules end up in the output.
  */
@@ -60,7 +62,7 @@ export function listImportedStylesheets(
 		visit(fileSystem.readFileSync(file), file);
 	};
 	const visit = (source: string, importer: string): void => {
-		if (path.extname(importer).toLowerCase() !== '.css') return;
+		if (!isImportableStylesheet(importer)) return;
 		if (/@import/iu.test(source)) {
 			for (const { specifier } of listCssReferences(source).imports) follow(specifier, importer);
 		}

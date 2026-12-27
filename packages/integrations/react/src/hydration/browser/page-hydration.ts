@@ -403,18 +403,21 @@ export function startPageHydration<TRouter>(options: PageHydrationOptions<TRoute
  * Reads the page data of the live document and imports the Page module it names.
  *
  * @remarks
- * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
+ * A navigation keeps the bootstrap tag, so the bootstrap can run once the visitor is on a page React does not hydrate.
+ * That page has no page data. Page data without `moduleUrl` is a defect.
  *
- * @returns `undefined` when a navigation replaced the Page while its module loaded: hydrating it then would put it
- * over the Page the visitor is on, and recovering from a refused module would reload that Page.
+ * @returns `undefined` when the document has no page data, or when a navigation replaced the Page while its module
+ * loaded: hydrating it then would put it over the Page the visitor is on, and recovering from a refused module would
+ * reload that Page.
  */
 async function loadPage<TRouter>(
 	options: PageBootstrapOptions<TRouter>,
 ): Promise<PageHydrationOptions<TRouter> | undefined> {
+	if (!document.getElementById('__ECO_PAGE_DATA__')) return undefined;
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
-			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing removes or replaces it.',
+			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing replaces it.',
 		);
 	}
 

@@ -104,7 +104,7 @@ No JavaScript is generated per Page or island. A Page links its bootstrap and it
 The errors and warnings for `eco.component({ island })` are in `render/declared-island.ts` ([Declared islands](/dev/islands-hydration#declared-islands)).
 
 - **Reruns.** Both bootstraps register a callback with `registerRerunScript()`. A navigation that activates their script id calls it without fetching the script again ([Navigation](/dev/navigation#contract-for-router-authors)).
-- **Late modules.** A Page's module can arrive after a navigation left the Page, so `bootPage()` hydrates only while the page data still names that module.
+- **Late modules.** A Page's module can arrive after a navigation left the Page, so `bootPage()` hydrates only while the page data still names that module. The bootstrap itself can arrive that late too. A navigation keeps its tag, so it goes by the page data: a page without any is not React's, and it does nothing there.
 - **Shared state.** `page-runtime.ts` and `island-runtime.ts` are Browser Runtimes. The Page one holds the page data, the root, cleanup and HMR registration; hydration, HMR and the router share it, and `@ecopages/react/page-runtime` re-exports what react-router needs.
 - **Marker.** `body[data-eco-hydrated]` is set after the root's first commit and removed on cleanup or restore of server HTML. In development it returns when a repaired tree commits.
 - **Timing.** In development, `page-hydration.ts` reports the duration of the first `hydrateRoot()` to the Dev Toolbar (`hydration-clock.ts`). Production drops that code.

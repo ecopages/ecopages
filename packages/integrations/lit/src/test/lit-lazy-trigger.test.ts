@@ -62,6 +62,7 @@ describe('a lazy script on a Lit Component', () => {
 		['text', 'a template', (child) => html`<main>${child}</main>`, 'text'],
 		['text', 'a string', (child) => `<main>${child}</main>`, 'text'],
 		['1 < 2', 'a template', (child) => html`<main>${child}</main>`, '1 &lt; 2'],
+		['Press <Esc>', 'a template', (child) => html`<main>${child}</main>`, 'Press &lt;Esc&gt;'],
 	])('keeps the text "%s" inside %s', async (text, _, around, expected) => {
 		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 

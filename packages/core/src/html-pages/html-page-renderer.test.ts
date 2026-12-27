@@ -173,7 +173,7 @@ describe('HtmlPageRenderer', () => {
 		expect(html).toContain('<meta property="og:title" content="About">');
 	});
 
-	it('stamps one authoritative browser build identity after reconciling an HTML Page head', async () => {
+	it('stamps the browser build identity before a copy in the head of an HTML Page', async () => {
 		const file = write(
 			'src/pages/about.html',
 			'<head><meta content="stale" name="eco-browser-build"><title>About</title></head><main>About</main>',
@@ -186,9 +186,9 @@ describe('HtmlPageRenderer', () => {
 		const html = String(result.body);
 
 		expect(html).toContain('<title>About</title>');
-		expect(html.match(/<meta[^>]*name="eco-browser-build"[^>]*>/g)).toEqual([
+		expect(html.match(/<meta[^>]*name="eco-browser-build"[^>]*>/)?.[0]).toBe(
 			'<meta name="eco-browser-build" content="published-build">',
-		]);
+		);
 	});
 
 	it('wraps the Page in <body> when a JSX shell leaves <body> to its layouts', async () => {

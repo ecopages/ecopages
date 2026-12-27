@@ -29,6 +29,31 @@ describe('AppModuleLoader', () => {
 		await expect(loader.importModule<{ answer: number }>(page)).resolves.toMatchObject({ answer: 42 });
 	});
 
+	it('runs a module again each time an edit is undone, although its content is that of an earlier version', async () => {
+		const { appConfig, page, loader } = await createApp();
+		const label = path.join(appConfig.rootDir, 'src/label.ts');
+		const write = (value: string) => fs.writeFileSync(label, `export const label = '${value}';\n`);
+		write('first');
+		fs.writeFileSync(
+			page,
+			`import { label } from '../label.ts';\nObject.assign(globalThis, { __registered: label });\nexport { label };\n`,
+		);
+		const graph = await attachDevServerGraph(appConfig);
+		const registered = async () => {
+			await loader.importModule(page);
+			return (globalThis as { __registered?: string }).__registered;
+		};
+		const history = [await registered()];
+
+		for (const value of ['second', 'first', 'third', 'first']) {
+			write(value);
+			graph.markDirty([label]);
+			history.push(await registered());
+		}
+
+		expect(history).toEqual(['first', 'second', 'first', 'third', 'first']);
+	});
+
 	it('fails a server module in development outside the dev server graph, naming ecopages dev', async () => {
 		const { page, loader } = await createApp();
 

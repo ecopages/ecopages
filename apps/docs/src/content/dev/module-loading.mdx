@@ -89,7 +89,7 @@ flowchart TD
 
 ### Building a route
 
-A module builds on its first import, or when it is stale. The build takes it as its entry and imports every module that is not stale from its existing file. Unchanged modules therefore keep their instance, and only new files are written. A CommonJS module it reuses is read through a small CommonJS module that requires its file, so its named exports stay available.
+A module builds on its first import, or when it is stale. The build takes it as its entry and imports every module that is not stale from its existing file. Unchanged modules therefore keep their instance, and only new files are written. Each file name has the number of its build, so a module runs again when an undone edit gives it the content of an earlier version. A CommonJS module it reuses is read through a small CommonJS module that requires its file, so its named exports stay available.
 
 After a Layout edit, the first requested Page rebuilds itself and the Layout. The next rebuilds only itself. A Page that nobody requests is never rebuilt, so the cost of an edit follows the requests, not the size of the app.
 

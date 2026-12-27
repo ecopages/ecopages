@@ -48,7 +48,7 @@ export type DevServerGraphOptions = {
 
 /**
  * The server graph `ecopages dev` runs from: `app.ts`'s graph, built at start, and each route added on its first
- * request, every module its own content-hashed file in one folder.
+ * request, every module its own file in one folder, named by its content and the build that wrote it.
  *
  * @remarks
  * A route's entry is built with every module the graph already holds imported from its file
@@ -110,6 +110,8 @@ export class DevServerGraph {
 	private editedDuringBuild: Set<string> | undefined;
 	/** The content hash of each served module's own source when the graph last built it, by source key. */
 	private readonly builtHashes = new Map<string, string>();
+	/** How many builds ran after {@link start}. */
+	private revision = 0;
 	/** Builds run one at a time, in the order they were asked for. */
 	private queue: Promise<unknown> = Promise.resolve();
 	/** The build each route waits for, by absolute path, until it starts; a request made after that queues another. */
@@ -453,6 +455,7 @@ export class DevServerGraph {
 			commonJsFiles: this.commonJsFiles,
 			sourceConfig: this.options.sourceConfig,
 			ssrScriptEntries: true,
+			revision: ++this.revision,
 			onReusedModule: (file) => {
 				if (this.viewImporters.has(file) && !this.sharedModules.has(file)) reached.add(file);
 			},

@@ -47,6 +47,12 @@ describe('client modules', () => {
 		expect(requireModule('edited')).not.toHaveProperty('Sort');
 	});
 
+	it('are not copied from an ES module without a default, which can have hundreds', () => {
+		const library = { Button: () => null };
+		registerClientModule('library', library);
+		expect(requireModule('library')).toBe(library);
+	});
+
 	it('are the same for a CommonJS module that was an ES module, whichever way it was imported', () => {
 		const Button = () => null;
 		const Panel = () => null;

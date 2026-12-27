@@ -257,6 +257,16 @@ describe('importing an asset file', () => {
 			},
 		);
 
+		it('inlines the value of an asset whose extension has two dots', async () => {
+			write('src/car.model.glb', 'model');
+			fs.writeFileSync(importer, "import car from './car.model.glb';\nconsole.log(car);\n");
+
+			const compiled = await compile([new PhotoProcessor('models', { extensions: ['*.model.glb'] })]);
+
+			expect(compiled.code).toContain('/photos/model');
+			expect(compiled.code).not.toContain('import ');
+		});
+
 		it.each([
 			['a file that fails to load', () => fs.writeFileSync(photo, 'corrupt')],
 			['a file that does not exist', () => fs.rmSync(photo)],

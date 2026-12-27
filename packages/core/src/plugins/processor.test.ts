@@ -80,14 +80,14 @@ describe('Processor', () => {
 });
 
 describe('Processor capability matching', () => {
-	test('matches all extensions with * pattern', () => {
+	test('takes .css for a stylesheet capability of *', () => {
 		const processor = new TestProcessor({
 			name: 'wildcard-all',
 			capabilities: [{ kind: 'stylesheet', extensions: ['*'] }],
 		});
 
 		expect(processor.canProcessAsset('stylesheet', '/src/styles/app.css')).toBe(true);
-		expect(processor.canProcessAsset('stylesheet', '/src/styles/app.scss')).toBe(true);
+		expect(processor.canProcessAsset('stylesheet', '/src/styles/app.scss')).toBe(false);
 	});
 
 	test('matches explicit *.ext patterns', () => {

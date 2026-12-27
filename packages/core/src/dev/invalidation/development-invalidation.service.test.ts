@@ -788,6 +788,7 @@ describe('DevelopmentInvalidationService', () => {
 		{ kind: 'image' },
 		{ kind: 'image', extensions: ['*'], filter: /plant/ },
 		{ kind: 'stylesheet', extensions: ['*'] },
+		{ kind: 'script' },
 	] as const)('leaves a source file to its own category for a capability of %o', async (capability) => {
 		class EveryFileProcessor extends ImageProcessor {
 			override getAssetCapabilities(): ProcessorAssetCapability[] {

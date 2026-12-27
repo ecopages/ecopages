@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import type { BuildAssets } from '../build/contracts/build-contracts.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { ProcessorAssetCapability } from './processor.ts';
+import type { ProcessorAssetCapability, ProcessorAssetKind } from './processor.ts';
 import { extensionsOfPattern } from './stylesheet-kinds.ts';
 
 /** The image files a module may try to import, which a build without a Processor for them explains instead of parsing. */
@@ -30,7 +30,7 @@ export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'
 			processor
 				.getAssetCapabilities()
 				.filter(({ kind }) => kind === 'image')
-				.flatMap((capability) => extensionsOfCapability(capability) ?? []),
+				.flatMap((capability) => extensionsOfCapability(capability)),
 		),
 	);
 	if (extensions.size === 0) return undefined;
@@ -51,18 +51,16 @@ export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'
 	};
 }
 
-/**
- * The dotted, lowercase extensions of the files `capability` takes, or `undefined` for every extension.
- *
- * @remarks
- * A capability that names no extension, or `*`, takes every file core asks about as its kind. An `image` one is asked
- * about source files too, so there it stands for {@link IMAGE_EXTENSIONS} and what the capability names beside `*`.
- */
-export function extensionsOfCapability({
-	kind,
-	extensions = [],
-}: ProcessorAssetCapability): readonly string[] | undefined {
+/** What a capability of each kind takes when it names no extension, or `*`. Core asks it about source files too. */
+const DEFAULT_EXTENSIONS: Readonly<Record<ProcessorAssetKind, readonly string[]>> = {
+	image: IMAGE_EXTENSIONS,
+	script: [],
+	stylesheet: ['.css'],
+};
+
+/** The dotted, lowercase extensions of the files `capability` takes. */
+export function extensionsOfCapability({ kind, extensions = [] }: ProcessorAssetCapability): readonly string[] {
 	const named = extensions.flatMap(extensionsOfPattern);
-	if (extensions.length > 0 && !extensions.some((pattern) => pattern.trim() === '*')) return named;
-	return kind === 'image' ? [...IMAGE_EXTENSIONS, ...named] : undefined;
+	const isOpen = extensions.length === 0 || extensions.some((pattern) => pattern.trim() === '*');
+	return isOpen ? [...DEFAULT_EXTENSIONS[kind], ...named] : named;
 }

@@ -310,7 +310,9 @@ export class DevelopmentInvalidationService {
 		const readByServerRouteModule = serverRouteModules.length > 0;
 		const readByBrowserEntrypoint = inputIndex.resolveKeys('entrypoint', filePath).length > 0;
 		const stylesheetReadByBrowserModule =
-			category === 'processor-owned-asset' && readByBrowserEntrypoint && this.isStylesheet(filePath);
+			category === 'processor-owned-asset' &&
+			readByBrowserEntrypoint &&
+			(this.stylesheetKinds ??= getStylesheetKinds(this.appConfig)).isStylesheet(filePath);
 		return {
 			category,
 			...plan,
@@ -614,28 +616,24 @@ export class DevelopmentInvalidationService {
 		);
 	}
 
-	private isStylesheet(filePath: string): boolean {
-		return (this.stylesheetKinds ??= getStylesheetKinds(this.appConfig)).isStylesheet(filePath);
-	}
-
 	/**
 	 * Returns whether a processor owns the changed file as an asset input.
 	 *
 	 * @remarks
 	 * Watch config drives processor notifications only. Asset ownership requires
 	 * declared capabilities so dependency-only watches (for example content
-	 * collection MDX scans) do not skip server invalidation and HMR. A stylesheet capability may take every extension,
-	 * and still owns no file that is not a stylesheet.
+	 * collection MDX scans) do not skip server invalidation and HMR.
 	 */
 	isProcessorOwnedAsset(filePath: string): boolean {
 		for (const processor of this.appConfig.processors.values()) {
 			const capabilities = processor.getAssetCapabilities?.() ?? [];
-			const owns = capabilities.some(
-				({ kind }) =>
-					(kind !== 'stylesheet' || this.isStylesheet(filePath)) &&
-					processor.canProcessAsset?.(kind, filePath),
-			);
-			if (owns) return true;
+			if (capabilities.length === 0) {
+				continue;
+			}
+
+			if (capabilities.some((capability) => processor.canProcessAsset?.(capability.kind, filePath))) {
+				return true;
+			}
 		}
 
 		return false;

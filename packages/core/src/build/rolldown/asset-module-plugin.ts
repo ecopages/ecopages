@@ -10,7 +10,8 @@ import type { BuildAssets } from '../contracts/build-contracts.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import type { WatchFilesByModule } from './rolldown-plugin-bridge.ts';
 
-function endsWithExtension(extensions: readonly string[]): RegExp {
+/** Matches a path or specifier that ends in one of `extensions`, which may have two dots. */
+export function endsWithExtension(extensions: readonly string[]): RegExp {
 	return new RegExp(`(?:${extensions.map(escapeRegExp).join('|')})$`, 'iu');
 }
 

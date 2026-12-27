@@ -95,7 +95,8 @@ export interface ProcessorAssetCapability {
 	filter?: RegExp;
 	/**
 	 * Supported patterns:
-	 * - `*` (all extensions; the common image formats for an `image` capability), as with none listed
+	 * - `*`, as with none listed: `.css` for a `stylesheet` capability, the common image formats for an `image` one, and
+	 *   nothing for a `script` one
 	 * - `.css` or `css`
 	 * - `*.css`
 	 * - `*.{css,scss,sass}`
@@ -350,8 +351,7 @@ export abstract class Processor<TOptions = unknown> {
 		const lowerCased = filepath.toLowerCase();
 		return capabilities.some((capability) => {
 			if (capability.filter && !capability.filter.test(filepath)) return false;
-			const extensions = extensionsOfCapability(capability);
-			return !extensions || extensions.some((extension) => lowerCased.endsWith(extension));
+			return extensionsOfCapability(capability).some((extension) => lowerCased.endsWith(extension));
 		});
 	}
 }

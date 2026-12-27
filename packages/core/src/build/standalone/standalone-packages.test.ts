@@ -21,6 +21,7 @@ import MagicString from 'magic-string';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import { defaultResolveConditions } from '../rolldown/resolve-conditions.ts';
 import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
@@ -750,6 +751,32 @@ describe('writeStandaloneServer', () => {
 		} as unknown as EcoPagesAppConfig;
 	}
 
+	/** Builds the server graph of `app/app.ts`, and returns its entry and the packages it imports. */
+	async function buildServerGraph(app: string, plugins: EcoBuildPlugin[] = []) {
+		const imports: ServerGraphPackageImport[] = [];
+		const built = await new RolldownBuildAdapter().build({
+			environment: 'server',
+			entrypoints: { app: path.join(app, 'app.ts') },
+			outdir: path.join(app, 'dist/server'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			root: app,
+			plugins,
+			serverGraph: {
+				entryPath: path.join(app, 'app.ts'),
+				appRoot: app,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+		assertBuildSucceeded(built, 'Build failed');
+		const entry = built.outputs.find(({ path: output }) => path.basename(output).startsWith('app'))!;
+		return { entry: entry.path, imports };
+	}
+
 	it('points an undeclared package the graph imports by its installed path at its bare name, and copies it', async () => {
 		const app = write(tempDir(), {
 			...pkg('undeclared', '1.0.0'),
@@ -817,31 +844,12 @@ export const file: string = import.meta.resolve('kit');
 `,
 		});
 		const serverDir = path.join(app, 'dist/server');
-		const imports: ServerGraphPackageImport[] = [];
-		const built = await new RolldownBuildAdapter().build({
-			environment: 'server',
-			entrypoints: { app: path.join(app, 'app.ts') },
-			outdir: serverDir,
-			target: 'node',
-			format: 'esm',
-			externalPackages: true,
-			preserveModules: true,
-			root: app,
-			serverGraph: {
-				entryPath: path.join(app, 'app.ts'),
-				appRoot: app,
-				cwd: '.',
-				integrations: [],
-				onPackageImport: (packageImport) => imports.push(packageImport),
-			},
-		});
-		assertBuildSucceeded(built, 'Build failed');
+		const { entry, imports } = await buildServerGraph(app);
 
 		await writeStandaloneServer(appConfigWith(app, imports), serverDir);
 		renameSync(path.join(app, 'node_modules'), path.join(app, 'not_deployed'));
 
-		const entry = built.outputs.find(({ path: output }) => path.basename(output).startsWith('app'))!;
-		const kit = (await import(path.toFileUrl(entry.path).href)) as { read(): string; start(): Worker };
+		const kit = (await import(path.toFileUrl(entry).href)) as { read(): string; start(): Worker };
 		expect(kit.read()).toBe('mail');
 		const worker = kit.start();
 		onTestFinished(async () => void (await worker.terminate()));
@@ -850,23 +858,33 @@ export const file: string = import.meta.resolve('kit');
 
 	it('points a location at the copied file, also when the graph imports the same file by the name of its package', async () => {
 		const app = write(tempDir(), {
-			...pkg('kit', '1.0.0'),
-			'dist/server/app.mjs':
-				'import "../../node_modules/kit/index.js";\nexport const url = new URL("./../../node_modules/kit/index.js", import.meta.url).href;\n',
+			'package.json': { name: 'app', type: 'module' },
+			'node_modules/kit/package.json': { name: 'kit', version: '1.0.0', type: 'module', exports: './index.js' },
+			'node_modules/kit/index.js': 'export const url = import.meta.url;\n',
+			'app.ts': "export { url, urlOfInstalled } from 'kit?compiled';\n",
+			'later.ts': "export { url } from 'kit';\n",
 		});
 		const serverDir = path.join(app, 'dist/server');
 		const file = path.join(app, 'node_modules/kit/index.js');
+		const { entry, imports } = await buildServerGraph(app, [
+			{
+				name: 'compiles-a-copy',
+				setup(setup) {
+					setup.onResolve({ filter: /^kit\?compiled$/ }, () => ({ path: `${file}?compiled` }));
+					setup.onLoad({ filter: /index\.js\?compiled$/ }, () => ({
+						contents:
+							"export const url = import.meta.url;\nexport { url as urlOfInstalled } from '../../later.ts';\n",
+						loader: 'js',
+					}));
+				},
+			},
+		]);
+		expect(imports.filter(({ specifier }) => ['kit', file].includes(specifier))).toHaveLength(2);
 
-		await writeStandaloneServer(
-			appConfigWith(app, [
-				{ specifier: 'kit', importer: path.join(app, 'app.ts'), emittedAs: '../../node_modules/kit/index.js' },
-				{ specifier: file, emittedAs: './../../node_modules/kit/index.js' },
-			]),
-			serverDir,
-		);
+		await writeStandaloneServer(appConfigWith(app, imports), serverDir);
 
-		const { url } = (await import(path.toFileUrl(path.join(serverDir, 'app.mjs')).href)) as { url: string };
-		expect(url).toBe(path.toFileUrl(path.join(serverDir, 'node_modules/kit/index.js')).href);
+		const location = path.toFileUrl(path.join(serverDir, 'node_modules/kit/index.js')).href;
+		expect(await import(path.toFileUrl(entry).href)).toMatchObject({ url: location, urlOfInstalled: location });
 	});
 
 	it('holds a second version of a package beside the first when the graph names a file of it by its path', async () => {

@@ -40,7 +40,7 @@ import { toInstalledModuleSpecifier, toPackageRootSpecifier } from '../../plugin
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
-import { createInstalledModuleLocationPlugin } from './installed-module-location-plugin.ts';
+import { createInstalledModuleLocationPlugin, LOCATION_HASH } from './installed-module-location-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createAssetModulePlugins } from './asset-module-plugin.ts';
@@ -359,11 +359,12 @@ type InstalledFiles = {
 	/** Records that `importer` needs `file`, which it asked for as `specifier`, and returns its path from the output. */
 	refer(specifier: string, importer: string | undefined, file: string): string;
 	/**
-	 * Records that the output reads the location of `file`, and returns its path from the output.
+	 * Records that the output reads the location of `file`, by its path and a {@link LOCATION_HASH}, and returns the
+	 * path from the output.
 	 *
 	 * @remarks
-	 * The path starts with a `./` that no import has: a standalone build renames an import of the same file to the name
-	 * of its package, which is no location.
+	 * A standalone build renames these paths by their text, and an import of the same file to the name of its package,
+	 * which is no location. The hash tells the two apart.
 	 */
 	locate(file: string): string;
 };
@@ -376,7 +377,7 @@ function createInstalledFiles(
 	const outsideRoot = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
-	const record = (specifier: string, importer: string | undefined, file: string, prefix = ''): string => {
+	const record = (specifier: string, importer: string | undefined, file: string, hash = ''): string => {
 		realOutdir ??= realpathOfDirectory(outdir);
 		realContextRoot ??= realpathOfDirectory(contextRoot);
 		if (!isPathInside(file, realContextRoot)) {
@@ -385,14 +386,13 @@ function createInstalledFiles(
 			);
 		}
 		const id = toInstalledPackageExternalId(file, realOutdir);
-		const emittedAs = id.startsWith('../') ? `${prefix}${id}` : id;
-		onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs });
-		return emittedAs;
+		onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs: `${id}${hash}` });
+		return id;
 	};
 	return {
 		outsideRoot,
 		refer: (specifier, importer, file) => record(specifier, importer, file),
-		locate: (file) => record(file, undefined, file, './'),
+		locate: (file) => record(file, undefined, file, LOCATION_HASH),
 	};
 }
 

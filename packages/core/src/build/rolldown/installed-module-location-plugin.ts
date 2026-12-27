@@ -11,12 +11,17 @@ const LOCATION_MODULE_ID = new RegExp(`^${LOCATION_MODULE}`, 'u');
 /** What the id ends with, since Rolldown would take one that ends with the `.cjs` of its file for CommonJS. */
 const LOCATION_SUFFIX = '.location.js';
 
+/** What follows the path of a located file in the output, so the path reads as no import. The location leaves it out. */
+export const LOCATION_HASH = '#location';
+
 const COMMONJS_LOCATION = /\b__(?:dirname|filename)\b/u;
 
-/** The module that says where an installed file is, which the graph imports by `reference`. */
+/** The module that says where the installed file at `reference`, a path from the graph's folder, is. */
 const createLocationModule = (reference: string): string => `import { basename, dirname as folderOf } from 'node:path';
 import { fileURLToPath } from 'node:url';
-export const url = new URL(${JSON.stringify(reference)}, import.meta.url).href;
+const location = new URL(${JSON.stringify(`${reference}${LOCATION_HASH}`)}, import.meta.url);
+location.hash = '';
+export const url = location.href;
 export const filename = fileURLToPath(url);
 export const dirname = folderOf(filename);
 export const file = basename(filename);
@@ -36,7 +41,8 @@ export { dirname as dir, filename as path };
  * It runs before the other transforms, on the module's own source, but after the one that makes an entry of each server
  * Worker, which finds the file of a Worker by the `import.meta.url` beside it.
  *
- * @param locate - Names an installed file by its path from the graph's folder, and records that the graph needs it.
+ * @param locate - Names an installed file by its path from the graph's folder, and records that the graph names it so,
+ * with a {@link LOCATION_HASH}.
  */
 export function createInstalledModuleLocationPlugin(locate: (file: string) => string): RolldownPlugin {
 	return {

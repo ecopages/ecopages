@@ -59,6 +59,7 @@ test.describe('The current page in the menu @content', () => {
 	});
 
 	test('keeps the scroll position of the menu across navigations', async ({ page }) => {
+		const reports = collectReports(page);
 		await page.setViewportSize({ width: 1280, height: 500 });
 		await load(page, '/images/');
 		const expectSameDocument = await watchForDocumentReload(page);
@@ -75,6 +76,7 @@ test.describe('The current page in the menu @content', () => {
 		}
 
 		await expectSameDocument();
+		expect(reports).toEqual([]);
 	});
 
 	test('can be skipped to reach the content', async ({ page }) => {

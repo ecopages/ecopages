@@ -235,6 +235,10 @@
 									"postcss/**",
 									"postcss-*",
 									"postcss-*/**",
+									"@solidjs/compiler",
+									"@solidjs/compiler/**",
+									"@solidjs/compiler-*",
+									"@solidjs/compiler-*/**",
 									"autoprefixer",
 									"autoprefixer/**",
 									"cssnano",
@@ -359,7 +363,7 @@
 			}
 		},
 		{
-			"files": ["packages/core/src/env.ts", "packages/core/src/browser-env.ts"],
+			"files": ["packages/core/src/environment.ts", "packages/core/src/browser-env.ts"],
 			"rules": {
 				"no-restricted-properties": "off"
 			}

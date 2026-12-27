@@ -45,6 +45,25 @@ describe('PageRequestCacheCoordinator', () => {
 		expect(renderFn).toHaveBeenCalledTimes(1);
 	});
 
+	it('gives each visitor who waits for one cached render a copy of the Response it threw', async () => {
+		const service = new PageRequestCacheCoordinator(
+			new PageCacheService({ store: new MemoryCacheStore() }),
+			'static',
+			createRequestPipelineMetricsState(),
+		);
+		const renderFn = vi.fn(async () => {
+			throw new Response('Moved', { status: 307 });
+		});
+		const visit = () =>
+			service.render({ cacheKey: '/moved', bypassCache: false, renderFn }).catch((error) => error);
+
+		for (const response of (await Promise.all([visit(), visit()])) as Response[]) {
+			expect(response.status).toBe(307);
+			expect(await response.text()).toBe('Moved');
+		}
+		expect(renderFn).toHaveBeenCalledTimes(1);
+	});
+
 	it('should delegate cached rendering to the cache service', async () => {
 		const cacheService = {
 			getOrCreate: vi.fn(async () => ({

@@ -507,6 +507,22 @@ describe('createMdxLoaderPlugin', () => {
 		expect(first).not.toContain('/builds/one/app');
 	});
 
+	it('gives the script a document compiles to, with what its plugins add', async () => {
+		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-loader-')));
+		tempDirs.push(tempDir);
+		const file = path.join(tempDir, 'note.mdx');
+		writeFileSync(file, '# Note');
+		const remarkMore = () => (tree: { children: unknown[] }) => {
+			tree.children.push({ type: 'heading', depth: 2, children: [{ type: 'text', value: 'More' }] });
+		};
+		const plugin = createMdxLoaderPlugin({
+			projectRoot: tempDir,
+			compilerOptions: { remarkPlugins: [remarkMore] },
+		});
+
+		expect(await plugin.compile(file)).toMatch(/Note[^]*More/);
+	});
+
 	it('throws if projectRoot is missing when creating the loader plugin', async () => {
 		const { createMdxLoaderPlugin: createCore } = await import('../core/mdx-loader-plugin.ts');
 		expect(() =>

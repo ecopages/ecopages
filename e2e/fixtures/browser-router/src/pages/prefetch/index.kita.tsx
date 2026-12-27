@@ -96,7 +96,7 @@ export default eco.page({
 					<a
 						href="/prefetch/destination?test=download"
 						data-eco-prefetch="viewport"
-						download
+						download=""
 						id="link-download"
 					>
 						Download

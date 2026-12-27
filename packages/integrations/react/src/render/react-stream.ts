@@ -1,15 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
+import {
+	shouldLogPageFailure,
+	type LateFrame,
+	type RenderDelivery,
+	type StreamedRender,
+} from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
+import { assertDocumentIsRoot } from './trigger-root-checks.ts';
 import type { ReactRuntimeModules } from './react-runtime.ts';
+import { onRenderAbort, runWithRenderSignal } from './render-signal.ts';
+import { getThrownError } from './thrown-errors.ts';
 
 export type ReactStreamOptions = Pick<RenderDelivery, 'renderId' | 'nonce' | 'signal'> & {
 	/** Whether the tree renders the `<html>` element. */
 	isDocument?: boolean;
-	/** Receives the error of each boundary that failed after the shell was ready, or while it became ready. */
-	onError: (error: unknown) => void;
+	/**
+	 * Receives the error of each boundary that failed after the shell was ready, or while it became ready.
+	 *
+	 * @param isLogged - Whether a server component threw it, whose own render logged it.
+	 */
+	onError: (error: unknown, isLogged: boolean) => void;
 };
 
 /**
@@ -230,6 +242,7 @@ class ReactOutput extends Writable {
 		this.text = '';
 		this.shellTaken = true;
 		if (this.isDocument && !written.startsWith(DOCTYPE)) {
+			assertDocumentIsRoot(written);
 			throw new ReactRenderError(
 				'The Html template of a streamed Page must render <html> outside every Suspense boundary.',
 			);
@@ -319,7 +332,9 @@ class ReactOutput extends Writable {
  *
  * @remarks
  * - Errors before the shell is ready are held back, since React reports the error that fails the shell too, and that
- *   one rejects the render instead.
+ *   one rejects the render instead. An error of a server component is the one it threw. Once the shell failed, a
+ *   redirect or a 404 beside that error is not reported, nor an error of a server component, which its own render logged.
+ *   A redirect or a 404 of a server component counts as not logged, since its render only gave its digest as information.
  * - A tree that is no document renders in a wrapper element, which the shell leaves out. React cannot tell whether a
  *   boundary with no element around it holds `<html>`, so without one it writes nothing until that boundary is ready.
  *   `useId` does not count elements, so the ids stay those of the tree alone. Nothing can go around a document, so
@@ -339,11 +354,19 @@ export function streamReactHtml(
 	return new Promise((resolve, reject) => {
 		const output = new ReactOutput(renderId, runtime.react.version, isDocument);
 		let heldErrors: unknown[] | undefined = [];
-		const releaseErrors = (except?: { error: unknown }) => {
-			for (const error of heldErrors ?? []) if (!except || error !== except.error) onError(error);
-			heldErrors = undefined;
+		let rejection: { error: unknown } | undefined;
+		const report = (error: unknown) => {
+			const thrown = getThrownError(signal, error);
+			const isLogged = thrown !== error;
+			const isKnown = rejection && (error === rejection.error || isLogged || !shouldLogPageFailure(error));
+			if (!isKnown) onError(thrown, isLogged && shouldLogPageFailure(thrown));
 		};
-		const { pipe, abort } = runtime.reactDomServerNode.renderToPipeableStream(tree, {
+		const releaseErrors = () => {
+			const errors = heldErrors ?? [];
+			heldErrors = undefined;
+			errors.forEach(report);
+		};
+		const options: Parameters<typeof runtime.reactDomServerNode.renderToPipeableStream>[1] = {
 			identifierPrefix: renderId,
 			nonce,
 			bootstrapScriptContent: isDocument ? SHELL_MARK : undefined,
@@ -360,15 +383,21 @@ export function streamReactHtml(
 				}
 			},
 			onShellError(error) {
-				releaseErrors({ error });
-				reject(error);
+				rejection = { error };
+				releaseErrors();
+				reject(getThrownError(signal, error));
 			},
 			onError(error) {
 				if (heldErrors) heldErrors.push(error);
-				else onError(error);
+				else report(error);
 			},
+		};
+		const { pipe, abort } = runWithRenderSignal(signal, () => {
+			const render = runtime.reactDomServerNode.renderToPipeableStream(tree, options);
+			const stop = () => render.abort(signal.reason);
+			if (signal.aborted) setImmediate(stop);
+			else onRenderAbort(signal, stop);
+			return render;
 		});
-		if (signal.aborted) setImmediate(() => abort(signal.reason));
-		else signal.addEventListener('abort', () => abort(signal.reason), { once: true });
 	});
 }

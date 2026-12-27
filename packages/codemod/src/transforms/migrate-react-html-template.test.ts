@@ -12,6 +12,9 @@ const fixturesDir = fileURLToPath(new URL('./__fixtures__/migrate-react-html-tem
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const j = jscodeshift.withParser('tsx');
 
+/** The command starts several processes in turn, which can take over 5 seconds on a busy machine. */
+const COMMAND_TIMEOUT_MS = 30_000;
+
 const format = (source: string) => prettier.format(source, { parser: 'typescript', singleQuote: true, useTabs: true });
 
 function migrate(source: string, file = 'src/includes/html.tsx') {
@@ -199,26 +202,30 @@ export const Html = ({ children, pageProps }) => (
 		expect(migrate(source, 'src/url.ts').reports).toEqual([expect.stringContaining('(line 1)')]);
 	});
 
-	it('prints the <body> step after every run', () => {
-		const dir = mkdtempSync(path.join(tmpdir(), 'codemod-react-html-'));
-		try {
-			mkdirSync(path.join(dir, 'src'));
-			const file = path.join(dir, 'src', 'html.tsx');
-			writeFileSync(file, templateOf('children, pageProps, pageModuleUrl'));
-			const run = () =>
-				spawnSync(process.execPath, [cli, 'migrate-react-html-template', '--silent'], {
-					cwd: dir,
-					encoding: 'utf-8',
-				}).stdout;
-			const outputs = [run(), run()];
+	it(
+		'prints the <body> step after every run',
+		() => {
+			const dir = mkdtempSync(path.join(tmpdir(), 'codemod-react-html-'));
+			try {
+				mkdirSync(path.join(dir, 'src'));
+				const file = path.join(dir, 'src', 'html.tsx');
+				writeFileSync(file, templateOf('children, pageProps, pageModuleUrl'));
+				const run = () =>
+					spawnSync(process.execPath, [cli, 'migrate-react-html-template', '--silent'], {
+						cwd: dir,
+						encoding: 'utf-8',
+					}).stdout;
+				const outputs = [run(), run()];
 
-			expect(readFileSync(file, 'utf-8')).not.toContain('EcoPropsScript');
-			for (const output of outputs) {
-				expect(output).toContain('render <body>{children}</body>');
-				expect(output).toContain('return a fragment in place of <body>');
+				expect(readFileSync(file, 'utf-8')).not.toContain('EcoPropsScript');
+				for (const output of outputs) {
+					expect(output).toContain('render <body>{children}</body>');
+					expect(output).toContain('return a fragment in place of <body>');
+				}
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
 			}
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
+		},
+		COMMAND_TIMEOUT_MS,
+	);
 });

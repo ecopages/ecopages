@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem, type FileChange, type FileWatcher, type WatchOptions } from '@ecopages/file-system';
 import { appLogger } from '../global/app-logger.ts';
-import { getEcopagesEnv } from '../env.ts';
+import { getEcopagesEnv } from '../environment.ts';
 import { isPathInside } from '../utils/path-containment.ts';
 import type { EcoPagesAppConfig, IHmrManager, IClientBridge } from '../config/internal-types.ts';
 import { writeTypesEntry } from '../plugins/types-entry.ts';
@@ -31,6 +31,26 @@ import { resolveWorkspacePackageWatchRoots, isWorkspacePackageFile } from './wor
 import { seedProcessorWatchPaths } from '../build/cache/build-input-dependency-index.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { copyRuntimePublicFile } from '../adapters/shared/runtime/copy-runtime-public-dir.ts';
+
+/**
+ * How far a file's timestamp can be behind the clock of this process: Linux and Windows stamp files with the time of
+ * the last timer tick.
+ */
+const TIMESTAMP_LAG_MS = 20;
+
+/**
+ * Whether `filePath` was saved at or after `since`.
+ *
+ * @remarks
+ * For a file of a watched linked package recorded once the build that read it has ended: the watcher reported a save
+ * made during the build before the file was recorded, so it was planned as a file the app had not read, and is planned
+ * again. A file dated later than now says nothing about a save.
+ */
+function savedSince(filePath: string, since: number): boolean {
+	if (!fileSystem.exists(filePath)) return false;
+	const { mtimeMs } = fileSystem.stat(filePath);
+	return mtimeMs >= since - TIMESTAMP_LAG_MS && mtimeMs <= Date.now() + TIMESTAMP_LAG_MS;
+}
 
 /**
  * Configuration options for the ProjectWatcher
@@ -481,6 +501,7 @@ export class ProjectWatcher {
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {
 		return {
 			workspacePackageRoots: this.workspacePackageRoots,
+			updatesPage: (filePath, pageFile) => this.hmrManager.updatesPage(filePath, pageFile),
 			appliesInPlaceOnForeignPages: (filePath) => this.hmrManager.appliesInPlaceOnForeignPages(filePath),
 		};
 	}
@@ -748,7 +769,11 @@ export class ProjectWatcher {
 				this.handleError(error);
 				const processorError = error instanceof Error ? error : new Error(String(error));
 				for (const processor of this.appConfig.processors.values()) {
-					processor.getWatchConfig()?.onError?.(processorError);
+					try {
+						processor.getWatchConfig()?.onError?.(processorError);
+					} catch (hookError) {
+						this.handleError(hookError);
+					}
 				}
 			},
 		};
@@ -766,11 +791,11 @@ export class ProjectWatcher {
 		 * A recorded input may not be published again, so inputs arriving during registration request one retry on failure.
 		 */
 		const workspacePackageRootsToRetry = new Set<string>();
-		const addWorkspacePackageRoot = (root: string) => {
+		const addWorkspacePackageRoot = (root: string, readSince = Date.now()) => {
 			activeWorkspacePackageRoots.add(root);
 			this.watchedPaths.add(root);
 			workspacePackageRootsAdding.add(root);
-			void watcher.add([root]).then(
+			void watcher.add([root], readSince).then(
 				() => {
 					workspacePackageRootsAdding.delete(root);
 					workspacePackageRootsToRetry.delete(root);
@@ -779,7 +804,8 @@ export class ProjectWatcher {
 					workspacePackageRootsAdding.delete(root);
 					activeWorkspacePackageRoots.delete(root);
 					this.watchedPaths.delete(root);
-					if (!this.closed && workspacePackageRootsToRetry.delete(root)) addWorkspacePackageRoot(root);
+					if (!this.closed && workspacePackageRootsToRetry.delete(root))
+						addWorkspacePackageRoot(root, readSince);
 				},
 			);
 		};
@@ -809,7 +835,7 @@ export class ProjectWatcher {
 			);
 		});
 
-		this.unsubscribeFromRecordedWatchPaths = buildInputIndex.subscribeToWatchPaths((filePath) => {
+		this.unsubscribeFromRecordedWatchPaths = buildInputIndex.subscribeToWatchPaths((filePath, readSince) => {
 			const watcher = this.watcher;
 			if (this.closed || !watcher) {
 				return;
@@ -822,12 +848,19 @@ export class ProjectWatcher {
 				isPathInside(resolvedPath, root),
 			);
 			if (matchingWorkspaceRoots.length > 0) {
+				if (
+					readSince !== undefined &&
+					matchingWorkspaceRoots.some((root) => activeWorkspacePackageRoots.has(root)) &&
+					savedSince(resolvedPath, readSince)
+				) {
+					void this.handleFileChange(resolvedPath);
+				}
 				for (const root of matchingWorkspaceRoots) {
 					if (activeWorkspacePackageRoots.has(root)) {
 						if (workspacePackageRootsAdding.has(root)) workspacePackageRootsToRetry.add(root);
 						continue;
 					}
-					addWorkspacePackageRoot(root);
+					addWorkspacePackageRoot(root, readSince);
 				}
 				return;
 			}
@@ -841,7 +874,7 @@ export class ProjectWatcher {
 			}
 			literalPaths.add(resolvedPath);
 			this.watchedPaths.add(resolvedPath);
-			void watcher.add([resolvedPath]).catch(() => {
+			void watcher.add([resolvedPath], readSince).catch(() => {
 				literalPaths.delete(resolvedPath);
 				this.watchedPaths.delete(resolvedPath);
 			});

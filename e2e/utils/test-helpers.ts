@@ -116,12 +116,17 @@ export async function findDevCoreClientUrl(page: Page): Promise<string> {
  * The document attribute only names the owner the server rendered, and only a React Router Page carries it. The
  * coordinator's own state shows that the runtime registered, and React attaches its navigation listeners in the Page tree's commit effects, so
  * `react-router` also waits for `body[data-eco-hydrated]`.
+ *
+ * The client is imported before the check, which has to be synchronous: `waitForFunction` takes the promise of an async
+ * one for a pass.
  */
 export async function waitForNavigationOwner(page: Page, owner: string) {
-	const coreClientUrl = await findDevCoreClientUrl(page);
+	const client = await page.evaluateHandle(
+		(url): Promise<DevCoreClient> => import(url),
+		await findDevCoreClientUrl(page),
+	);
 	await page.waitForFunction(
-		async ({ expectedOwner, url }) => {
-			const { getEcoNavigationRuntime }: DevCoreClient = await import(url);
+		({ expectedOwner, client: { getEcoNavigationRuntime } }) => {
 			const state = getEcoNavigationRuntime().getOwnerState();
 			return (
 				(document.documentElement.getAttribute('data-eco-document-owner') ?? 'browser-router') ===
@@ -131,6 +136,6 @@ export async function waitForNavigationOwner(page: Page, owner: string) {
 				(expectedOwner !== 'react-router' || document.body.hasAttribute('data-eco-hydrated'))
 			);
 		},
-		{ expectedOwner: owner, url: coreClientUrl },
+		{ expectedOwner: owner, client },
 	);
 }

@@ -26,12 +26,10 @@ import {
  * - The working directory is the app root. The Lit static render worker reloads `eco.config.ts` with
  *   the working directory as root, and from the repository root it reads `src/includes/html.kita.tsx`
  *   from the wrong directory.
- * - Node resolves packages without the `development` condition. Vitest starts every worker with
- *   `--conditions development`, so `@lit-labs/ssr` loads the development `@lit/reactive-element`
- *   while the server modules the build emits import the production one, and a page with a
- *   server-rendered Lit script fails with `this.__markUpdated is not a function`.
  *
- * Only `discovery-foreign` exercises the last case, so the test also asserts that no page logged an
+ * The `static-export` project resolves packages without the `development` condition for the same reason: a page with
+ * a server-rendered Lit script fails with `this.__markUpdated is not a function` when `@lit-labs/ssr` loads the
+ * development `@lit/reactive-element`. Only `discovery-foreign` exercises that case, so the test also asserts that no page logged an
  * error: the static site generator logs a failed page and moves on, which would otherwise leave the
  * export without it and still pass.
  */
@@ -39,14 +37,7 @@ const original = vi.hoisted(() => {
 	const previous = { cwd: process.cwd() };
 	vi.stubEnv('NODE_ENV', 'production');
 	process.chdir(`${import.meta.dirname}/..`);
-	const hooks = process.getBuiltinModule('node:module').registerHooks({
-		resolve: (specifier, context, nextResolve) =>
-			nextResolve(specifier, {
-				...context,
-				conditions: context.conditions.filter((condition) => condition !== 'development'),
-			}),
-	});
-	return { ...previous, hooks };
+	return previous;
 });
 
 const EXPORT_SCOPE = '__bench-static-export__';
@@ -107,7 +98,6 @@ function collectLitHtmlCopies(distDir: string): string[] {
 describe('kitchen-sink static export from the server-modules map', () => {
 	afterAll(() => {
 		process.chdir(original.cwd);
-		original.hooks.deregister();
 	});
 
 	beforeEach(() => {

@@ -4,7 +4,7 @@ import { JsxLayout } from '../layouts/jsx-layout.eco';
 
 export default eco.page({
 	layout: JsxLayout,
-	metadata: () => ({ title: 'JSX static' }),
+	metadata: () => ({ title: 'JSX static', description: 'JSX static' }),
 	dependencies: {
 		scripts: [
 			{ src: './radiant-production-probe.script.tsx', ssr: true },

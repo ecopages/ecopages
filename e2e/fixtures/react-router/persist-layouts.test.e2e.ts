@@ -84,3 +84,22 @@ test('keeps the CSS of a plain component inside a persisted Layout across naviga
 	await expect(banner).toHaveCSS('border-top-width', '5px');
 	expect(await bannerStylesheets()).toBe(1);
 });
+
+test('shows a page visited before without asking the server again', async ({ page }) => {
+	await gotoAndWait(page, '/docs');
+	const requested: string[] = [];
+	page.on('request', (request) => {
+		if (request.headers().accept?.includes('text/html')) requested.push(new URL(request.url()).pathname);
+	});
+
+	await page.getByTestId('link-getting-started').click();
+	await page.waitForURL('**/docs/getting-started/');
+	await page.getByTestId('docs-nav-link').filter({ hasText: 'MDX Docs 1' }).click();
+	await expect(page.getByTestId('mdx-docs-1')).toBeVisible();
+	await page.goBack();
+	await expect(page.getByTestId('mdx-docs-1')).toHaveCount(0);
+	await page.goForward();
+	await expect(page.getByTestId('mdx-docs-1')).toBeVisible();
+
+	expect(requested.map((path) => path.replace(/\/$/, ''))).toEqual(['/docs/getting-started', '/docs/mdx-docs-1']);
+});

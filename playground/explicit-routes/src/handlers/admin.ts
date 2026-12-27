@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { createMiddleware, defineGroupHandler } from '@ecopages/core';
+import { createGuard, defineGroupHandler } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
 import { type Post, posts } from '../data';
@@ -32,7 +32,7 @@ export function assertAdmin(request: Request): void {
 	}
 }
 
-export const requireAdmin = createMiddleware(({ request }, next) => {
+export const requireAdmin = createGuard(({ request }, next) => {
 	assertAdmin(request);
 	return next();
 });

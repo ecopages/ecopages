@@ -6,7 +6,10 @@
  * It hydrates each Island Host in place from the module URL and component id the server stamped on the host.
  */
 import { hydrateRoot } from 'react-dom/client';
-import { createElement, useEffect } from 'react';
+import { createElement, useEffect, useLayoutEffect } from 'react';
 import { bootIslands } from './island-hydration.ts';
 
-bootIslands({ runtime: { hydrateRoot, createElement, useEffect } as Parameters<typeof bootIslands>[0]['runtime'] });
+/** For Islands with a trigger, whose bootstrap imports this module when the first one fires. */
+export const hydrateIslandHost = bootIslands({
+	runtime: { hydrateRoot, createElement, useEffect, useLayoutEffect } as Parameters<typeof bootIslands>[0]['runtime'],
+});

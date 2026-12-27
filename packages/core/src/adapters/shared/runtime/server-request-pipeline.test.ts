@@ -1,4 +1,4 @@
-import { compileApiRoutes } from '../http/api-request-pipeline.ts';
+import { compileApiRoutes, type ServedRoute } from '../http/api-request-pipeline.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,7 +6,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { serveDevDocument } from '../hmr/hmr-html-response.ts';
-import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
+import { DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
@@ -88,6 +88,7 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
+		updatesPage: vi.fn(() => true),
 		appliesInPlaceOnForeignPages: vi.fn(() => false),
 	};
 }
@@ -414,7 +415,7 @@ test('ServerRequestPipeline refuses a page whose vendor script an install moved,
 	assert.ok(response.headers.get('Cache-Control')?.includes('no-store'));
 	assert.ok(html.includes('lib.11111111.js'));
 	assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
-	assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+	assert.ok(html.includes('eco-dev-recovery'));
 });
 
 test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
@@ -500,7 +501,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 	async function createEndpointApp(
 		files: Record<string, string>,
 		options: {
-			apiHandlers?: ApiHandler[];
+			apiHandlers?: ServedRoute[];
 			errorHandler?: ErrorHandler;
 			staticRoutes?: StaticRoute[];
 			prepareProductionBuild?: boolean;
@@ -807,7 +808,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 			assert.equal(response.status, 500);
 			assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
-			assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(html.includes('eco-dev-recovery'));
 		});
 
 		test('is answered to a POST with a document that does not reload, after the Endpoint ran once', async () => {
@@ -823,7 +824,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
 			assert.equal(response.status, 500);
 			assert.ok(!html.includes(DEV_STALE_DOCUMENT_META));
-			assert.ok(!html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(!html.includes('eco-dev-recovery'));
 			assert.ok(html.includes('Reload the page to continue'));
 		});
 	});
@@ -882,6 +883,40 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(response.status, 200);
 		assert.deepEqual(await response.json(), { path: ['core', 'routing'] });
 		assert.equal((await app.fetch('/docs/core/routing')).status, 404);
+	});
+
+	test('names an app route a wildcard guard does not cover, and no route of an Integration', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+		const route = (routePath: string, more: Partial<ServedRoute> = {}): ServedRoute => ({
+			path: routePath,
+			method: 'GET',
+			handler: () => new Response('ok'),
+			...more,
+		});
+		const middleware: ServedRoute['middleware'] = [(_context, next) => next()];
+
+		try {
+			await createEndpointApp(
+				{},
+				{
+					apiHandlers: [
+						route('/admin'),
+						route('/admin/*', { middleware }),
+						route('/orders', { integration: 'orders' }),
+						route('/orders/*', { middleware }),
+						route('/files'),
+						route('/files/*', { middleware, integration: 'files' }),
+					],
+				},
+			);
+
+			const guardWarnings = warn.mock.calls
+				.map(String)
+				.filter((message) => message.includes('has no middleware'));
+			expect(guardWarnings).toEqual([expect.stringContaining('The route GET /admin has no middleware')]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('serves an app.get route whose URL ends in a static file extension', async () => {

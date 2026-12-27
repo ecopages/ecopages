@@ -4,11 +4,13 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IClientBridge } from '@ecopages/core/integration';
+import { requireBuildRuntime } from '@ecopages/core/integration/build';
 import { BuildQueue, GENERATED_BASE_PATHS } from '@ecopages/core/build';
 import type { BuildAdapter } from '@ecopages/core/build';
 import type { EcoBuildPluginBuilder, ProcessorWatchChanges, ProcessorWatchConfig } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { contentProcessorPlugin, ContentProcessorPlugin } from '../plugin.ts';
+import { z } from 'zod';
 import { testContentSchema } from './test-schema.ts';
 
 const tempRoots: string[] = [];
@@ -37,7 +39,7 @@ function createTempRoot(prefix: string): string {
 }
 
 function createContentProcessorPlugin(
-	collections: Record<string, { contentDir: string; entryType?: string }>,
+	collections: Record<string, { contentDir: string; entryType?: string; extensions?: string[] }>,
 ): ContentProcessorPlugin {
 	return contentProcessorPlugin({
 		options: {
@@ -132,6 +134,106 @@ order: 1
 		});
 
 		await expect(setupContentProcessor(plugin, appConfig)).rejects.toThrow();
+	});
+
+	test('a build names the content file whose image does not exist', async () => {
+		const rootDir = fileSystem.realpath(createTempRoot('ecopages-content-processor-image-'));
+		tempRoots.push(rootDir);
+		const contentFile = path.join(rootDir, 'src/content/posts/first.mdx');
+		const entry = path.join(rootDir, 'src/list.ts');
+		fileSystem.ensureDir(path.dirname(contentFile));
+		fileSystem.write(contentFile, '---\ntitle: First\ncover: ./gone.jpg\n---\n# First\n');
+		fileSystem.write(entry, "import { entries } from 'ecopages:content/posts';\nconsole.log(entries);\n");
+		const plugin = contentProcessorPlugin({
+			options: {
+				collections: {
+					posts: {
+						contentDir: 'content/posts',
+						schema: z.object({ title: z.string(), cover: z.string() }),
+						images: ['cover'],
+					},
+				},
+			},
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		await setupContentProcessor(plugin, appConfig);
+
+		const messagesOf = async () => {
+			const result = await requireBuildRuntime(appConfig).buildAdapter.build({
+				entrypoints: { list: entry },
+				root: rootDir,
+				outdir: path.join(rootDir, 'out'),
+				environment: 'server',
+				writeToDisk: false,
+				plugins: plugin.plugins(),
+				assets: { extensions: ['.jpg'], loads: () => true, load: async () => null },
+			});
+			return result.success ? [] : result.logs.map(({ message }) => message);
+		};
+		const missing = `${contentFile} names the image ${path.join(path.dirname(contentFile), 'gone.jpg')}, which does not exist.`;
+
+		expect(await messagesOf()).toEqual([missing]);
+
+		fileSystem.write(contentFile, '---\ntitle: First\ncover: ./plant.jpg\n---\n# First\n');
+		await applyWatchChanges(plugin.getWatchConfig(), { changed: [contentFile] });
+		fileSystem.write(entry, "import gone from './content/posts/gone.jpg';\nconsole.log(gone);\n");
+		expect(await messagesOf()).not.toContain(missing);
+	});
+
+	test('checks the images of content files only when a collection lists image fields', () => {
+		const checks = (images: string[]) =>
+			contentProcessorPlugin({
+				options: { collections: { posts: { contentDir: 'content/posts', schema: testContentSchema, images } } },
+			})
+				.plugins()
+				.some(({ name }) => name === 'ecopages:content-images');
+
+		expect([checks([]), checks(['cover'])]).toEqual([false, true]);
+	});
+
+	test('a build takes content files whose names hold a quote, a backslash or a line break', async () => {
+		const names = process.platform === 'win32' ? ["it's-new"] : ["it's-new", 'back\\slash', 'line\nbreak'];
+		const rootDir = createTempRoot('ecopages-content-processor-names-');
+		tempRoots.push(rootDir);
+		const contentDir = path.join(rootDir, 'src/content/docs');
+		const entry = path.join(rootDir, 'src/load.ts');
+		fileSystem.ensureDir(contentDir);
+		names.forEach((name, index) =>
+			fileSystem.write(path.join(contentDir, `${name}.js`), `export default () => 'entry-${index}';\n`),
+		);
+		fileSystem.write(
+			entry,
+			"import { getComponent } from 'ecopages:content/docs/server';\nconsole.log(getComponent);\n",
+		);
+		const plugin = contentProcessorPlugin({
+			options: {
+				collections: { docs: { contentDir: 'content/docs', extensions: ['.js'], schema: z.object({}) } },
+			},
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		await setupContentProcessor(plugin, appConfig);
+		const outdir = path.join(rootDir, 'out');
+
+		const result = await requireBuildRuntime(appConfig).buildAdapter.build({
+			entrypoints: { load: entry },
+			root: rootDir,
+			outdir,
+			environment: 'server',
+			plugins: plugin.plugins(),
+		});
+
+		expect(result.success ? [] : result.logs.map(({ message }) => message)).toEqual([]);
+		const outputs = await fileSystem.glob(['**/*.*js'], { cwd: outdir });
+		const code = outputs.map((file) => fileSystem.readFileSync(path.join(outdir, file))).join('\n');
+		expect(names.filter((_, index) => !code.includes(`entry-${index}`))).toEqual([]);
 	});
 
 	test('restoreBuildOutputs maps collections to emitted modules without writing cache', async () => {
@@ -454,6 +556,40 @@ order: 2
 		fileSystem.remove(introPath);
 		await applyWatchChanges(watchConfig, { deleted: [introPath] });
 		expect(fileSystem.readFileSync(cacheFile)).not.toContain('"slug":"intro"');
+	});
+
+	test('a created file with the slug of another fails the change, and the collection recovers once it is removed', async () => {
+		const rootDir = createTempRoot('ecopages-content-processor-duplicate-');
+		tempRoots.push(rootDir);
+		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
+		const introPath = path.join(contentDir, 'intro.mdx');
+		const duplicatePath = path.join(contentDir, 'intro.react.mdx');
+		const guidePath = path.join(contentDir, 'guide.mdx');
+		const frontmatter = '---\ntitle: Title\ndescription: Test\norder: 1\n---\n';
+		fileSystem.ensureDir(contentDir);
+		fileSystem.write(introPath, frontmatter);
+		const plugin = createContentProcessorPlugin({
+			docs: { contentDir: 'content/docs', extensions: ['.mdx', '.react.mdx', '.mdx'] },
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		await setupContentProcessor(plugin, appConfig);
+		const watchConfig = plugin.getWatchConfig();
+
+		fileSystem.write(duplicatePath, frontmatter);
+		await expect(applyWatchChanges(watchConfig, { created: [duplicatePath] })).rejects.toThrow(
+			`${introPath} and ${duplicatePath}`,
+		);
+		await expect(applyWatchChanges(watchConfig, { changed: [introPath] })).rejects.toThrow(duplicatePath);
+
+		fileSystem.remove(duplicatePath);
+		fileSystem.write(guidePath, frontmatter);
+		await applyWatchChanges(watchConfig, { created: [guidePath], deleted: [duplicatePath] });
+		expect(fileSystem.readFileSync(plugin.collectionModules.docs!)).toContain('"slug":"guide"');
+		await expect(plugin.readEntrySource('docs', 'intro')).resolves.toMatchObject({ filePath: introPath });
 	});
 
 	test('resolving a collection before setup waits for the generated modules', async () => {

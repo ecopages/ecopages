@@ -327,6 +327,37 @@ describe('StaticSiteGenerator', () => {
 			expect(writeMock).not.toHaveBeenCalled();
 		});
 
+		test.each([
+			[{ status: 307, headers: { Location: '/sign-in' } }, 'a 307 response that redirects to /sign-in, which'],
+			[{ status: 410 }, 'a 410 response, which'],
+		])('says that a Page which answers with %j needs a request', async (init, answer) => {
+			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
+			const RendererFactory = {
+				getPageRenderer: vi.fn(() => ({
+					loadPageModule: vi.fn(async () => createStaticPageModule()),
+					execute: vi.fn(async () => {
+						throw new Response(null, init);
+					}),
+				})),
+			} satisfies StaticPageRouteRendererFactory;
+
+			await expect(
+				ssg.generateStaticPages({
+					router: createMockRouter({ '/page': { filePath: '/src/pages/page.ts', pathname: '/page' } }),
+					baseUrl: 'http://localhost:3000',
+					routeRendererFactory: RendererFactory,
+				}),
+			).rejects.toMatchObject({ message: 'Failed to generate 1 static page(s)' });
+			expect(errorSpy).toHaveBeenCalledWith(
+				'Error generating static page for http://localhost:3000/page:',
+				expect.objectContaining({
+					message: `It answered with ${answer} a static file cannot. Set cache: 'dynamic' on the Page to render it per request.`,
+				}),
+			);
+			expect(writeMock).not.toHaveBeenCalled();
+		});
+
 		test('should write index.html for root path', async () => {
 			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
 			const Router = createMockRouter({
@@ -865,8 +896,8 @@ describe('StaticSiteGenerator', () => {
 			);
 		});
 
-		test('should emit built-in semantic error pages when no custom pages are configured', async () => {
-			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
+		test('writes no framework default, which only writeDefaults() does', async () => {
+			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig({ robotsTxt: undefined }) });
 
 			await ssg.run({
 				router: {
@@ -874,7 +905,11 @@ describe('StaticSiteGenerator', () => {
 				} satisfies StaticGenerationRunnerInput['router'],
 				baseUrl: 'http://localhost:3000',
 			});
+			expect(writeMock).not.toHaveBeenCalled();
 
+			ssg.writeDefaults();
+
+			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/robots.txt', 'user-agent: *\n\n');
 			expect(writeMock).toHaveBeenCalledWith(
 				'/test/project/dist/client/404.html',
 				expect.stringContaining('Not Found'),

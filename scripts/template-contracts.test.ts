@@ -37,6 +37,8 @@ const seoFiles = [
 	'eco-commerce/src/includes/seo.tsx',
 	'blog-jsx/src/includes/seo.tsx',
 	'blog-react/src/includes/seo.tsx',
+	'solid/src/includes/seo.tsx',
+	'blog-solid/src/includes/seo.tsx',
 	'lit-jsx/src/includes/seo.kita.tsx',
 	'ecoshop/src/includes/seo.tsx',
 ];
@@ -46,9 +48,11 @@ const configFiles = [
 	'html/eco.config.ts',
 	'radiant/eco.config.ts',
 	'react/eco.config.ts',
+	'solid/eco.config.ts',
 	'react-shadcn/eco.config.ts',
 	'blog-jsx/eco.config.ts',
 	'blog-react/eco.config.ts',
+	'blog-solid/eco.config.ts',
 	'docs-starter/eco.config.ts',
 	'blog-jsx/app.ts',
 	'blog-react/app.ts',
@@ -194,7 +198,7 @@ describe('official template contracts', () => {
 		}
 	});
 
-	test.each(['blog-jsx', 'blog-react'])(
+	test.each(['blog-jsx', 'blog-react', 'blog-solid'])(
 		'%s RSS links percent-encode a decoded slug under the basePath, as the static export does',
 		async (template) => {
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/site');
@@ -208,12 +212,15 @@ describe('official template contracts', () => {
 		},
 	);
 
-	test.each(['blog-jsx', 'blog-react'])('%s home cards percent-encode a post slug in its link', (template) => {
-		assert.match(
-			read(`${template}/src/pages/index.tsx`),
-			/withBasePath\(`\/posts\/\$\{encodeURIComponent\(post\.slug\)\}\/`\)/u,
-		);
-	});
+	test.each(['blog-jsx', 'blog-react', 'blog-solid'])(
+		'%s home cards percent-encode a post slug in its link',
+		(template) => {
+			assert.match(
+				read(`${template}/src/pages/index.tsx`),
+				/withBasePath\(`\/posts\/\$\{encodeURIComponent\(post\.slug\)\}\/`\)/u,
+			);
+		},
+	);
 
 	test('react-better-auth joins its redirect paths to an origin without a trailing slash', () => {
 		assert.match(

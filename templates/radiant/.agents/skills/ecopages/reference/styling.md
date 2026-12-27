@@ -38,7 +38,7 @@ Side-effect CSS imports (`import './component.css'`, `import '@/styles/shared.cs
 
 To type CSS Module class names, add `"contentMappers": [{ "package": "@ecopages/core" }]` to `tsconfig.json` and pass `--runExternalCode` to `tsc`.
 
-With a stylesheet Processor registered, a value import binds the processed CSS as a string, for example to style a shadow root:
+A value import binds the CSS as a string, for example to style a shadow root. No stylesheet Processor is needed; a registered one runs on the file first:
 
 ```typescript
 import styles from './styles.css';

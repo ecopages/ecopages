@@ -1,7 +1,7 @@
 ---
 title: "Request Locals"
 description: "Share typed per-request data such as sessions, request IDs, and feature flags across handlers."
-order: 7
+order: 9
 ---
 
 # Request Locals
@@ -15,38 +15,72 @@ Request locals are values attached to one HTTP request. Middleware provides them
 ```typescript
 import { createMiddleware } from '@ecopages/core';
 
-export const authMiddleware = createMiddleware(async (ctx, next) => {
+export const loadSession = createMiddleware(async (ctx, next) => {
 	const session = await authService.validateRequest(ctx.request);
-	if (!session) {
-		return Response.redirect(new URL('/login', ctx.request.url));
-	}
 	return next({ session, requestId: crypto.randomUUID() });
 });
 ```
 
-A guard answers by returning a `Response` without calling `next`. Page middleware runs on every request, so the Page must use `cache: 'dynamic'`.
+Here `session` is the session, or `null` for a visitor without one. This middleware refuses nobody. To turn a request away, [guard the route](#guard-a-route).
+
+Page middleware runs on every request, so the Page must declare `cache: 'dynamic'` itself; an app-wide `cache.defaultStrategy` of `'dynamic'` does not count.
 
 API handlers read the same values from `ctx.locals`. See [Define Handlers](/docs/server/define-handlers#with-middleware).
 
 ## Read locals in `props`
 
-A Dynamic Page is a handler: its `props` hook receives the request, Params, Query and `locals`, typed from the Page's `middleware` list, and returns the props `render` receives. `render` has no `locals`; it reads the returned value:
+A Dynamic Page is a handler: its `props` hook receives the request, Params, Query and `locals`, typed from the Page's `middleware` list, and returns the props `render` receives. `render` has no `locals`; it reads the returned value. This Page lists the `requireEditor` [guard](#guard-a-route):
 
 ```tsx
 import { eco } from '@ecopages/core';
-import { authMiddleware } from '@/middleware/auth';
+import { requireEditor } from '@/middleware/auth';
 
 export default eco.page({
 	cache: 'dynamic',
-	middleware: [authMiddleware],
-	props: ({ locals }) => ({ user: locals.session.user }),
+	middleware: [requireEditor],
+	props: ({ locals }) => ({ user: locals.user }),
 	render: ({ user }) => <Dashboard user={user} />,
 });
 ```
 
-Reading `locals` in `render` is a compile error. A Page that did so, with or without `requires`, moves the read into `props` and returns what `render` needs; `requires` is removed. The `migrate-middleware-locals` codemod does the simple cases.
+Reading `locals` in `render` is a compile error. Read them in `props` and return what `render` needs.
 
 What `props` returns reaches the browser when the Page hydrates, so return only what the browser may see. Return the user, not the session that holds its token.
+
+## Guard a route
+
+`createGuard` makes a middleware that decides who may go on. It refuses by returning a `Response` or throwing an `HttpError`, and it lets the request through by returning `next(locals)`:
+
+```typescript
+import { createGuard } from '@ecopages/core';
+import { HttpError } from '@ecopages/core/errors';
+
+export const requireEditor = createGuard(async (ctx, next) => {
+	const user = await readUser(ctx.request);
+	if (!user) throw HttpError.Unauthorized();
+	if (user.role !== 'editor') throw HttpError.Forbidden();
+	return next({ user });
+});
+```
+
+Await what the guard looks up. A promise is always truthy, so `if (!readUser(ctx.request))` refuses nobody, and TypeScript does not report it. When the guard passes the promise on, with `next(user)` or `next({ user })`, the request fails with an error; a guard that only checks it and calls `next()` lets everyone in.
+
+Return `next()` from the call that decides. A guard that keeps the result for a later request fails that request, since it would hand over the locals of someone else.
+
+List it in `middleware` as any other. The `next` of a guard starts nothing by itself, so nothing behind the guard runs before it has decided, and a guard cannot change the response of what follows. Use `createMiddleware` for that.
+
+A guard that builds on others takes them first. They run before it, and `locals` holds what they provided:
+
+```typescript
+export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
+	if (!locals.user.isAdmin) throw HttpError.Forbidden();
+	return next();
+});
+```
+
+`requireAdmin` includes `requireEditor`, so list only `requireAdmin`.
+
+Ecopages reports a missing guard on a server function, and on a route beside a guarded wildcard. When everyone may go on there, list `anyone` from `@ecopages/core` instead of a guard that refuses nobody. It checks nothing, and a search for it finds what is public on purpose.
 
 ## Compose stages
 
@@ -55,12 +89,9 @@ What `props` returns reaches the browser when the Page hydrates, so return only 
 ```typescript
 import { composeMiddleware } from '@ecopages/core';
 
-export const adminMiddleware = composeMiddleware(authMiddleware, (ctx, next) => {
-	if (ctx.locals.session.user.role !== 'admin') {
-		return new Response('Forbidden', { status: 403 });
-	}
-	return next({ isAdmin: true });
-});
+export const viewerMiddleware = composeMiddleware(loadSession, (ctx, next) =>
+	next({ isAdmin: ctx.locals.session?.user.role === 'admin' }),
+);
 ```
 
 It types up to four stages; nest compositions beyond that.
@@ -73,7 +104,7 @@ It types up to four stages; nest compositions beyond that.
 - A later entry in a `middleware` list overrides an earlier one that provides the same key, in the types and at runtime.
 - The same stage twice in one list or composition is rejected when the route or Page is defined. Declare a shared guard once, in the composition that owns it.
 - A list typed as a plain array, such as `Middleware[]`, provides no reliable locals. Write the list inline or as a constant tuple.
-- An entry typed `AnyEcoMiddleware` may provide anything, so no key before it in the list, or in its group, is typed afterwards; a later entry types its own keys again. A middleware cannot be widened to `EcoMiddleware` or built as a plain object: only `createMiddleware` and `composeMiddleware` make one.
+- An entry typed `AnyEcoMiddleware` may provide anything, so no key before it in the list, or in its group, is typed afterwards; a later entry types its own keys again. A middleware cannot be widened to `EcoMiddleware` or built as a plain object: only `createMiddleware`, `createGuard` and `composeMiddleware` make one.
 - `next()` provides nothing and `next(locals)` provides `locals`. A value that may be `undefined` does not type-check: call `next()` on that path instead.
 - A plain `(ctx, next) => ...` function still works in a list and provides nothing. In the `options` of `app.get()` and its siblings, which come after the handler, declare it as a constant: written inline, it leaves the handler with no locals.
 - List `middleware` before `handler`, so TypeScript infers the list first.
@@ -84,15 +115,9 @@ Locals are typed by the middleware that provides them, and nothing else. There i
 
 A plain `(ctx, next) => ...` function may still assign a new `ctx.locals.key = value`, and later stages and the handler see the value at runtime. Its `ctx.locals` is an untyped `Record<string, unknown>` store, so no later stage, Page or handler sees the key in its types. Make it with `createMiddleware` and pass the value to `next` to type it. A key an earlier stage provided with `next` is typed for everything after it, so a stage that overwrites or deletes one throws when it calls `next`.
 
-A local that some visitors do not have is still provided on every request, as `null` when it is missing, so the key is always typed:
+A local that some visitors do not have is still provided on every request, as `null` when it is missing, so the key is always typed. A Page that lists [`loadSession`](#provide-locals-in-middleware) reads `locals.session` as the session or `null` and checks it before use.
 
-```typescript
-export const loadSession = createMiddleware(async (ctx, next) => next({ session: await readSession(ctx.request) }));
-```
-
-A Page that lists `loadSession` reads `locals.session` as the session or `null` and checks it before use.
-
-A middleware that needs a value an earlier stage provided reads it from `ctx.locals` inside a `composeMiddleware` call, typed, or checks it and returns a response when it is missing. The `ctx.require` helper is removed.
+A middleware that needs a value an earlier stage provided reads it from `ctx.locals` inside a `composeMiddleware` call, typed. To refuse a request when the value is missing, build a guard on the middleware, as in `createGuard([loadSession], guard)`.
 
 ## Layouts
 
@@ -103,14 +128,14 @@ Written inline on a Page, the factory's `locals` is typed from that Page's `midd
 ```tsx
 import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
-import { authMiddleware } from '@/middleware/auth';
+import { requireEditor } from '@/middleware/auth';
 
 export default eco.page({
 	cache: 'dynamic',
-	middleware: [authMiddleware],
+	middleware: [requireEditor],
 	layout: {
 		component: BaseLayout,
-		props: ({ locals }) => ({ user: locals.session.user }),
+		props: ({ locals }) => ({ user: locals.user }),
 	},
 	render: () => <h1>Dashboard</h1>,
 });
@@ -119,12 +144,12 @@ export default eco.page({
 A layout entry shared by many Pages annotates the locals it reads once, on the factory parameter. A Page whose middleware does not provide them is a compile error:
 
 ```tsx
-import type { Session } from '@/lib/auth';
+import type { User } from '@/lib/auth';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export const sessionLayout = {
+export const userLayout = {
 	component: BaseLayout,
-	props: ({ locals }: { locals: { session: Session } }) => ({ user: locals.session.user }),
+	props: ({ locals }: { locals: { user: User } }) => ({ user: locals.user }),
 };
 ```
 

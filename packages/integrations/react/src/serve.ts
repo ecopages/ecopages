@@ -1,7 +1,18 @@
+/**
+ * What a production start loads of the React Integration.
+ *
+ * @remarks
+ * Internal: the build names this module, and an app never imports it. What an app declares its server components with is
+ * `@ecopages/react/server`.
+ *
+ * @module
+ */
+
 import { defineServeIntegration, type AssetDefinition, type ServeIntegration } from '@ecopages/core/integration';
 import type React from 'react';
 import type { ReactRouterAdapter } from './contracts/router-adapter.ts';
 import type { HmrPageMetadataCache } from './hmr/page-metadata-cache.ts';
+import type { ReactRendererConfig } from './plugin/react.types.ts';
 import { REACT_PLUGIN_NAME } from './plugin/react.constants.ts';
 import { ReactRenderer } from './render/react-renderer.ts';
 
@@ -21,8 +32,8 @@ export type ReactServeOptions = {
 	mdxExtensions?: string[];
 	/** The router adapter, as data: its name, bootstrap specifier and JSON options. */
 	router?: ReactRouterAdapter;
-	/** Always emit the Page browser graph and hydration assets. @default false */
-	explicitGraph?: boolean;
+	/** Whether the browser hydrates React Pages. @default `true` with a `router`, otherwise `false` */
+	hydratePages?: boolean;
 	/** How long server rendering waits for Suspense, in milliseconds. */
 	renderTimeoutMs?: number;
 	dependencies?: AssetDefinition[];
@@ -41,13 +52,15 @@ export type ReactBuildHooks = {
 export function createServeIntegration(
 	options: ReactServeOptions = {},
 	build?: ReactBuildHooks,
+	serverComponents?: ReactRendererConfig['serverComponents'],
 ): ServeIntegration<React.ReactNode> {
 	const reactConfig = {
 		routerAdapter: options.router,
 		mdxExtensions: options.mdxExtensions ?? ['.mdx'],
 		hmrPageMetadataCache: build?.hmrPageMetadataCache,
-		forceBrowserGraph: options.explicitGraph ?? false,
+		hydratePages: options.hydratePages,
 		renderTimeoutMs: options.renderTimeoutMs,
+		serverComponents,
 	};
 	return defineServeIntegration<React.ReactNode>({
 		name: REACT_PLUGIN_NAME,

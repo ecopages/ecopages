@@ -80,6 +80,8 @@ export class DevServerGraph {
 	private readonly modules: Record<string, string> = {};
 	/** Each emitted module, by source key, with its current file relative to the output directory. */
 	private readonly chunks = new Map<string, string>();
+	/** The emitted files made from CommonJS. A file name has its content's hash, so an entry stays true. */
+	private readonly commonJsFiles = new Set<string>();
 	/** The source of each current file in {@link chunks}, by absolute path, which a reused module's closure leaf names. */
 	private readonly sourceByFile = new Map<string, string>();
 	/** Each module the graph serves, the ones `importModule` is asked for, by source key, with its absolute path. */
@@ -144,6 +146,7 @@ export class DevServerGraph {
 		this.sharedModules = graph.sharedModules;
 		this.viewImporters = graph.viewImporters;
 		for (const [source, file] of graph.chunks) this.addChunk(source, file);
+		for (const file of graph.commonJsFiles) this.commonJsFiles.add(file);
 		this.record(graph, new Map(), new Set());
 		this.entryClosure = new Set([this.appKey, ...(this.closures.get(this.appKey) ?? [])]);
 		this.entryViews = new Set([...graph.views].map((view) => this.sourceKey(view)));
@@ -193,8 +196,8 @@ export class DevServerGraph {
 	 * them changed its data.
 	 *
 	 * @remarks
-	 * Such a module reads the Processor's data, not a file a route's closure holds: `ecopages:images` is a virtual
-	 * module that exports a snapshot of it, and a content collection's `/server` module is a generated file that lists
+	 * Such a module reads the Processor's data, not a file a route's closure holds: a virtual module may
+	 * export a snapshot of it, and a content collection's `/server` module is a generated file that lists
 	 * the entries. A rebuild resolves and loads them again.
 	 */
 	markPluginModulesStale(plugins: readonly string[]): void {
@@ -357,6 +360,7 @@ export class DevServerGraph {
 		const hashes = new Map([[key, fileSystem.hash(key)]]);
 		const edited = new Set<string>();
 		this.editedDuringBuild = edited;
+		const readSince = Date.now();
 		let built: BuiltEntries;
 		try {
 			built = await this.buildEntries([entry], reuse);
@@ -374,7 +378,7 @@ export class DevServerGraph {
 			const served = this.served.get(source);
 			if (served) this.modules[this.moduleKey(served)] = file;
 		}
-		this.record(built, hashes, edited);
+		this.record(built, hashes, edited, readSince);
 	}
 
 	private addChunk(source: string, file: string): void {
@@ -432,6 +436,7 @@ export class DevServerGraph {
 			outdir: this.outdir,
 			serverEntryPath: this.options.serverEntryPath,
 			reuseModules: reuse,
+			commonJsFiles: this.commonJsFiles,
 			sourceConfig: this.options.sourceConfig,
 			ssrScriptEntries: true,
 			onReusedModule: (file) => {
@@ -439,6 +444,7 @@ export class DevServerGraph {
 			},
 		});
 		if (reached.size > 0) this.requestSharedModulesRestart(reached, entryPaths);
+		for (const file of built.commonJsFiles) this.commonJsFiles.add(file);
 		return built;
 	}
 
@@ -448,11 +454,15 @@ export class DevServerGraph {
 	 * @remarks
 	 * {@link chunks} must already hold the build's emitted modules, which {@link registerClosures} reads. `edited` holds
 	 * the files saved while the build ran.
+	 *
+	 * @param readSince - When the build began. A file of a linked package the build is the first to read is watched
+	 * only from now on, so a save made since then is reported only with this time.
 	 */
 	private record(
 		built: { modules: Record<string, string>; buildResult: BuildSuccess },
 		hashes: ReadonlyMap<string, string>,
 		edited: ReadonlySet<string>,
+		readSince?: number,
 	): void {
 		for (const [key, hash] of hashes) this.builtHashes.set(key, hash);
 		Object.assign(this.modules, built.modules);
@@ -463,7 +473,7 @@ export class DevServerGraph {
 		this.registerClosures(built.buildResult, edited);
 		for (const source of Object.keys(built.modules)) {
 			const file = this.sourceKeys.resolve(source);
-			this.registerServed(this.sourceKey(file), file);
+			this.registerServed(this.sourceKey(file), file, readSince);
 		}
 	}
 
@@ -504,12 +514,13 @@ export class DevServerGraph {
 	 * Registers a served module's closure under `server-route-module`, which the Project Watcher reads to tell what an
 	 * edit invalidates, as the per-route builds registered it.
 	 */
-	private registerServed(key: string, file: string): void {
+	private registerServed(key: string, file: string, readSince?: number): void {
 		const closure = this.closures.get(key);
 		if (!closure) return;
 		requireBuildRuntime(this.appConfig).buildInputIndex.register(
 			{ consumer: 'server-route-module', key: file },
 			closure.filter((source) => !source.startsWith('\0')),
+			readSince,
 		);
 	}
 

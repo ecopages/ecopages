@@ -104,4 +104,8 @@ describe('decodeHtmlEntities', () => {
 	it('decodes numeric and common named references and leaves unknown ones', () => {
 		expect(decodeHtmlEntities('Tom &amp; Jerry &#39;&#x41;&quot; &copy;')).toBe(`Tom & Jerry 'A" &copy;`);
 	});
+
+	it('leaves a reference named after an inherited object property as written', () => {
+		expect(decodeHtmlEntities('&constructor;')).toBe('&constructor;');
+	});
 });

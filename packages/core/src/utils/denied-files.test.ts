@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { createPath, path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { pathsOnTheWay, reachesDeniedFile } from './denied-files.ts';
+import { isDeniedFile, pathsOnTheWay, reachesDeniedFile } from './denied-files.ts';
 
 describe('pathsOnTheWay', () => {
 	it.each([
@@ -16,6 +16,22 @@ describe('pathsOnTheWay', () => {
 	it('starts below the root of a POSIX path', () => {
 		expect(pathsOnTheWay('/app/a.ts', createPath('posix'))).toEqual(['/app', '/app/a.ts']);
 	});
+});
+
+describe('isDeniedFile', () => {
+	it.each(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der', '.PEM', '.Key'])(
+		'denies a file named %s, which is all extension',
+		(name) => {
+			expect(isDeniedFile(`/app/certs/${name}`, '/app')).toBe(true);
+		},
+	);
+
+	it.each(['pem', 'key', 'monkey', '.keys', '.keyrc', 'key.pem.ts', '.pem.md', '.key/index.ts', '.environment'])(
+		'does not deny %s',
+		(file) => {
+			expect(isDeniedFile(`/app/src/${file}`, '/app')).toBe(false);
+		},
+	);
 });
 
 describe('reachesDeniedFile', () => {
@@ -43,6 +59,22 @@ describe('reachesDeniedFile', () => {
 		symlinkSync('.env', path.join(root, 'chain.txt'));
 		const file = path.join(root, name);
 
-		expect(reachesDeniedFile(file, path.fromNative(realpathSync(file)))).toBe(denied);
+		expect(reachesDeniedFile(file, path.fromNative(realpathSync(file)), root)).toBe(denied);
+	});
+
+	it.each([
+		{ name: 'the app', file: 'repo/.git/tree/apps/site/src/a.ts', denied: false },
+		{ name: 'a sibling package of the workspace', file: 'repo/.git/tree/packages/ui/a.ts', denied: false },
+		{ name: 'a .git folder of the app', file: 'repo/.git/tree/apps/site/.git/config', denied: true },
+		{ name: 'the .git folder around the workspace', file: 'repo/.git/config', denied: true },
+		{ name: 'an .env file of the app', file: 'repo/.git/tree/apps/site/.env', denied: true },
+	])('answers $denied for $name, when the workspace lies in a .git folder', ({ file, denied }) => {
+		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'denied-files-git-'))));
+		roots.push(root);
+		mkdirSync(path.join(root, 'repo/.git/tree/apps/site'), { recursive: true });
+		writeFileSync(path.join(root, 'repo/.git/tree/pnpm-workspace.yaml'), '');
+		const target = path.join(root, file);
+
+		expect(reachesDeniedFile(target, target, path.join(root, 'repo/.git/tree/apps/site'))).toBe(denied);
 	});
 });

@@ -9,6 +9,8 @@ export type DevModuleAccessOptions = {
 	workspacePackageRoots?: readonly string[];
 	/** The real path no file of `srcDir` or a workspace package is served from outside of (`findWorkspaceRoot`). */
 	workspaceRoot?: string;
+	/** The app root, `workspaceRoot` by default: a `.git` folder above it does not make a file denied. */
+	rootDir?: string;
 };
 
 /** The real path of `filePath`, or `undefined` when it cannot be read. */
@@ -54,11 +56,12 @@ export class AuthorizedFile {
 	}
 }
 
+/** What `read` returns, or `undefined` when the file is gone. The reads of `fileSystem` keep Node's error as the cause. */
 function unlessDeleted<T>(read: () => T): T | undefined {
 	try {
 		return read();
 	} catch (error) {
-		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+		if ((error as { cause?: { code?: unknown } }).cause?.code === 'ENOENT') return undefined;
 		throw error;
 	}
 }
@@ -92,6 +95,7 @@ export class DevModuleAccess {
 	readonly srcDir: string;
 	private readonly workspacePackageRoots: readonly string[];
 	private readonly workspaceRoot: string;
+	private readonly rootDir: string;
 	private realSrcDir: string | undefined;
 	private realWorkspaceRoot: string | undefined;
 	private readonly allowedModules = new Set<string>();
@@ -100,6 +104,7 @@ export class DevModuleAccess {
 		this.srcDir = path.resolve(options.srcDir);
 		this.workspacePackageRoots = (options.workspacePackageRoots ?? []).map((root) => path.resolve(root));
 		this.workspaceRoot = path.resolve(options.workspaceRoot ?? options.srcDir);
+		this.rootDir = path.resolve(options.rootDir ?? this.workspaceRoot);
 	}
 
 	/** The path of `filePath` relative to `srcDir`, in either of its forms, or `undefined` outside it. */
@@ -125,13 +130,13 @@ export class DevModuleAccess {
 	 */
 	allowServedModule(filePath: string): void {
 		const realFile = realpathOrUndefined(filePath);
-		if (realFile === undefined || reachesDeniedFile(path.resolve(filePath), realFile)) return;
+		if (realFile === undefined || reachesDeniedFile(path.resolve(filePath), realFile, this.rootDir)) return;
 		this.allowedModules.add(realFile);
 	}
 
 	private authorizedRealPath(normalized: string): string | undefined {
 		const realFile = realpathOrUndefined(normalized);
-		if (realFile === undefined || reachesDeniedFile(normalized, realFile)) return undefined;
+		if (realFile === undefined || reachesDeniedFile(normalized, realFile, this.rootDir)) return undefined;
 		if (this.allowedModules.has(realFile)) return realFile;
 		const workspaceRoot = this.workspaceRootPath();
 		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;

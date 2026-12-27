@@ -1,7 +1,7 @@
 /**
  * Page module loading and configuration resolution service for React integration.
  *
- * Handles component identity resolution and module hydration analysis.
+ * Handles component identity resolution.
  * MDX page modules load through the core app module loader, from the server graph
  * the React plugin's server build contributions apply to.
  *
@@ -22,11 +22,10 @@ import { contentHash } from '@ecopages/core/integration';
 export interface PageModuleServiceConfig {
 	mdxExtensions: string[];
 	integrationName: string;
-	hasRouterAdapter: boolean;
 }
 
 /**
- * Manages page module metadata resolution and hydration analysis for React pages.
+ * Manages page module metadata resolution for React pages.
  */
 export class PageModuleService {
 	private readonly config: PageModuleServiceConfig;
@@ -63,9 +62,5 @@ export class PageModuleService {
 			},
 			config,
 		);
-	}
-
-	shouldHydratePage(): boolean {
-		return this.config.hasRouterAdapter;
 	}
 }

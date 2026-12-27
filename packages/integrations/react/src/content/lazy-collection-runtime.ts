@@ -23,21 +23,18 @@ function keepFailedUntilNavigation(dropFailed: () => void): void {
  * @remarks
  * Call it once at module level so every render of a slug receives the same
  * component type; React keeps the loaded entry and does not remount it.
- * Server rendering waits for the entry before sending HTML, and hydration keeps
- * that HTML until the browser entry has loaded.
+ * Hydration keeps the server's HTML until the browser entry has loaded. The server has a version of its own,
+ * `lazy-collection-components-server.ts`.
  *
  * There is one lookup per collection, kept in this module, which Page HMR does not replace.
- * In the browser, a later call for the same collection with a new loader (a Page module
+ * A later call for the same collection with a new loader (a Page module
  * evaluated again by HMR or another Page sharing the collection) returns that lookup: loaded
  * entries keep their lazy type and stay on screen without the Suspense fallback, and later
  * loads use the new loader. Each loaded entry is loaded again through the new loader and
  * re-renders in place when its module changed, which is how an edited MDX file shows up;
  * a failed reload keeps the entry on screen.
- * On the server a new loader means the server module graph was reloaded, so the call
- * starts a new lookup instead of serving entries from the old graph.
  *
- * A failed load is tried again by the next render on the server, and in the browser after the
- * next client navigation or a new loader. Until then the entry keeps throwing the same error, so
+ * A failed load is tried again after the next client navigation or with a new loader. Until then the entry keeps throwing the same error, so
  * an error boundary receives it.
  *
  * The component suspends, so a Suspense boundary above it decides what shows

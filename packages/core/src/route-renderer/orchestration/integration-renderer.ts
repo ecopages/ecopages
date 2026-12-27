@@ -55,10 +55,10 @@ import type { SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
-import { getComponentIdentity } from '../../eco/component-identity.ts';
+import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { addVaryField } from '../../utils/vary-header.ts';
-import { getCacheControlHeader } from '../../page-cache/page-cache-service.ts';
+import { getPageCacheHeaders } from '../../page-cache/page-cache-service.ts';
 import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
@@ -79,10 +79,14 @@ import {
 } from './ownership-graph/page-client-plan.ts';
 import { buildPageClientBrowserAssets } from './ownership-graph/page-client-browser-assets.ts';
 import {
+	finalizeComponentMarkup,
 	finalizeComponentRender,
 	getComponentRenderContext,
 	runWithComponentRenderContext,
+	type WrapContent,
 } from '../../eco/component-render-context.ts';
+import { getResolvedLazyTriggers, isFactoryComponent } from '../../eco/component-internal-state.ts';
+import { placeLazyTriggers } from '../../eco/lazy-trigger-root.ts';
 import {
 	createRenderSession,
 	type RenderSession,
@@ -180,7 +184,14 @@ export interface ExplicitViewResponseOptions {
  * Request data an explicit view render forwards to the route pipeline.
  */
 export type ExplicitViewRenderContext = ExplicitViewResponseOptions &
-	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>>;
+	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>> & {
+		/**
+		 * Whether the response has the cache headers of the view's own Cache Strategy, as that of an `app.static()` route
+		 * does. A failed part then fails the render as it does on a Page: unless the strategy is `'dynamic'`, whether or
+		 * not the app's cache is on.
+		 */
+		usesCacheStrategy?: boolean;
+	};
 
 export type HtmlDocumentContributionContext<C = EcoPagesElement> = {
 	renderOptions?: IntegrationRendererRenderOptions<C>;
@@ -223,6 +234,18 @@ export type IntegrationRendererHooks = {
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
 	/**
+	 * Returns `content`, what a Component of this Integration rendered, inside the element `element` describes.
+	 *
+	 * @remarks
+	 * Core calls it for a Component with a lazy script, during its render, and takes the element out of the finished
+	 * markup, so its trigger ends up on the first element of the Component. Render it as any element with one child:
+	 * `content` can be whatever a Component may return. Text in it must stay text. Attribute values need no escaping.
+	 *
+	 * Without this hook, a string a Component returns is markup, and any other content core cannot read fails the
+	 * render.
+	 */
+	wrapContent?: WrapContent;
+	/**
 	 * Prepares the props of each Component the render reaches, before a Foreign Child is queued.
 	 *
 	 * @remarks
@@ -232,6 +255,14 @@ export type IntegrationRendererHooks = {
 	normalizeForeignChildProps?: (
 		input: ForeignChildInterceptionInput,
 	) => Record<string, unknown> | Promise<Record<string, unknown>>;
+	/**
+	 * Whether a Component that declares itself an Island renders on its own, with a root of its own in the browser.
+	 *
+	 * @remarks
+	 * Asked for a Component of this Integration inside a render of it. `false` renders it in place, where the tree
+	 * around it hydrates it. An Integration without the hook has no such Islands, and the option is an error.
+	 */
+	isolatesIsland?: (input: ForeignChildInterceptionInput, render: ComponentRenderInput) => boolean;
 	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
@@ -289,7 +320,7 @@ export type IntegrationRendererHooks = {
 	/**
 	 * Optional wrapper around the route render, for scoping such as HMR ownership.
 	 * @remarks Core already wraps whatever this throws with `createRenderError('Error rendering page')`,
-	 * keeping the original error as `cause` and passing an `HttpError` through. Do not catch and re-wrap.
+	 * keeping the original error as `cause` and passing an `HttpError` or a `Response` through. Do not catch and re-wrap.
 	 */
 	renderRoute?: <C>(
 		renderOptions: IntegrationRendererRenderOptions<C>,
@@ -422,6 +453,25 @@ function intersectStylesheetsByScript(
 		}
 	}
 	return byScript;
+}
+
+/**
+ * The error for an app without an Html template, naming a file that would render its Pages.
+ *
+ * @remarks
+ * A JSX template comes first. MDX is suggested only as markup: an `html.mdx` with its own `export default` builds
+ * empty Pages. A `.md` file cannot hold the markup.
+ */
+function missingHtmlTemplateMessage(htmlTemplateKey: string, templatesExt: readonly string[]): string {
+	const base = htmlTemplateKey.replace(/html\.[^/]+$/, 'html');
+	const extension = templatesExt.find((candidate) => !/\.(mdx?|html)$/u.test(candidate));
+	let remedy = `Add ${base}.html, a plain HTML template.`;
+	if (extension) {
+		remedy = `Add ${base}${extension} with the app's Html template as its default export.`;
+	} else if (templatesExt.includes('.mdx')) {
+		remedy = `Add ${base}.mdx that writes the <html> element as MDX markup, with {props.children} in its <body> and no export default, or ${base}.html, a plain HTML template.`;
+	}
+	return `Missing Html template: expected ${base}.<ext> but no such file exists. ${remedy}`;
 }
 
 /**
@@ -625,6 +675,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { value } = await runWithComponentRenderContext(
 			{
 				currentIntegration: this.name,
+				wrapContent: this.integrationHooks.wrapContent,
 				renderState: { session },
 			},
 			() => run(session),
@@ -720,16 +771,15 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Create an HttpError for unexpected render failures.
+	 * What a failed render throws: an HttpError for an unexpected failure.
 	 * @param message - Error message
 	 * @param cause - Original error if available
-	 * @returns The original HttpError when the cause is already one, otherwise a 500 HttpError that keeps the
-	 * original failure as `cause`
-	 * @remarks HttpError from pages (for example NotFound from content lookup) must keep its
-	 * status so the request matcher can serve a 404 instead of a 500.
+	 * @returns The cause itself when it answers the request, otherwise a 500 HttpError that keeps it as `cause`
+	 * @remarks An HttpError from a Page (for example NotFound from content lookup) must keep its status so the request
+	 * matcher can serve a 404 instead of a 500, and a Response, such as a redirect, is the answer.
 	 */
-	protected createRenderError(message: string, cause?: unknown): HttpError {
-		if (cause instanceof HttpError) {
+	protected createRenderError(message: string, cause?: unknown): HttpError | Response {
+		if (cause instanceof HttpError || cause instanceof Response) {
 			return cause;
 		}
 		const errorMessage = cause instanceof Error ? `${message}: ${cause.message}` : message;
@@ -765,7 +815,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	}): Promise<string> {
 		const layouts = input.layouts ?? (input.layout ? [input.layout] : []);
-		const composedPage = this.integrationHooks.composePage?.({ page: input.page, layouts });
+		const composedPage = this.integrationHooks.composePage?.({
+			page: { ...input.page, component: withOwnTrigger(input.page.component) },
+			layouts,
+		});
 
 		return renderPageDocumentShell(
 			{
@@ -878,7 +931,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				})
 			: await resolveStringQueuedHtml(queuedOptions);
 
-		return { ...componentRender, html };
+		return { ...componentRender, html: placeLazyTriggers(html) };
 	}
 
 	constructor({
@@ -969,14 +1022,11 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Evaluates the `ssr: true` scripts of the whole Page tree, each by the one preloader core assigns it to.
+	 * Assigns each `ssr: true` script of the whole Page tree to the one Integration that preloads it.
 	 *
 	 * @remarks
 	 * The assignment is made once, over the Page, its Layouts, the Html template and the Page's dependency
-	 * Components, so no Integration decides from the part of the tree its own hook sees. Every assigned Integration
-	 * preloads its share, including one that owns no Component the Page renders itself: a Page another Integration
-	 * owns can reach it through a Component whose Integration does not preload. An assigned Integration other than
-	 * this one is activated first.
+	 * Components, so no Integration decides from the part of the tree its own hook sees.
 	 */
 	private assignPageSsrScripts(options: PageSsrScriptComponents): SsrScriptAssignment {
 		return assignSsrPreloadScripts(
@@ -1017,11 +1067,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * Evaluates the `ssr: true` scripts of the whole Page tree, each by the one preloader core assigns it to.
 	 *
 	 * @remarks
-	 * The assignment is made once, over the Page, its Layouts, the Html template and the Page's dependency
-	 * Components, so no Integration decides from the part of the tree its own hook sees. Every assigned Integration
-	 * preloads its share, including one that owns no Component the Page renders itself: a Page another Integration
-	 * owns can reach it through a Component whose Integration does not preload. An assigned Integration other than
-	 * this one is activated first.
+	 * Every Integration {@link assignPageSsrScripts} names preloads its share, including one that owns no Component
+	 * the Page renders itself: a Page another Integration owns can reach it through a Component whose Integration does
+	 * not preload. An assigned Integration other than this one is activated first.
 	 *
 	 * @returns The renderers of the assigned Integrations, which also render custom elements in the finished document.
 	 */
@@ -1073,7 +1121,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const htmlTemplateKey = toRootRelativePath(this.appConfig.rootDir, htmlTemplatePath);
 		invariant(
 			hasServerTemplate(this.appConfig, htmlTemplatePath),
-			`Missing Html template: expected ${htmlTemplateKey.replace(/\.[^./]+$/, '.<ext>')} but no such file exists. Add that file (for example ${htmlTemplateKey}) with the app's Html template as its default export.`,
+			missingHtmlTemplateMessage(htmlTemplateKey, this.appConfig.templatesExt),
 		);
 		try {
 			const { default: HtmlTemplate } = await this.importPageFile(htmlTemplatePath);
@@ -1310,13 +1358,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @param options Route renderer options.
 	 * @param planned The preparation `planProductionRoutes` returned for this route, which static export passes so
 	 * the route's data hooks run once per build. A remote render ignores it.
-	 * @param isExplicitView Whether `options` renders an explicit view, which is never cached.
+	 * @param explicitView Set when `options` renders an explicit view, which the page cache never stores.
 	 * @returns Rendered route body plus effective cache strategy.
 	 */
 	public async execute(
 		options: RouteRendererOptions,
 		planned?: PlannedRoutePreparation,
-		isExplicitView = false,
+		explicitView?: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'>,
 	): Promise<RouteRenderResult> {
 		await this.ensureIntegrationRuntimeActivated();
 		const remoteResult = await this.renderRemote(options);
@@ -1332,7 +1380,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				renderState.pageClientPlan = renderOptions.pageClientPlan;
 				renderState.preparedGraphComponents = renderOptions.preparedGraphComponents;
 			}
-			const delivery = this.createRouteDelivery(options, renderOptions, isExplicitView);
+			const delivery = this.createRouteDelivery(options, renderOptions, explicitView);
 			session.delivery = delivery;
 			try {
 				const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
@@ -1352,40 +1400,45 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * Decides how one route render delivers content that is not ready with its markup.
 	 *
 	 * @remarks
-	 * A Page streams only to a request that can take it: not to a `HEAD`, whose body nobody reads, not to one with
-	 * {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the whole
-	 * document. A failed boundary fails a build and a render whose result is cached; any other render logs it and
-	 * serves the fallback. A disconnect aborts only a render that is made for one client: another request can wait for
-	 * the result of a cached one.
+	 * A failed boundary fails a build and a render whose result is cached, here or by whoever receives it;
+	 * any other render logs it and serves the fallback. A disconnect aborts only a render that is made for one client:
+	 * another request can wait for the result of a cached one.
 	 *
 	 * @throws When a Page whose HTML is stored is given a nonce, or the nonce is not valid.
 	 */
 	private createRouteDelivery(
 		options: RouteRendererOptions,
 		renderOptions: InternalIntegrationRendererRenderOptions<C>,
-		isExplicitView: boolean,
+		explicitView: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'> | undefined,
 	): RouteDelivery {
 		const { staticGenerationActive } = requireAppRuntime(this.appConfig);
 		const cacheStrategy = renderOptions.cacheStrategy ?? this.appConfig.cache?.defaultStrategy ?? 'static';
 		const pageName = toRootRelativePath(this.appConfig.rootDir, options.file);
-		const isStored = staticGenerationActive || (!isExplicitView && !isDynamicPage(renderOptions.Page));
+		const isStored = staticGenerationActive || (!explicitView && !isDynamicPage(renderOptions.Page));
 		if (options.nonce !== undefined && isStored) {
 			throw new Error(
 				`[ecopages] ${pageName} was given a CSP nonce, but its HTML is stored and would repeat the nonce. Set no nonce, or serve it per request: a Page with cache: 'dynamic', a view from a route handler.`,
 			);
 		}
-		const isShared = staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic');
+		const isCacheable = cacheStrategy !== 'dynamic';
+		const isShared = staticGenerationActive || (isCacheable && !explicitView);
 		return new RouteDelivery({
 			pageName,
-			documentId: createDocumentId(pageName, options, isExplicitView),
+			documentId: createDocumentId(pageName, options, explicitView !== undefined),
 			nonce: options.nonce,
-			streams:
-				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
-				canTakeStream(options.request) &&
-				this.getActiveHmrManager()?.isEnabled() !== true,
-			rejectsFailedBoundaries: isShared,
+			streams: this.streamsPage(renderOptions.Page, options.request),
+			rejectsFailedBoundaries: isShared || (isCacheable && explicitView?.usesCacheStrategy === true),
 			clientSignal: isShared ? undefined : options.signal,
 		});
+	}
+
+	/**
+	 * Whether a Page is sent in parts to a request that can take it: not to a `HEAD`, whose body nobody reads, not to
+	 * one with {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the
+	 * whole document.
+	 */
+	private streamsPage(Page: Partial<EcoPageComponent<unknown>>, request: Request | undefined): boolean {
+		return Page.stream === true && canTakeStream(request) && this.getActiveHmrManager()?.isEnabled() !== true;
 	}
 
 	/** Whether renders collect the Components they show as static HTML: only while HMR runs, which reads them. */
@@ -1447,6 +1500,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			const { value } = await runWithComponentRenderContext(
 				{
 					currentIntegration: this.name,
+					wrapContent: this.integrationHooks.wrapContent,
 					renderState: { pageClientPlan: plan, session },
 				},
 				async () => {
@@ -1462,7 +1516,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 							session.staticRenders,
 						);
 					}
-					return this.createExplicitViewResponse(rendered.html, ctx);
+					return this.createHtmlResponse(rendered.html, ctx);
 				},
 			).catch((error: unknown) => {
 				delivery.abandon(error);
@@ -1473,17 +1527,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		}
 
 		const result = await this.executeExplicitView(view, props, ctx);
-		const response = this.createExplicitViewResponse(result.body as BodyInit, ctx);
-		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
-		return response;
-	}
-
-	/** A response with a nonce is made for one request, so no cache may store it unless the caller says otherwise. */
-	private createExplicitViewResponse(body: BodyInit, ctx: ExplicitViewRenderContext): Response {
-		const response = this.createHtmlResponse(body, ctx);
-		if (ctx.nonce !== undefined && !response.headers.has('Cache-Control')) {
-			response.headers.set('Cache-Control', getCacheControlHeader('dynamic'));
+		const response = this.createHtmlResponse(result.body as BodyInit, ctx);
+		if (ctx.usesCacheStrategy) {
+			const { enabled, defaultStrategy = 'static' } = this.appConfig.cache ?? {};
+			const strategy = enabled === false ? 'disabled' : (result.cacheStrategy ?? defaultStrategy);
+			for (const [name, value] of Object.entries(getPageCacheHeaders(strategy)))
+				response.headers.set(name, value);
 		}
+		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
 		return response;
 	}
 
@@ -1529,7 +1580,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				skipPropsHook: true,
 			},
 			undefined,
-			true,
+			{ usesCacheStrategy: ctx.usesCacheStrategy },
 		);
 	}
 
@@ -1565,7 +1616,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Renders the route, wrapping whatever it throws as `Error rendering page`.
+	 * Renders the route, wrapping a failure as `Error rendering page`.
 	 * Integrations can add preparation and final HTML hooks around core composition.
 	 */
 	async render(options: IntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {
@@ -1655,8 +1706,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			input.component,
 			getComponentRenderContext<RouteRenderContextState>()?.renderState?.preparedGraphComponents,
 		);
+		this.assertIslandSupport(input.component);
 		return await executeComponentRender({
 			currentIntegrationName: this.name,
+			wrapContent: this.integrationHooks.wrapContent,
 			input,
 			renderComponent: (renderInput) => this.renderComponent(renderInput),
 			hasForeignChildDescendants: (component, foreignChildRoots) =>
@@ -1722,26 +1775,22 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Stamps `result` as an Island Host when the component itself ships a client script.
+	 * Stamps `result` as an Island Host when the component itself ships a client script, and puts the lazy trigger on
+	 * the markup of a component that did not do so while it rendered.
 	 *
-	 * @remarks Reads the component's own declarations, excluding Foreign Children: a component without
+	 * @remarks The Page and Layouts of a composed Page each hold their own trigger. Reads the component's own declarations, excluding Foreign Children: a component without
 	 * scripts that wraps an island is not an island itself. Components without `dependencies` are never stamped.
 	 */
 	protected finalizeIslandComponentRender(
-		input: ComponentRenderInput,
+		input: InternalComponentRenderInput,
 		result: ComponentRenderResult,
 	): ComponentRenderResult {
 		const shipsScript =
 			input.component.config?.dependencies !== undefined &&
 			this.dependencyResolverService.componentShipsScript(input.component, this.name);
-		return stampIslandHost(
-			input,
-			{
-				...result,
-				html: finalizeComponentRender(input.component, result.html),
-			},
-			shipsScript,
-		);
+		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
+		const html = holdsTrigger ? result.html : finalizeComponentMarkup(input.component, result.html);
+		return stampIslandHost(input, { ...result, html }, shipsScript);
 	}
 
 	/**
@@ -1980,6 +2029,22 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return { dependencies, watchPaths, ...(assets.length > 0 ? { assets } : {}) };
 	}
 
+	private isolatesIsland(input: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
+		const { component } = input;
+		if (!component.config?.island || component === render.component) return false;
+		this.assertIslandSupport(component);
+		return this.integrationHooks.isolatesIsland?.(input, render) ?? false;
+	}
+
+	/** @throws When a Component of this Integration declares itself an Island and the Integration has none. */
+	private assertIslandSupport(component: EcoComponent): void {
+		if (!component.config?.island || this.integrationHooks.isolatesIsland) return;
+		if (getComponentOwner(component, this.name) !== this.name) return;
+		throw new Error(
+			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React or Solid.`,
+		);
+	}
+
 	/**
 	 * Creates the per-render foreign-child runtime adopted by the shared component
 	 * render context.
@@ -1998,6 +2063,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			rendererCache: options.rendererCache,
 			integrationName: this.name,
 			renderId: getRouteDelivery()?.createRenderId(),
+			isolatesIsland: (input) => this.isolatesIsland(input, options.renderInput),
 		});
 		const normalizeForeignChildProps = this.integrationHooks.normalizeForeignChildProps;
 		if (!normalizeForeignChildProps) {
@@ -2015,6 +2081,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			},
 		};
 	}
+}
+
+/**
+ * A Component that puts its lazy trigger on its own output, as those of the `eco` factories do, for a Page such as an
+ * MDX one, whose markup is not alone in the render that composes it with its Layouts.
+ */
+function withOwnTrigger(component: EcoComponent): EcoComponent {
+	if (typeof component !== 'function' || isFactoryComponent(component)) return component;
+	if (!getResolvedLazyTriggers(component.config)?.length) return component;
+	const render = component as (props: Record<string, unknown>) => unknown;
+	return Object.assign(
+		(props: Record<string, unknown>) => finalizeComponentRender(component, render(props)),
+		component,
+	) as EcoComponent;
 }
 
 /**

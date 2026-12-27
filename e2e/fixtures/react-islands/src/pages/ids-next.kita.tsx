@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { Island } from '../components/island.react.tsx';
 import { SiteLayout } from '../layouts/site.layout.kita.tsx';
 
@@ -9,8 +10,8 @@ export default eco.page({
 	render: () => (
 		<>
 			<h1>ids-next</h1>
-			<Island name="ids-next-first" />
-			<Island name="ids-next-second" />
+			<EcoEmbed component={Island} props={{ name: 'ids-next-first' }} />
+			<EcoEmbed component={Island} props={{ name: 'ids-next-second' }} />
 			<a href="/ids/">ids</a>
 			<a href="/policy/?policy=strict-dynamic">policy</a>
 		</>

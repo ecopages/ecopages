@@ -68,7 +68,13 @@ app.get('/api/endless', async (ctx) => {
 		start: (controller) => controller.enqueue(new TextEncoder().encode('first')),
 	}));
 });
-app.websocket('/ws', { onMessage() {}, onClose: () => console.log('websocket closed') });
+app.websocket('/ws', {
+	onMessage() {},
+	async onClose() {
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		console.log('websocket closed');
+	},
+});
 app.onStop(async function closeDatabase() {
 	if (TEST_CASE === 'block') {
 		process.kill(process.pid, 'SIGINT');
@@ -234,7 +240,7 @@ describe.skipIf(process.platform === 'win32')('a production server on a stop sig
 		const command = [cliPath, 'start', '--runtime', runtime];
 
 		it.skipIf(!available)(
-			`closes a stream and a WebSocket still open after 6 seconds, then runs onStop: ${runtime}`,
+			`closes a stream and a WebSocket still open after 6 seconds, waits for an async onClose, then runs onStop: ${runtime}`,
 			async () => {
 				const { child, exited, origin, output } = await start('', command);
 				(await open(`${origin}/api/endless`)).on('error', () => {}).resume();

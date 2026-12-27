@@ -8,6 +8,10 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
+import { removeServerOnlyCode } from '../../build/browser-graph/remove-server-only-code.ts';
+import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
+import { createForeignModuleReader } from '../../build/browser-graph/foreign-module.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -52,6 +56,85 @@ afterEach(() => {
 });
 
 describe('DevTransformBundler', () => {
+	it('compiles the form of a shared module that an Integration knows by its extensions, as a production build does', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-bundler-variant')));
+		const barrel = path.join(rootDir, 'src', 'cards.ts');
+		fs.mkdirSync(path.dirname(barrel), { recursive: true });
+		fs.writeFileSync(barrel, "export { Card } from './card.other.tsx';\n");
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'card.other.tsx'),
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => 'card' });\n",
+		);
+		const ownerOf = (file: string) => ['zest', 'other'].find((integration) => file.endsWith(`.${integration}.tsx`));
+		const owns = (file: string) => ownerOf(file) === 'zest';
+		const variant = foreignBoundaryVariant('zest');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			access: accessFor(config),
+			contributors: [
+				{
+					ownsModule: (file, asked) => owns(file) || asked === variant,
+					getModulePlugins: async () => [
+						createForeignBoundaryPlugin({
+							boundary: { integration: 'zest', module: 'zest/foreign-boundary' },
+							projectRoot: rootDir,
+							isForeignFile: (file) => ownerOf(file) === 'other',
+							foreignModuleOf: createForeignModuleReader({ rootDir, integrationOf: ownerOf }),
+							graphOf: () => ({ owns, shares: (file) => !owns(file) }),
+						}),
+					],
+				},
+			],
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+		});
+		const file = authorized(config, barrel);
+
+		const shared = await bundler.compileModule(file, variant);
+		const plain = await bundler.compileModule(file);
+
+		expect(shared.code).toContain('foreignBoundaryReference');
+		expect(shared.code).not.toContain('./card.other.tsx');
+		expect(shared.inputs).toEqual([barrel, path.join(rootDir, 'src', 'card.other.tsx')]);
+		expect(plain.code).toContain('./card.other.tsx');
+	});
+
+	it('compiles a module whose server-only export only a development tool reads, as React Refresh does', async () => {
+		const rootDir = createTempRoot('dev-transform-bundler-server-only');
+		const posts = path.join(rootDir, 'src', 'posts.ts');
+		fs.mkdirSync(path.dirname(posts), { recursive: true });
+		fs.writeFileSync(
+			posts,
+			"import { readdirSync } from 'node:fs';\nexport const PostList = () => readdirSync('posts');\nexport const Counter = () => 1;\n",
+		);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			access: accessFor(config),
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+			contributors: [
+				{
+					ownsModule: () => true,
+					getModulePlugins: async () => [
+						{
+							name: 'refresh',
+							setup(build) {
+								build.transform({ filter: /posts\.ts$/ }, (code, id) => {
+									const { code: browserCode } = removeServerOnlyCode(code, id)!;
+									return `${browserCode}\nglobalThis.register(PostList, Counter);\n`;
+								});
+							},
+						},
+					],
+				},
+			],
+		});
+
+		const compiled = await bundler.compileModule(authorized(config, posts));
+
+		expect(compiled.code).toContain("'PostList' is server-only");
+	});
+
 	it('names the build plugin and the file that failed to load', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-plugin-error');
 		const entrypointPath = path.join(rootDir, 'src', 'widget.ts');
@@ -186,14 +269,14 @@ describe('DevTransformBundler', () => {
 		expect(componentResult.code).toContain('component');
 	});
 
-	it('inlines ecopages:images virtual modules instead of emitting a bare images import', async () => {
+	it('inlines app:images virtual modules instead of emitting a bare import', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-virtual-images');
 		const pagesDir = path.join(rootDir, 'src', 'pages');
 		fs.mkdirSync(pagesDir, { recursive: true });
 		const entrypointPath = path.join(pagesDir, 'images.tsx');
 		fs.writeFileSync(
 			entrypointPath,
-			["import { hero } from 'ecopages:images';", 'export const src = hero.src;'].join('\n'),
+			["import { hero } from 'app:images';", 'export const src = hero.src;'].join('\n'),
 			'utf8',
 		);
 
@@ -205,9 +288,9 @@ describe('DevTransformBundler', () => {
 			browser: [
 				...existingManifest.browser,
 				{
-					name: 'ecopages:images',
+					name: 'app:images',
 					setup(build) {
-						build.module('ecopages:images', () => ({
+						build.module('app:images', () => ({
 							contents: 'export const hero = { src: "/hero.jpg" };',
 							loader: 'js',
 						}));
@@ -228,7 +311,7 @@ describe('DevTransformBundler', () => {
 
 		expect(result.code).toContain('/hero.jpg');
 		expect(result.code).not.toMatch(/from ["']images["']/);
-		expect(result.code).not.toMatch(/from ["']ecopages:images["']/);
+		expect(result.code).not.toMatch(/from ["']app:images["']/);
 	});
 	describe('a Worker URL', () => {
 		async function transpileScript(rootDir: string, source: string) {

@@ -8,7 +8,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isProductionRuntime } from '../../utils/runtime.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import {
 	requireBrowserBuildGlobalScriptResolution,
 	setupAppRuntimeIntegrations,
@@ -81,7 +81,9 @@ async function emitCompiledPageModule(
 		throw new Error(`No compilePageModule implementation for ${filePath}`);
 	}
 	if (!owner.serializeCompiledPageModule) {
-		throw new Error(`No serializeCompiledPageModule implementation for ${filePath}`);
+		throw new Error(
+			`The Integration "${owner.name}" compiles ${filePath} with compilePageModule() but has no serializeCompiledPageModule(), which a production build needs to record the result.`,
+		);
 	}
 
 	const compiled = await owner.compilePageModule(filePath, appConfig);
@@ -110,16 +112,23 @@ export type ServerGraphEntry = {
 	serveConfig?: boolean;
 };
 
-/** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
-function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
+/**
+ * Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`, and lists the
+ * files the build made from CommonJS.
+ */
+function readEmittedChunks(buildResult: BuildSuccess, outdir: string): EmittedChunks {
 	const chunks = new Map<string, string>();
+	const commonJsFiles = new Set<string>();
+	const commonJsModules = new Set(buildResult.dependencyGraph.commonJsEntrypoints);
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
 		const source = moduleSourceFile(chunk.facadeModuleId);
 		if (source.startsWith('\0')) continue;
-		chunks.set(realpathOf(source), toRootRelativePath(outdir, outputPath));
+		const file = toRootRelativePath(outdir, outputPath);
+		chunks.set(realpathOf(source), file);
+		if (commonJsModules.has(path.resolve(source))) commonJsFiles.add(file);
 	}
-	return chunks;
+	return { chunks, commonJsFiles };
 }
 
 function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
@@ -230,15 +239,21 @@ function graphRelativeLocation(
 	};
 }
 
+/** The modules of a server graph build, as a later build of new entries imports them. */
+type EmittedChunks = {
+	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
+	chunks: Map<string, string>;
+	/** The files of {@link chunks} made from CommonJS; see `ServerGraphBuildOptions.commonJsFiles`. */
+	commonJsFiles: Set<string>;
+};
+
 /** What one server graph build emitted; see {@link buildServerGraph}. */
-export type ServerGraphBuildOutput = {
+export type ServerGraphBuildOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
 	/** The views a module of the server entry's graph imports. */
 	views: Set<string>;
-	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
-	chunks: Map<string, string>;
 	/**
 	 * The modules of the entry's graph a route or a View Reference's view reaches, which import real views, with one
 	 * such entry that reaches each.
@@ -367,7 +382,7 @@ export async function buildServerGraph(
 			{ reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined },
 		),
 		views,
-		chunks: emittedChunksBySource(buildResult, outdir),
+		...readEmittedChunks(buildResult, outdir),
 		sharedModules,
 		viewImporters,
 	};
@@ -399,7 +414,9 @@ async function emitRolldownServerModules(
 	if (entryPaths.length === 0 && !serverEntry) return {};
 	const graph = await buildServerGraph(appConfig, { entryPaths, outdir, serverEntry });
 	for (const view of graph.views) views.add(view);
-	if (serverEntry) requireAppRuntime(appConfig).serverGraphChunks = graph.chunks;
+	if (serverEntry) {
+		requireAppRuntime(appConfig).serverGraphChunks = { chunks: graph.chunks, commonJsFiles: graph.commonJsFiles };
+	}
 	return graph.modules;
 }
 
@@ -410,11 +427,16 @@ async function emitRolldownServerModules(
  * A plain helper of a linked package has no identity and is no entry, yet two folders that hold one
  * `<name>@<version>` would each give it the same key, so {@link SourceKeys.find} fails the build on the second.
  *
+ * The copy of an installed module that an Integration compiles beside it, whose id has a query, gets no key: it stands
+ * for a file that ordinary modules import from where it is installed, where two copies are no problem.
+ *
  * @throws When two compiled modules come from two copies of one package version.
  */
 function recordCompiledInputs(sourceKeys: SourceKeys, buildResult: BuildSuccess): void {
 	for (const chunk of Object.values(buildResult.outputGraph)) {
-		for (const module of chunk.modules) sourceKeys.find(module);
+		for (const module of chunk.modules) {
+			if (!(module.includes('?') && module.includes('/node_modules/'))) sourceKeys.find(module);
+		}
 	}
 }
 
@@ -453,12 +475,10 @@ function collectEmittedServerModules(
 }
 
 /** What {@link buildServerGraphEntries} emitted. */
-export type ServerGraphEntriesOutput = {
+export type ServerGraphEntriesOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each new entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
-	/** Each module the build emitted, by real source path, with its file relative to the output directory. */
-	chunks: Map<string, string>;
 };
 
 /**
@@ -469,6 +489,10 @@ export type ServerGraphEntriesOutput = {
  * So the process keeps one instance of each module, and only new modules are written. A module of the server entry's
  * graph that imports views as View References is reused too, so the caller that cares, the dev graph, watches
  * `onReusedModule` for one (X1).
+ *
+ * A failed build has no closure to register, so the files it read are recorded to be watched: a fix may be in a linked
+ * package, whose folder is watched only once a file in it is recorded. They come with the time the build began, so a fix
+ * saved while it was still failing is noticed too.
  */
 export async function buildServerGraphEntries(
 	appConfig: EcoPagesAppConfig,
@@ -477,6 +501,7 @@ export async function buildServerGraphEntries(
 		outdir: string;
 		serverEntryPath: string;
 		reuseModules: ReadonlyMap<string, string>;
+		commonJsFiles: ReadonlySet<string>;
 		sourceConfig?: string;
 		/** Whether the `ssr: true` scripts the new entries declare join them; see `createSsrScriptEntriesPlugin`. */
 		ssrScriptEntries?: boolean;
@@ -490,6 +515,7 @@ export async function buildServerGraphEntries(
 		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
 	const ssrScripts = new Set<string>();
+	const startedAt = Date.now();
 	const buildResult = await requireBuildQueue(appConfig).build(
 		createServerBuildRequest(appConfig, {
 			entrypoints,
@@ -507,6 +533,7 @@ export async function buildServerGraphEntries(
 				entryGraph: new Set(),
 				routeEntries: () => [],
 				reuseModules: input.reuseModules,
+				commonJsFiles: input.commonJsFiles,
 				moduleFiles: input.moduleFiles,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
@@ -519,13 +546,17 @@ export async function buildServerGraphEntries(
 		}),
 		'build',
 	);
+	if (!buildResult.success) {
+		const { buildInputIndex } = requireBuildRuntime(appConfig);
+		for (const file of buildResult.watchFiles ?? []) buildInputIndex.recordWatchPath(file, startedAt);
+	}
 	assertBuildSucceeded(buildResult, 'Server graph build of new entries failed');
 	return {
 		buildResult,
 		modules: collectEmittedServerModules(appConfig, buildResult, input.outdir, input.entryPaths, {
 			reportedEntries: [...ssrScripts],
 		}),
-		chunks: emittedChunksBySource(buildResult, input.outdir),
+		...readEmittedChunks(buildResult, input.outdir),
 	};
 }
 
@@ -545,8 +576,8 @@ export async function emitMissingServerModules(
 ): Promise<void> {
 	const runtime = requireAppRuntime(appConfig);
 	const manifest = runtime.productionServerModules;
-	const chunks = runtime.serverGraphChunks;
-	if (!manifest || !chunks) return;
+	if (!manifest || !runtime.serverGraphChunks) return;
+	const { chunks, commonJsFiles } = runtime.serverGraphChunks;
 	const missing = uniqueEntryPaths(entryPaths).filter(
 		(entryPath) => !(runtime.sourceKeys.key(entryPath) in manifest.modules),
 	);
@@ -559,12 +590,14 @@ export async function emitMissingServerModules(
 			outdir: manifest.outdir,
 			serverEntryPath,
 			reuseModules: chunks,
+			commonJsFiles,
 			sourceConfig: runtime.serverGraph?.sourceConfig,
 			moduleFiles: await createModuleFilesOptions(appConfig, moduleFileProblems),
 		});
 		moduleFileProblems.forEach((problem) => appLogger.warn(problem));
 		Object.assign(manifest.modules, added.modules);
 		for (const [source, file] of added.chunks) chunks.set(source, file);
+		for (const file of added.commonJsFiles) commonJsFiles.add(file);
 	}
 	for (const htmlEntry of missing.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig))) {
 		const emitted = await emitCompiledPageModule(appConfig, htmlEntry, manifest.outdir);

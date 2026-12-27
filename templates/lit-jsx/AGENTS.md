@@ -1,6 +1,6 @@
 # Agent instructions
 
-Ecopages app: KitaJS Pages and Lit Components.
+Ecopages app: a Lit home Page (`.lit.tsx`), a KitaJS Layout, card and error Pages (`.kita.tsx`), MDX Pages, and a Lit counter.
 
 - [Building with Ecopages](.agents/skills/ecopages/SKILL.md)
 - KitaJS and Lit: `.agents/skills/ecopages/reference/integrations.md`

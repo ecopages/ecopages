@@ -1,9 +1,13 @@
+import { tmpdir } from 'node:os';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { getPluginTransform } from '../../../../core/src/__fixtures__/build/transform-plugin.ts';
+import { createPartialAppConfig } from '../../../../core/src/__fixtures__/runtime/source-keys-runtime.ts';
+import { createEcoComponentMetaPlugin } from '../../../../core/src/plugins/eco-component-meta-plugin.ts';
 import { ReactPlugin, reactPlugin, type ReactServeOptions } from './react.plugin.ts';
 
 async function createConfig(rootDir: string): Promise<IntegrationRuntimeContext['appConfig']> {
@@ -50,6 +54,83 @@ async function getMdxLoaderFilter(
 	return filter;
 }
 
+describe('experimental.serverComponents', () => {
+	it('gives a Page the Components of a server component as the copies that render', () => {
+		const root = path.fromNative(fileSystem.realpath(fileSystem.mkdtemp(path.join(tmpdir(), 'react-plugin-'))));
+		onTestFinished(() => fileSystem.remove(root));
+		const write = (file: string, source: string) => {
+			fileSystem.write(path.join(root, file), source);
+			return source;
+		};
+		write(
+			'row.tsx',
+			`import { eco } from '@ecopages/core';\nexport const Row = eco.component({ render: () => null });\n`,
+		);
+		write(
+			'panel.tsx',
+			`import { serverComponent } from '@ecopages/react/server';\nimport { Row } from './row';\nexport const Panel = serverComponent({ render: () => <Row /> });\n`,
+		);
+		const view = write(
+			'view.tsx',
+			`import { eco } from '@ecopages/core';\nimport { Panel } from './panel';\nexport const View = eco.component({ render: () => <Panel /> });\n`,
+		);
+		const attribute = (experimental: { serverComponents?: true }) => {
+			const config = createPartialAppConfig(root, {
+				integrations: [reactPlugin({ experimental })],
+			});
+			const plugin = createEcoComponentMetaPlugin({ config, environment: 'server' });
+			return JSON.stringify(getPluginTransform(plugin).transform(view, path.join(root, 'view.tsx')));
+		};
+
+		expect(attribute({ serverComponents: true })).toContain('row.tsx?react-server');
+		expect(attribute({})).toContain('row.tsx');
+		expect(attribute({})).not.toContain('?react-server');
+	});
+
+	it('changes the serve module, and hands it the options of React and of the calls', () => {
+		const react = reactPlugin({ renderTimeoutMs: 1000, experimental: { serverComponents: { timeoutMs: 5000 } } });
+
+		expect(react.serve).toEqual({
+			module: '@ecopages/react/server/serve',
+			options: { react: expect.objectContaining({ renderTimeoutMs: 1000 }), functions: { timeoutMs: 5000 } },
+		});
+		expect(react.plugins({ integrations: [react] } as never).map(({ name }) => name)).toEqual([
+			'ecopages-react-server-environment',
+			'ecopages-react-server-identity',
+			'ecopages-react-server-browser-stubs',
+			'ecopages-react-server-import-guard',
+		]);
+	});
+
+	it.each([undefined, {}])('adds only the guard of browser code with %j as `experimental`', async (experimental) => {
+		const appConfig = await createConfig('/tmp/project');
+		const react = new (class extends ReactPlugin {
+			protected override appConfig = appConfig;
+		})({ experimental });
+
+		expect(react.serve.module).toBe('@ecopages/react/serve');
+		expect(react.plugins(appConfig).map(({ name, environments }) => [name, environments])).toEqual([
+			['ecopages-react-server-import-guard', ['browser']],
+		]);
+		expect(react.listProductionServerModuleEntries()).toEqual([]);
+		expect(react.listServerRequirements()).toEqual([]);
+	});
+
+	it.each<[string, Record<string, unknown>, RegExp]>([
+		['a time without end', { timeoutMs: Number.POSITIVE_INFINITY }, /timeoutMs .*milliseconds.*got Infinity/],
+		['a time no timer takes', { timeoutMs: 2 ** 31 }, /timeoutMs/],
+		['no time', { timeoutMs: 0 }, /timeoutMs/],
+		['a size with a unit', { maxBodySize: '100kb' }, /maxBodySize .*bytes.*got '100kb'/],
+		['a size that is no number', { maxBodySize: Number.NaN }, /maxBodySize/],
+	])('refuses %s', (_name, serverComponents, message) => {
+		expect(() => reactPlugin({ experimental: { serverComponents } })).toThrow(message);
+	});
+
+	it.each([true, {}, { timeoutMs: 1, maxBodySize: 1024 }] as const)('accepts %j', (serverComponents) => {
+		expect(() => reactPlugin({ experimental: { serverComponents } })).not.toThrow();
+	});
+});
+
 describe('ReactPlugin', () => {
 	it('rejects a router adapter that still uses the generated-entry contract', () => {
 		const legacy = { name: 'old-router', importPath: '@old/router', components: {}, getRouterProps: () => '' };
@@ -61,6 +142,21 @@ describe('ReactPlugin', () => {
 		expect(() =>
 			reactPlugin({ router: { name: 'my-router', bootstrap: '@my/router/page-bootstrap' } }),
 		).not.toThrow();
+	});
+
+	it.each([true, false, undefined])('rejects the removed explicitGraph: %s', (explicitGraph) => {
+		expect(() => reactPlugin({ explicitGraph } as never)).toThrow(
+			'`explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
+		);
+	});
+
+	it('rejects a router with hydratePages: false, and accepts it with true', () => {
+		const router = { name: 'my-router', bootstrap: '@my/router/page-bootstrap' };
+
+		expect(() => reactPlugin({ router, hydratePages: false })).toThrow(
+			'`hydratePages: false` cannot be combined with a `router`',
+		);
+		expect(() => reactPlugin({ router, hydratePages: true })).not.toThrow();
 	});
 
 	it('supports direct construction with default public options', () => {

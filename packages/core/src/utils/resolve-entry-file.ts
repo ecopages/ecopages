@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { getEcopagesEnv } from '../env.ts';
+import { getEcopagesEnv } from '../environment.ts';
 import { getRuntimeArgv } from './runtime.ts';
 
 /**

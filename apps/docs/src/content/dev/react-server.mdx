@@ -1,0 +1,158 @@
+---
+title: 'React server components'
+description: 'How the React Integration builds a copy of the modules server components need, which of them need React Flight, and how a call to a server function reaches its handler.'
+section: packages
+order: 22.5
+sources:
+  - packages/integrations/react/src/server/
+  - packages/integrations/react/src/client.ts
+  - packages/core/src/plugins/integration-plugin.ts
+  - packages/core/src/plugins/component-import-discovery.ts
+---
+
+# React server components
+
+Server components are an option of the React Integration: `reactPlugin({ experimental: { serverComponents: true } })`. The public use is in [Server components](/docs/integrations/react-server).
+
+The idea: a module that declares a server component or function stays on the server, and the browser build gets a stub in its place. Core sees one route, some build plugins and `importQuery()`.
+
+- **Code.** `src/server/` of `@ecopages/react`. `createServerComponents()` is its build half.
+- **Off means absent.** The option changes the serve module from `@ecopages/react/serve` to `@ecopages/react/server/serve`, so a start without it loads none of this code, and its browser files are unchanged.
+- **Peer.** `react-server-dom-parcel` is an optional peer dependency, needed only with the option.
+
+## Two environments in one server graph
+
+React has a build of its own for server components, under the package condition `react-server`. It has `cache()`, no `useState`, and cannot render HTML, so an import of `react-dom/server`, `/static`, `/client` or `/profiling` gets the module Pages have. A client component is only a reference there. So the server graph holds two copies of what differs: the ordinary module for Pages, and `<file>?react-server` for server components. `createServerEnvironmentPlugin()` makes the second.
+
+A module gets a copy when one of these holds for it, or for a module it reaches, a dynamic import included:
+
+- it resolves to another file with the `react-server` condition, as `react` does;
+- it is a client module, or declares an island, a server component or a server function;
+- it is an MDX document that React compiles, which imports React's JSX runtime.
+
+An import of React DOM's renderers, such as `react-dom/server`, counts for nothing, since server components get the module Pages have. Every other module stays the one the Pages use, so a server function shares its database pool with them. The limit: a file that opens a connection and also reaches React, a client module or an island through its imports opens it twice. Keep the connection in a file that reaches none of them. An import of an Ecopages package never gets a copy, since those packages hold what the whole app shares. Only the stand-in below asks for one, of `runtime/flight-renderer`, so that Flight renders with the React of server components.
+
+| Module | What server components get |
+| --- | --- |
+| A `'use client'` file, in the app or in a package | A reference for each export, `export *` and CommonJS included |
+| A file with an island | The file, with a reference in place of each island |
+| Any other copied file | Its own code, with imports resolved the same way |
+
+**Where a file comes from.** `createModuleResolver()` looks for a `react-server` file first. Otherwise it asks the build, so a file of the app that a tsconfig alias or another plugin names gets a copy like any other. The file a linked package has only for browsers is not taken: the browser build must find what the server runs. Imports between installed packages, and those a development compile marks external, are found with the conditions of the runtime. The plugin has `runsFirst`, since the first plugin to answer a resolve wins.
+
+**Installed packages.** Pages leave a compiled package to the runtime. A copy or a stand-in names a file inside it by its path, and that import is left to the runtime as well (`createInstalledPackageExternalPlugin()`). So a file that needs no copy has one instance, and a context provider of a package that a Page renders reaches the package's client components in a part.
+
+**A document is read as what it compiles to.** `readScript()` asks the MDX loader (`compile()`), so an import a remark plugin adds counts, and syntax only a plugin knows is no error. The compile is the one the build uses, from the same cache.
+
+The compiler decides which imports count: one that only types use is gone from its output. A reference to an Eco Component of the app gives the config of the real one (`getClientConfig()`), so the Dependencies of an island stay part of the Page. A module a plugin generates with `build.module()` has no file, so it gets no copy.
+
+**Pages get a stand-in.** In place of a module that declares parts or functions, a Page imports what `createPageStandIn()` writes. It imports the copy, renders it with Flight (`createFlightRuntime()`), and makes HTML of the output with the React of the Page. It also imports and registers the client modules the part can render, as the browser stub does.
+
+**Dependencies.** A Page names the Components its plain modules import, to collect their Dependencies. Past a module that declares a part or a function, up to the next `'use client'` module, those are the copies, since only they render: `importQuery()` of the Integration tells core which. A Component that needs no copy stays the one module.
+
+`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, since the two share private fields. It also refuses a React older than 19.3.1, the first with the fixes for two holes in reading Flight. The app reads only its own Flight output, but that can hold props a visitor chose.
+
+## Two kinds of part
+
+The code calls a declared server component a _part_. `walkServerModule()` follows the names its module uses, by scope, and that decides which kind its parts are. It also follows each server function alone: one whose code makes React elements, with JSX, `createElement` or `cloneElement`, answers with Flight, and any other with JSON unless its module reaches a client module.
+
+|         | Plain part                                                               | Flight part                                                        |
+| ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| When    | Its module reaches no island or client module, and it takes no children and has no `refresh` | Its module reaches one of those, or it takes children or has `refresh`                                                |
+| Server  | Flight renders it, and only the HTML made from that output is sent       | The HTML is sent with the Flight output                            |
+| Browser | Keeps the HTML                                                           | Hydrates it from the Flight output in the document                 |
+
+Both kinds are named in the document by `getServerPartKey()`, 128 bits of the SHA-256 of the id and the props. A visitor may choose the props of one instance, and a shorter hash would let them choose ones that show its output for another. It is written out in `part-key.ts`, since the server and the browser need it while rendering, and Web Crypto only answers later.
+
+Instances with equal props have one key, so after a client navigation each shows the first output in the document. They are not told apart by counting them: React renders an instance again and throws renders away, the browser can render a part the server did not (and leave one out), and streamed content stands at the end of a fetched document, not where it belongs.
+
+A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
+
+A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each after the first in a Suspense boundary.
+
+- **No inline script.** The browser renders the same chain and reads each piece when React hydrates its boundary, so a strict Content Security Policy needs no exception.
+- **Hydration waits for no later element.** A row that answers after the `render` of its part is in a later piece, and hydrating the part waits for it, while React hydrates that piece's element only afterwards. So `DocumentFlight` also reads every piece once the document is parsed. A piece missing by then never arrives: a `Suspense` still waited at the time limit of the server render, or the response was cut off. The console says so, and the stream stays open, so a `Suspense` that waits keeps its fallback and the rest of the page works.
+- **A React Page's output stays with it.** An output is kept until React commits the part, or a render that suspends would read it again at each attempt. A hydrating part's is kept by the element of its first piece, since parts of two Pages can get the same `useId`. One kept by key also records its React Page, by server document and root, and the next lookup from another Page drops it. Islands without a React Page record none, so an output they did not commit stays until a part with its key is committed.
+- **One signal.** A Flight render runs with the signal that stops it as its render signal, so a part another part renders gets it too (`getPartSignal()`), in a refresh and in what a function returns as in a Page.
+- **Binary data.** A piece that is no UTF-8 text is written as base64, with `data-eco-flight-base64` on its element.
+- **Refresh order.** Each output in the browser has the number of the request that asked for it. `showRefreshed()` drops an answer for other props, for another page, or from before the output on show.
+
+## The build
+
+Two plugins read the same declarations:
+
+- **Server: `createServerIdentityPlugin()`.** Gives each part and function its id, the hash of a file and an export name, as an argument after the author's own in the copy, and writes the stand-in for Pages.
+- **Browser: `createBrowserStubPlugin()`.** Replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph.
+
+`readBrowserStub()` makes the stub from the file as its author wrote it. React's [client-graph boundary](/dev/react#client-graph-boundary) loads that stub in place of the module (`replaceBrowserModule`), and the browser plugin does the same for what the boundary does not load, such as a module only another Integration's scripts import. A stub has an empty source map, since the module's map would show the server code.
+
+Neither plugin accepts a declaration it cannot read from a script file, such as one in MDX or in a module a plugin generates (`assertDeclaresNothing()`).
+
+### Keeping the server package out of the browser
+
+`createServerImportGuardPlugin()` refuses `@ecopages/react/server` in browser code, in a build and in development, with the option on or off.
+
+- **Option on.** It sees a module after the stubs are in place, so what still imports the package would send server code to the browser. The error names the importing file.
+- **Option off.** React's boundary and the plugin also read a module as its author wrote it, because taking out server-only code can remove a whole function with its import. That check knows only a direct import of the package.
+- **Alias, `require()`, installed package.** These fail at the package's own entry, but only when the import survives the client-graph boundary. A function declared through an alias or a re-export of the package next to a `.server` or `node:` import still becomes `undefined` in the browser script.
+- **Type-only imports** pass.
+
+### Production
+
+- **Where functions are found.** `functionRoots()` names the app's sources and each linked package, and one rule says which of their files count: no test file, hidden folder or `node_modules`, and a `dist` folder only when the package's `exports`, `main` or `module` point into it. The registry lists by that rule, and `assertDeclaredInApp()` refuses a callable declaration outside it.
+- `writeFunctionRegistry()` writes a module that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`, so it is part of the server graph.
+- After the browser build, `browserBuilt()` first runs `assertNoServerCode()`, which fails the build when a written script still holds a declaration as its author wrote it.
+- `writeCallableFunctions()` then looks for each id in the written scripts. A function no script names is not callable, and production answers `404`.
+- Development has no finished scripts, so it answers for every declared function.
+
+## Lazy triggers in Flight output
+
+A Flight render puts nothing on or around the content of a Component with a [lazy script](/dev/islands-hydration#lazy-triggers): the browser renders the same output again and would not match it. Its `wrapContent` returns a client reference around the content, `LazyTrigger`, registered as `Slot` is.
+
+| Where | What the reference does |
+| --- | --- |
+| HTML of a Page | `LazyTriggerHtml` (`runtime/lazy-trigger.ts`) puts the trigger on the content as the React renderer does for any Component, so `placeLazyTriggers()` finishes it |
+| Browser | `LazyTrigger` (`runtime/lazy-trigger-browser.ts`) returns its children in a Fragment with a ref, and sets the attribute on the first element React made. It adds no element |
+
+- **Two render contexts.** A part rendered with a Page runs in the context of the React renderer, so the server half passes `wrapInsideFlight` to it. A refresh and a server function have no Page, so `respond()` opens a context of its own.
+- **Which wrapper.** The Flight output holds the trigger id only. The server keeps the rest, which names the file of the Component.
+- **Elements React adds later.** The Fragment ref tells an observer of each new element, so the trigger follows the content across a refresh. The injector watches the document for it.
+- **A trigger the Page does not list.** The injector map holds the triggers the Page's dependencies reach. The browser half warns once when it places another.
+
+## Components of another Integration
+
+`refuseForeignComponent()` (`runtime/foreign-component.ts`) fails a Component of another Integration that a server render calls. Core places such a Component by putting its markup into the finished HTML of a Page. A Flight render makes no HTML, and a server function has no Page.
+
+- **What counts as a server render.** Every Flight render, that of a part sent as HTML only included (`inside-flight.ts`).
+- **Where it is asked.** The foreign-child runtime of `ReactRenderer`, for a part a Page renders, and the render context `respond()` opens, for a refresh and a server function.
+- **Children of the Page.** They are no part of the server render, so a Component among them is placed as anywhere else. The HTML render of the Page waits for the Flight output of a part, so `leaveFlight()` writes that output from outside the Flight render; else the Page would go on, children included, as if inside it.
+- **Flight text holds no token.** `encodeFlightText()` writes no `<` and no `__`, so neither the end of the script element nor the token of a Foreign Child is in it, and nothing is put into it afterwards.
+
+## Browser code in a server component
+
+A part never runs in the browser, so a hook such as `useState` or an event handler in it is an error. Two places find one:
+
+1. `walkServerModule()` reads the source during the build and names the file and line. It covers a hook of React, a browser export of an Ecopages package (`BROWSER_EXPORTS`, such as `useRouter` or `ClientOnly`) and a handler on an HTML element in the app's own code. A new export of that kind goes into the list. `useId`, `useMemo`, `useCallback` and `use` work in a server component.
+2. The Flight renderer refuses what no build can read: spread props, installed packages, and a branch only some requests take. `explainServerError()` adds the component and the fix to React's message. The Page fails, in production too.
+
+## A call
+
+`POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when a browser script can call a function or refresh a part (`serverRequirements`, from the list `browserBuilt()` made). The order is fixed, and nothing the caller sent is read before the guard allows it:
+
+1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
+2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
+3. `middleware` runs. It holds a guard, or `anyone`.
+4. The body is read and `input` validated. The browser stub refused, before the request, input that JSON drops or changes (`findLostInJson()`), and the call's input type, `Sent<T>`, makes it a type error. Without `input`, the handler gets a request whose body fails with a `413` past `maxBodySize`, since a body sent in chunks declares no size.
+5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
+
+One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.
+
+In the browser, `callServerFunction()` (`runtime/call-server.ts`) also drops the pages the routers keep ([HTML cache](/dev/navigation#html-cache)). A refresh posts with `postToServer()`, which does not.
+
+**What a part throws on a Page.** React gives the HTML renderer a copy of the error, with a `digest` and no class, and in production no message. So `keepThrownError()` keeps the original beside the signal of the render, and `renderReactHtml()` and `streamReactHtml()` look it up by the digest and reject with it. A redirect or a 404 therefore leaves a part as it leaves a Page. The entry goes with the signal, so nothing is cleaned up.
+
+The Flight render logs what a part threw, with its digest, because the browser may meet the digest later, in an element a client component did not show at first. A redirect or a 4xx is information there and anything else an error (`shouldLogPageFailure()`). The HTML render reports a late error to core too, since a cached Page fails on it. It marks a failure of a part `isLogged`, so core does not log it again, and leaves the mark off a redirect or a 4xx in a `<Suspense>` boundary, for which core or `renderReactHtml()` warns: the visitor gets the fallback instead. The target of a redirect stays out of the log, because its query can hold a token.
+
+**Where an error of a call ends up.** A refused request and an error of the part's own `render` are the root of the Flight output, so `refresh()` rejects and the part keeps what it shows. An error of a component inside it, a nested server component too, is a later row of an answer with status `200`. `refresh()` resolves, and React throws the error as it renders that row. The part has no error boundary of its own, so without one of the app's around it the Page loses its React root.
+
+A function without a guard throws when its module is evaluated, so it fails the build. A module that no Page imports statically was not evaluated by then, and `checkUnseenFunctions()` loads it before the server listens.

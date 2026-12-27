@@ -1,3 +1,4 @@
+import type { JsonValue } from '../../types/generated-file.ts';
 import type { EcoBuildPlugin } from './build-types.ts';
 
 /** A single artifact emitted by the build backend. */
@@ -75,7 +76,10 @@ export interface BuildFailure {
 	success: false;
 	/** The errors of the build. */
 	logs: BuildLog[];
-	/** The files its plugins declared with `addWatchFile` before it failed; a fix may be in any of them. */
+	/**
+	 * The files outside `node_modules` it read before it failed, and those its plugins declared with `addWatchFile`; a
+	 * fix may be in any of them.
+	 */
 	watchFiles?: string[];
 }
 
@@ -172,6 +176,14 @@ export interface BuildOptions {
 	 */
 	stylesheets?: BuildStylesheets;
 	/**
+	 * How the build loads the asset files its modules import, such as images; without it, importing one fails.
+	 *
+	 * @remarks
+	 * Server and browser requests set it from the Processors of the app that implement `loadAsset`, so both environments
+	 * give an import the same value.
+	 */
+	assets?: BuildAssets;
+	/**
 	 * Builds each `new Worker(new URL('./x.ts', import.meta.url), { type: 'module' })`, and the same with
 	 * `SharedWorker`, as its own entry and points the URL at the emitted file. Browser builds only; defaults to `true`.
 	 *
@@ -179,8 +191,15 @@ export interface BuildOptions {
 	 * The dev transform server sets `false`: it compiles one module at a time and points the URL at its own module URL.
 	 */
 	workerEntries?: boolean;
-	/** Fails the build when a module it bundles is a file the dev server never serves (`createDeniedFileGuardPlugin`). */
-	refuseDeniedFiles?: boolean;
+	/**
+	 * Fails the build when its code reads an export that needs a server-only import. Browser builds only; defaults to
+	 * `true`.
+	 *
+	 * @remarks
+	 * The dev transform server sets `false`: it compiles one module at a time, so it never sees another module use the
+	 * export, only the code React Refresh adds beside it.
+	 */
+	serverOnlyExportGuard?: boolean;
 	/** Lets resolve hooks read and replace import attributes. */
 	importAttributes?: boolean;
 	/**
@@ -250,13 +269,39 @@ export interface BuildStylesheets {
 	 */
 	compileModule(file: string): Promise<{ code: string; dependencies?: readonly string[] }>;
 	/**
-	 * Receives the error for a package module's own side-effect stylesheet import in a browser build, which then loads
-	 * an empty module. Without it, that error fails the build.
+	 * Receives each stylesheet import that no Page delivers, which then loads as a module without its CSS. Without it,
+	 * the error fails the build.
 	 *
 	 * @remarks
-	 * Development requests set it, so `ecopages dev` warns about such a package instead of stopping.
+	 * Development requests set it, so `ecopages dev` warns about such an import instead of stopping. Server requests of
+	 * a production build set it too, and check again once every Page's stylesheets are known.
 	 */
-	reportUndeliverable?(error: Error): void;
+	reportUndeliverable?(error: Error, stylesheetImport: UndeliverableStylesheetImport): void;
+}
+
+/** A stylesheet import that no Page was known to deliver when its build ended. */
+export interface UndeliverableStylesheetImport {
+	/** The module that imports the stylesheet. */
+	readonly importer: string;
+	/** The stylesheet's file, or `undefined` when the import resolves to none. */
+	readonly stylesheet?: string;
+	/** Whether a Page delivers it by now. In development, a Page is known only once it is compiled. */
+	reachesPage(): boolean;
+}
+
+/**
+ * The asset files the modules of one build request may import, and how to load one.
+ *
+ * @remarks
+ * Only `extensions` is part of the request identity: `loads` and `load` are the same for every request of the app.
+ */
+export interface BuildAssets {
+	/** The lowercase, dotted extensions the files `load` takes have. */
+	readonly extensions: readonly string[];
+	/** Whether {@link load} takes `file`: a Processor may take only some files of an extension. */
+	loads(file: string): boolean;
+	/** Returns the default export of the module that stands for `file`. */
+	load(file: string): Promise<JsonValue>;
 }
 
 /** Compilation environment, independent of the build queue's scheduling lane. */

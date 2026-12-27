@@ -13,13 +13,15 @@ import { FileSystemServerResponseFactory } from '../http/fs-server-response-fact
 import { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import { ServerRouteHandler } from './server-route-handler.ts';
 import { createRenderContext } from './render-context.ts';
-import { ApiRequestPipeline, type ApiRoutes } from '../http/api-request-pipeline.ts';
+import { ApiRequestPipeline, type ApiRoutes, type ServedRoute } from '../http/api-request-pipeline.ts';
 import {
 	EndpointRouteHandler,
 	findExplicitRoutesOnEndpoints,
 	type EndpointRequestContext,
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
+import { findAppRoutesOnIntegrationRoutes } from '../http/integration-routes.ts';
+import { findRoutesWithoutWildcardMiddleware } from '../http/lost-guards.ts';
 import { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { renderRuntimeBaseUrlFiles } from './runtime-base-url-files.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -34,7 +36,6 @@ import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
 import type { CacheStore } from '../../../types/cache-types.ts';
 import type {
-	ApiHandler,
 	CacheInvalidator,
 	ErrorHandler,
 	RenderContext,
@@ -78,6 +79,7 @@ export class ServerRequestPipeline {
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
+	private explicitStaticRouteMatcher: ExplicitStaticRouteMatcher | undefined;
 	protected readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private sharedPageCacheService: PageCacheService | null | undefined;
 	/**
@@ -91,7 +93,7 @@ export class ServerRequestPipeline {
 	/** The build files a production start serves from memory ({@link renderRuntimeBaseUrlFiles}). */
 	private readonly runtimeBaseUrlFiles = new Map<string, Buffer>();
 	/** Warnings already logged, so a dev route refresh repeats none of them. */
-	private readonly loggedEndpointWarnings = new Set<string>();
+	private readonly loggedRouteWarnings = new Set<string>();
 
 	public constructor(options: ServerRequestPipelineOptions) {
 		this.appConfig = options.appConfig;
@@ -163,18 +165,24 @@ export class ServerRequestPipeline {
 	public async initializeRouteHandling(options: {
 		staticRoutes: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
-		apiHandlers: readonly ApiHandler[];
+		apiHandlers: readonly ServedRoute[];
 	}): Promise<void> {
 		this.ensureRouteRendererFactory();
 		await this.initSharedRouter();
-		this.warnExplicitRoutesOnEndpoints(options.apiHandlers);
+		this.warnSharedRoutes(options.apiHandlers);
 		this.configureResponseHandlers(options);
 	}
 
-	private warnExplicitRoutesOnEndpoints(apiHandlers: readonly ApiHandler[]): void {
-		for (const warning of findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes)) {
-			if (!this.loggedEndpointWarnings.has(warning)) {
-				this.loggedEndpointWarnings.add(warning);
+	private warnSharedRoutes(apiHandlers: readonly ServedRoute[]): void {
+		const appRoutes = apiHandlers.filter(({ integration }) => integration === undefined);
+		const warnings = [
+			...findAppRoutesOnIntegrationRoutes(apiHandlers),
+			...findRoutesWithoutWildcardMiddleware(appRoutes),
+			...findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes),
+		];
+		for (const warning of warnings) {
+			if (!this.loggedRouteWarnings.has(warning)) {
+				this.loggedRouteWarnings.add(warning);
 				appLogger.warn(warning);
 			}
 		}
@@ -193,7 +201,7 @@ export class ServerRequestPipeline {
 	public createWatchRefreshCallback(options: {
 		staticRoutes: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
-		apiHandlers: readonly ApiHandler[];
+		apiHandlers: readonly ServedRoute[];
 		onRoutesReady?: () => Promise<void> | void;
 		onError?: (error: Error) => Promise<void> | void;
 	}): () => Promise<void> {
@@ -295,6 +303,7 @@ export class ServerRequestPipeline {
 		);
 
 		this.fileSystemResponseMatcher = fileSystemResponseMatcher;
+		this.explicitStaticRouteMatcher = explicitStaticRouteMatcher;
 		this.routeHandler = new ServerRouteHandler({
 			router: this.router,
 			fileSystemResponseMatcher: this.fileSystemResponseMatcher,
@@ -302,6 +311,26 @@ export class ServerRequestPipeline {
 			generatedFileRouteHandler: this.generatedFileRouteHandler,
 			explicitStaticRouteMatcher,
 		});
+	}
+
+	/**
+	 * Whether a `GET` of `sitePathname` matches an app handler, an endpoint file, a Page or an `app.static()` view.
+	 *
+	 * @remarks
+	 * Preview asks this to explain a 404, so it only matches paths and loads no module. A path that does not decode
+	 * matches nothing.
+	 */
+	public matchesAppRoute(url: URL, sitePathname: string, apiRoutes: ApiRoutes): boolean {
+		let requestPath: RequestPath;
+		try {
+			requestPath = createRequestPath(sitePathname);
+		} catch {
+			return false;
+		}
+		if (this.apiRequestPipeline.match(new Request(url), apiRoutes, requestPath.segments)) return true;
+		if (this.explicitStaticRouteMatcher?.match(requestPath.segments)) return true;
+		const role = this.router.matchPath(requestPath, url.searchParams)?.templateRoute.role;
+		return role === 'endpoint' || role === 'page';
 	}
 
 	private createSharedResponseHandlerDependencies(
@@ -317,6 +346,7 @@ export class ServerRequestPipeline {
 			router: this.router,
 			routeRendererFactory: this.routeRendererFactory,
 			errorPageLoaders,
+			readGeneratedFile: (pathname) => this.generatedFileRouteHandler.readFile(pathname),
 			fileSystemResponseFactory,
 			watchMode: this.watchMode,
 			memoryFiles: this.runtimeBaseUrlFiles,

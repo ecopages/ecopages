@@ -135,8 +135,8 @@ const LAUNCH_PLAN_MODES = new Set(['preview', 'start', 'types']);
  * @param {string[]} args - Arguments forwarded to the entry file.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
- * @param {'preview' | 'start' | 'types'} [launchMode] - The CLI command mode, `start` by default.
- * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object }}
+ * @param {string} [launchMode] - The CLI command mode: `preview`, `start` (the default) or `types`.
+ * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: NodeJS.ProcessEnv, env: NodeJS.ProcessEnv }}
  * @throws {Error} When `launchMode` is `start` and no single bundle can be selected, or names another command.
  */
 
@@ -230,7 +230,7 @@ function createSourceLaunchPlan(runtime, entryFile, args, envOverrides, env) {
  * @param {string[]} args - Entry flags for the app, such as `--keep-going`; the mode goes in `ECOPAGES_MODE`.
  * @param {object} options - CLI options (nodeEnv, runtime, port, etc.).
  * @param {string} entryFile - Path to the entry file (default: `app.ts`).
- * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: object, env: object, entryDir: string }}
+ * @returns {{ runtime: string, command: string, commandArgs: string[], envOverrides: NodeJS.ProcessEnv, env: NodeJS.ProcessEnv, entryDir: string }}
  */
 export function createServerGraphLaunchPlan(args, options, entryFile) {
 	const resolvedOptions = options ?? {};

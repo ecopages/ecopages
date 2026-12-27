@@ -5,8 +5,6 @@ import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-
 import { entries, getEntry } from 'ecopages:content/posts';
 import { loadComponent } from 'ecopages:content/posts/component';
 import { getEntryDependencies } from 'ecopages:content/posts/server';
-import { resolvePostImage } from '@/content/post-image';
-import type { PostEntry } from '@/content/posts';
 import { BaseLayout } from '@/layouts/base-layout';
 import './post.css';
 
@@ -16,7 +14,7 @@ export default eco.page({
 	layout: BaseLayout,
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => ({
-		entry: getEntry(params.slug as string) as PostEntry,
+		entry: getEntry(params.slug as string),
 	}),
 	dependencies: async ({ props }) => await getEntryDependencies(props.entry.slug),
 	metadata: ({ props: { entry } }) => ({
@@ -33,7 +31,7 @@ export default eco.page({
 				<article className="post-article prose">
 					<h1>{entry.title}</h1>
 					<EcoImage
-						{...resolvePostImage(entry.image)}
+						src={entry.image}
 						alt={entry.title}
 						className="post-image-float"
 						data-view-transition={`hero-image-${entry.slug}`}

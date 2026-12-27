@@ -5,7 +5,7 @@ import { RouterLayout } from '../../layouts/router-layout.react';
 
 export default eco.page<{}, ReactNode>({
 	layout: RouterLayout,
-	metadata: () => ({ title: 'Router first' }),
+	metadata: () => ({ title: 'Router first', description: 'Router first' }),
 	render: () => (
 		<main>
 			<h1>router-first</h1>

@@ -18,7 +18,7 @@ export default eco.page<{}, JsxRenderable>({
 				Ecopages is an open-source web framework for building HTML-first multi-page applications in TypeScript.
 				Pages are rendered to static HTML at build time by default, and interactive islands, request-time
 				rendering and incremental static regeneration are opt-in. It ships integrations for Ecopages JSX, React,
-				Lit, KitaJS and MDX.
+				Solid, Lit, KitaJS and MDX.
 			</p>
 			<p>
 				The project is created and maintained by Andrea Zanenghi and developed in the open in the Ecopages

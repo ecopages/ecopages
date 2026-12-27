@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig, IClientBridge } from '../../config/internal-types.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import type { StylesheetInvalidation } from '../../plugins/processor.ts';
+import type { ProcessorAssetCapability, StylesheetInvalidation } from '../../plugins/processor.ts';
 import { InliningProcessor } from '../../__fixtures__/stylesheets/inlining-processor.ts';
 import { ScopingProcessor } from '../../__fixtures__/stylesheets/scoping-processor.ts';
 import { DevelopmentStylesheetService } from './development-stylesheet.service.ts';
@@ -112,6 +112,24 @@ describe('DevelopmentStylesheetService', () => {
 		expect(persisted('styles/main.css')).toContain('--c: red');
 		expect(service.version(old)).toBeUndefined();
 	});
+
+	it.each(['pcss', 'postcss'])(
+		'rebuilds the importer of a .%s partial that is created or edited',
+		async (extension) => {
+			const main = write('src/styles/main.css', `@import './tokens.${extension}';\n`);
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const service = await createService();
+			await service.prewarm();
+			const { bridge } = createBridge();
+
+			const tokens = write(`src/styles/tokens.${extension}`, ':root { --c: red; }\n');
+			expect(await service.applyChanges({ created: [tokens], changed: [], deleted: [] }, bridge)).toEqual([main]);
+
+			write(`src/styles/tokens.${extension}`, ':root { --c: blue; }\n');
+			expect(await service.applyChanges(changed(tokens), bridge)).toEqual([main]);
+			expect(persisted('styles/main.css')).toContain('--c: blue');
+		},
+	);
 
 	it('shows the error of a stylesheet whose partial is deleted', async () => {
 		const main = write('src/styles/main.css', "@import './base.css';\n");
@@ -334,6 +352,32 @@ describe('DevelopmentStylesheetService', () => {
 
 			expect(processor.received).toEqual([[page]]);
 			expect(restyled.sort()).toEqual(rebuilt.map((name) => files[name as keyof typeof files]).sort());
+		},
+	);
+
+	it.each(['css', 'pcss'])(
+		'rebuilds a stylesheet that a .%s one only references when a content change invalidates all',
+		async (extension) => {
+			const theme = write('src/styles/theme.css', '.theme {}\n');
+			const card = write(`src/styles/card.${extension}`, "@reference './theme.css';\n");
+			const processor = new (class extends InvalidatingProcessor {
+				override getAssetCapabilities(): ProcessorAssetCapability[] {
+					return [{ kind: 'stylesheet', extensions: ['.css', '.pcss'] }];
+				}
+				override async transformStylesheet(css: string, file: string) {
+					return { css, dependencies: file === card ? [theme] : [] };
+				}
+			})('all');
+			const service = await createService(processor);
+			await service.prewarm();
+			write('src/styles/theme.css', '.theme { color: red; }\n');
+
+			const restyled = await service.applyChanges(
+				changed(path.join(rootDir, 'src/pages/index.tsx')),
+				createBridge().bridge,
+			);
+
+			expect(restyled).toEqual([theme]);
 		},
 	);
 

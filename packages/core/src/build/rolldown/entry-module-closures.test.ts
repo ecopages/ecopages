@@ -19,6 +19,12 @@ describe('normalizeClosureModuleId', () => {
 		);
 	});
 
+	it('lists a module whose id has a query under its file', () => {
+		expect(normalizeClosureModuleId('/app/src/notes.mdx?raw', { known: true, root: '/app', windows: false })).toBe(
+			resolveBuildEntryPath('/app/src/notes.mdx', '/app'),
+		);
+	});
+
 	it('keeps a virtual id and an id without module info as they are', () => {
 		expect(normalizeClosureModuleId('\0virtual', { known: true, root: '/app', windows: false })).toBe('\0virtual');
 		expect(normalizeClosureModuleId('react', { known: false, root: '/app', windows: false })).toBe('react');

@@ -152,6 +152,7 @@ describe('IntegrationPlugin', () => {
 			getDefaultContext: vi.fn(),
 			handleFileChanges: vi.fn(),
 			reportBuildError: vi.fn(),
+			updatesPage: vi.fn(() => true),
 			appliesInPlaceOnForeignPages: vi.fn(() => false),
 		} satisfies IHmrManager;
 		const strategy = { matches: vi.fn(() => false), process: vi.fn(), priority: 10, type: 'integration' } as any;

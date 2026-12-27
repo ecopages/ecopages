@@ -10,7 +10,7 @@ import type {
 
 type PendingRender = {
 	resolve: (result: LitStaticRenderResult) => void;
-	reject: (error: Error) => void;
+	reject: (thrown: Error | Response) => void;
 };
 
 const workerShutdownTimeoutMs = 30_000;

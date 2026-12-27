@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
+import browserslist from 'browserslist';
 import postcss from 'postcss';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { PostCssProcessorPlugin } from '../plugin';
@@ -102,6 +103,31 @@ describe('Presets Verification', () => {
 
 		expect(result).toContain('appearance:none');
 	});
+
+	test.each([
+		['v3', () => tailwindV3Preset()],
+		['v4', () => tailwindV4Preset({ referencePath: tailwindReferencePath })],
+	])(
+		'Tailwind %s preset reads the Browserslist config of the app, not of the working directory',
+		async (_, create) => {
+			const configPath = path.join(tailwindAppDir, '.browserslistrc');
+			const process = async (dir: string) =>
+				PostCssProcessor.processStringOrBuffer(cssToPrefix, {
+					plugins: Object.values(create().plugins ?? {}),
+					filePath: path.join(dir, 'style.css'),
+				});
+			writeFileSync(configPath, 'chrome 120\n');
+			browserslist.clearCaches();
+
+			try {
+				expect(await process(path.dirname(tailwindReferencePath))).not.toContain('-webkit-user-select');
+				expect(await process(outputDir)).toContain('-webkit-user-select:none');
+			} finally {
+				rmSync(configPath);
+				browserslist.clearCaches();
+			}
+		},
+	);
 
 	test('Tailwind v3 preset should support nesting', async () => {
 		const { plugins } = tailwindV3Preset();

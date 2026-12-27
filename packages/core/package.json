@@ -44,22 +44,22 @@
 		"@clack/prompts": "^1.9.0",
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.3.0",
-		"@ecopages/scripts-injector": "^0.1.6",
+		"@ecopages/scripts-injector": "^0.2.0",
 		"@jridgewell/remapping": "^2.3.5",
 		"@standard-schema/spec": "^1.1.0",
 		"@standard-schema/utils": "^0.3.0",
 		"magic-string": "^1.5.2",
+		"npm-ws": "npm:ws@^8.23.4",
 		"oxc-parser": "^0.163.0",
 		"oxc-resolver": "^11.25.0",
-		"rolldown": "^1.5.1",
-		"ws": "^8.23.4"
+		"rolldown": "^1.5.1"
 	},
 	"devDependencies": {
 		"@ecopages/dev-toolbar": "workspace:*",
 		"@ecopages/testing": "workspace:*",
 		"@jridgewell/trace-mapping": "^0.3.31",
 		"@tanstack/react-query": "^5.108.9",
-		"@types/ws": "^8.18.2",
+		"@types/npm-ws": "npm:@types/ws@^8.18.2",
 		"arktype": "^3.0.11",
 		"tailwindcss": "^3.4.19",
 		"valibot": "^1.6.0",
@@ -99,6 +99,26 @@
 			"import": "./src/integration/build.ts",
 			"types": "./src/integration/build.ts",
 			"default": "./src/integration/build.ts"
+		},
+		"./integration/browser-graph": {
+			"import": "./src/integration/browser-graph.ts",
+			"types": "./src/integration/browser-graph.ts",
+			"default": "./src/integration/browser-graph.ts"
+		},
+		"./internal/build": {
+			"import": "./src/internal/build.ts",
+			"types": "./src/internal/build.ts",
+			"default": "./src/internal/build.ts"
+		},
+		"./internal/client": {
+			"import": "./src/internal/client.ts",
+			"types": "./src/internal/client.ts",
+			"default": "./src/internal/client.ts"
+		},
+		"./internal/server": {
+			"import": "./src/internal/server.ts",
+			"types": "./src/internal/server.ts",
+			"default": "./src/internal/server.ts"
 		},
 		"./processor": {
 			"import": "./src/processor.ts",

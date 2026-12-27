@@ -3,7 +3,7 @@
  * @module
  */
 import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } from '@ecopages/core';
-import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
+import type { ContentWrapper, RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
 import {
 	awaitForeignChildren,
 	createIntegrationRenderer,
@@ -12,6 +12,7 @@ import {
 	waitForContent,
 } from '@ecopages/core/integration';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
+import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 import type { LitStaticRenderSession } from './lit-static-render-session.ts';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import {
@@ -70,10 +71,27 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 					integrationName: LIT_PLUGIN_NAME,
 				};
 			},
+			wrapContent: wrapLitContent,
 			normalizeForeignChildProps: awaitForeignChildren,
 		};
 	},
 );
+
+const STARTS_WITH_ELEMENT = /^\s*<[a-z]/i;
+
+/**
+ * @remarks
+ * A string that starts with an element is markup, as the JSX of Kita returns in a `.lit.tsx` file, and stays a string, since the JSX
+ * around it takes no template of Lit. Any other string stays as it is: text has no element for the trigger, and the
+ * token of a Foreign Child works in a template of Lit and in the JSX of Kita, but no wrapper does in both.
+ */
+function wrapLitContent(content: unknown, { tag, attributes }: ContentWrapper): unknown {
+	const written = Object.entries(attributes).map(([name, value]) => ` ${name}="${value}"`);
+	const openTag = `${tag}${written.join('')}`;
+	if (typeof content === 'string')
+		return STARTS_WITH_ELEMENT.test(content) ? `<${openTag}>${content}</${tag}>` : content;
+	return staticHtml`<${unsafeStatic(openTag)}>${content}</${unsafeStatic(tag)}>`;
+}
 
 export type LitRenderer = InstanceType<typeof LitRenderer>;
 

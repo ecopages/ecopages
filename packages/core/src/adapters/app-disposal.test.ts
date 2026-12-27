@@ -43,6 +43,14 @@ function createTestApp(runtimeHost: RuntimeHost, createServerAdapter: () => Prom
 	);
 }
 
+/** An app started from a build, which handles the stop signals. */
+function createSignalApp(runtimeHost: RuntimeHost, adapter: NodeServerAdapter): EcopagesApp {
+	return new EcopagesApp(
+		{ appConfig: disposalAppConfig(), cliArgs: defaultCliArgs, serverBundleDir: '/app/dist/server' },
+		{ runtimeHost, createServerAdapter: async () => adapter },
+	);
+}
+
 describe('createApp async disposal', () => {
 	it('cleans up with await using at scope exit', async () => {
 		const app = await createApp({ appConfig: {} as never });
@@ -359,7 +367,7 @@ describe('EcopagesApp onStop', () => {
 		start = true,
 		dev,
 	}: {
-		pageCache?: { waitForInFlightRegenerations(): Promise<void> };
+		pageCache?: { waitForRenders(): Promise<void> };
 		dispose?: () => Promise<void>;
 		start?: boolean;
 		dev?: { restart?: (reason: string) => void; exitForRestart: () => void };
@@ -406,7 +414,7 @@ describe('EcopagesApp onStop', () => {
 		const rebuilt = Promise.withResolvers<void>();
 		const { app, steps } = createRecordingApp({
 			pageCache: {
-				waitForInFlightRegenerations: async () => {
+				waitForRenders: async () => {
 					await rebuilt.promise;
 					steps.push('rebuild');
 				},
@@ -440,6 +448,54 @@ describe('EcopagesApp onStop', () => {
 		await app.start();
 		await app.stop();
 		expect(close).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		['the adapter initializes', { initialize: () => Promise.reject(new Error('setup failed')) }, {}],
+		['the port is bound', {}, { start: () => Promise.reject(new Error('setup failed')) }],
+		['the Integrations start', { completeInitialization: () => Promise.reject(new Error('setup failed')) }, {}],
+	])(
+		'gives the signals back when the start fails while %s, and leaves the callbacks to stop()',
+		async (_when, failing, failingHost) => {
+			const runtimeHost: RuntimeHost = {
+				start: vi.fn().mockResolvedValue({} as NodeHttpServer),
+				stop: vi.fn().mockResolvedValue(undefined),
+				getOrigin: vi.fn().mockReturnValue('http://localhost:3000'),
+				...failingHost,
+			};
+			const app = createSignalApp(runtimeHost, Object.assign(createMockServerAdapter(), failing));
+			const close = vi.fn();
+			app.onStop(close);
+			const listeners = process.listenerCount('SIGTERM');
+
+			await expect(app.start()).rejects.toThrow('setup failed');
+			expect(process.listenerCount('SIGTERM')).toBe(listeners);
+			expect(close).not.toHaveBeenCalled();
+
+			await app.stop();
+			await app.stop();
+			expect(close).toHaveBeenCalledOnce();
+		},
+	);
+
+	it('answers the stop signals again after a start that waited for a stop', async () => {
+		const runtimeHost: RuntimeHost = {
+			start: vi.fn().mockResolvedValue({} as NodeHttpServer),
+			stop: vi.fn().mockResolvedValue(undefined),
+			getOrigin: vi.fn().mockReturnValue('http://localhost:3000'),
+		};
+		const app = createSignalApp(runtimeHost, createMockServerAdapter());
+		const listeners = process.listenerCount('SIGTERM');
+
+		await app.start();
+		expect(process.listenerCount('SIGTERM')).toBe(listeners + 1);
+		const stopped = app.stop();
+		await app.start();
+		await stopped;
+		expect(process.listenerCount('SIGTERM')).toBe(listeners + 1);
+
+		await app.stop();
+		expect(process.listenerCount('SIGTERM')).toBe(listeners);
 	});
 
 	it('runs the callbacks when the stop comes while the app starts', async () => {
@@ -497,10 +553,10 @@ describe('EcopagesApp onStop', () => {
 		},
 	);
 
-	it('runs the callbacks though a page rebuild does not end within 6 seconds, and warns about it', async () => {
+	it('runs the callbacks though a page render does not end within 6 seconds, and warns about it', async () => {
 		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const { app } = createRecordingApp({
-			pageCache: { waitForInFlightRegenerations: () => new Promise(() => {}) },
+			pageCache: { waitForRenders: () => new Promise(() => {}) },
 		});
 		const close = vi.fn();
 		app.onStop(close);
@@ -514,13 +570,13 @@ describe('EcopagesApp onStop', () => {
 		await stopped;
 
 		expect(close).toHaveBeenCalledOnce();
-		expect(warned).toHaveBeenCalledExactlyOnceWith('The stop goes on, but a page rebuild did not finish.');
+		expect(warned).toHaveBeenCalledExactlyOnceWith('The stop goes on, but a page render did not finish.');
 	});
 
 	it('does not warn when no page is being rebuilt, though the open requests used up the 6 seconds', async () => {
 		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const { app, stop } = createRecordingApp({
-			pageCache: { waitForInFlightRegenerations: async () => {} },
+			pageCache: { waitForRenders: async () => {} },
 		});
 		stop.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 6_000)));
 		await app.start();

@@ -19,14 +19,14 @@ const chrome = devices['Desktop Chrome'];
 type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
 
 /**
- * Opens every template: from its production build, and also in development when it uses React, whose hydration differs
- * between the two. The production build also has every page checked for its width and its contrast.
+ * Opens every template: from its production build, and also in development when it uses React or Solid, whose hydration
+ * differs between the two. The production build also has every page checked for its width and its contrast.
  *
  * @remarks
  * The projects come from the template manifest, so a new template is tested without a change here.
  */
 const templateProjects = readTemplateManifest().templates.flatMap((template) => {
-	const serves = template.integrations.includes('react')
+	const serves = template.integrations.some((integration) => ['react', 'solid'].includes(integration))
 		? (['dev', 'moved-start'] as const)
 		: (['moved-start'] as const);
 	return serves.map((serve): AppProject => ({
@@ -335,6 +335,71 @@ const projects: AppProject[] = [
 		},
 	},
 	{
+		name: 'react-server-dev-e2e',
+		testMatch: 'playground/react-server/e2e/*.dev.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/react-server',
+				linkOutside: ['playground-react-server-shared'],
+				install: ['playground-react-server-kit'],
+			},
+		},
+	},
+	{
+		name: 'react-server-start-e2e',
+		testMatch: 'playground/react-server/e2e/*.start.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/react-server',
+				serve: 'moved-start',
+				install: ['playground-react-server-kit'],
+			},
+		},
+	},
+	{
+		name: 'react-server-bun-start-e2e',
+		testMatch: 'playground/react-server/e2e/*.start.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/react-server',
+				serve: 'moved-start',
+				runtime: 'bun',
+				install: ['playground-react-server-kit'],
+			},
+		},
+	},
+	...(['dev', 'moved-start'] as const).map((serve): AppProject => ({
+		name: `react-server-no-router-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+		testMatch: 'playground/react-server/e2e/*.plain.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'playground/react-server', serve, env: { DEMO_ROUTER: 'off' } },
+		},
+	})),
+	{
+		name: 'react-islands-html-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.html.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/react-islands',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_REACT_ROUTER: 'true', ECOPAGES_E2E_REACT_HTML: 'true' },
+			},
+		},
+	},
+	{
 		name: 'react-streaming-dev-e2e',
 		testMatch: 'e2e/fixtures/react-streaming/react-streaming.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -354,6 +419,58 @@ const projects: AppProject[] = [
 		name: 'react-streaming-bun-start-e2e',
 		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4652' },
+	},
+	{
+		name: 'solid-start-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
+	},
+	{
+		name: 'solid-start-bun-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
+	},
+	{
+		name: 'solid-dev-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign,.islands}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid' } },
+	},
+	{
+		name: 'solid-static-start-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/solid',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' },
+			},
+		},
+	},
+	{
+		name: 'solid-static-dev-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static{,.dev}.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'e2e/fixtures/solid', env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' } },
+		},
+	},
+	{
+		name: 'solid-only-start-e2e',
+		testMatch: 'e2e/fixtures/solid-only/solid-only.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid-only', serve: 'moved-start' } },
+	},
+	{
+		name: 'solid-only-dev-e2e',
+		testMatch: 'e2e/fixtures/solid-only/solid-only{,.dev}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid-only' } },
 	},
 	{
 		name: 'recipe-wasm-threads-dev-e2e',

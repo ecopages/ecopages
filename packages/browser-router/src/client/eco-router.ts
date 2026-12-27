@@ -11,7 +11,14 @@ import {
 	recoverPendingNavigationHref,
 	type EcoPendingNavigationIntent,
 } from '@ecopages/core/client';
-import { getNavigableHrefFromClick, getNavigableHrefFromSubmit } from '@ecopages/core/client';
+import {
+	type EcoFragmentClick,
+	getFragmentClick,
+	getLinkNavigationDecision,
+	getNavigableHrefFromClick,
+	getNavigableHrefFromSubmit,
+	isFragmentPopState,
+} from '@ecopages/core/client';
 import { decideQueuedNavigationReplay, isWithinBasePath } from '@ecopages/core/client';
 import { clearActiveRouter, getActiveRouter, setActiveRouter } from './active-router.ts';
 import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, DEFAULT_OPTIONS, type EcoRouterOptions } from './types.ts';
@@ -30,6 +37,9 @@ export class EcoRouter {
 	private pendingNavigations = 0;
 	private pendingPointerNavigation: EcoPendingNavigationIntent | null = null;
 	private queuedNavigationHref: string | null = null;
+	/** The URL the shown page was committed at, or the last fragment of it that the visitor followed. */
+	private shownHref = '';
+	private fragmentClick: EcoFragmentClick | null = null;
 
 	private prefetchManager: PrefetchManager | null = null;
 	private readonly navigationCommit: NavigationCommit;
@@ -93,6 +103,7 @@ export class EcoRouter {
 		}
 
 		recordServerHead();
+		this.shownHref = window.location.href;
 		const navigationRuntime = getEcoNavigationRuntime();
 		navigationRuntime.cancelCurrentNavigationTransaction();
 		this.pendingNavigations = 0;
@@ -118,13 +129,20 @@ export class EcoRouter {
 			handoffNavigation: async (request) => {
 				const { isStaleNavigation, isSupersededNavigation, complete } = this.beginNavigationTransaction();
 				if (isStaleNavigation()) return true;
+				const url = new URL(request.finalHref ?? request.href, window.location.origin);
 				try {
-					await this.navigationCommit.commit(
-						new URL(request.finalHref ?? request.href, window.location.origin),
+					const committed = await this.navigationCommit.commit(
+						url,
 						request.direction ?? 'forward',
 						request.document,
 						{ isStaleNavigation, isSupersededNavigation },
 					);
+					if (committed) this.shownHref = window.location.href;
+				} catch (error) {
+					if (!shouldIgnorePerformNavigationError(error, isStaleNavigation)) {
+						console.error('[ecopages] Navigation failed:', error);
+						this.options.reloadDocument(url.href);
+					}
 				} finally {
 					complete();
 				}
@@ -182,6 +200,7 @@ export class EcoRouter {
 		this.started = false;
 		this.pendingPointerNavigation = null;
 		this.queuedNavigationHref = null;
+		this.fragmentClick = null;
 
 		clearActiveRouter(this);
 	}
@@ -252,9 +271,12 @@ export class EcoRouter {
 
 	private handleClick(event: MouseEvent): void {
 		const link = getAnchorFromNavigationEvent(event, this.options.linkSelector);
-		const href = link
-			? getNavigableHrefFromClick(event, link, { reloadAttribute: this.options.reloadAttribute })
-			: this.getRecoveredPointerHref();
+		const decision = link
+			? getLinkNavigationDecision(event, link, { reloadAttribute: this.options.reloadAttribute })
+			: null;
+		this.fragmentClick = link && decision ? getFragmentClick(event, link, decision, performance.now()) : null;
+		const recoveredHref = decision ? null : this.getRecoveredPointerHref();
+		const href = decision?.shouldIntercept ? decision.href : recoveredHref;
 		this.pendingPointerNavigation = null;
 		if (!href) return;
 		this.interceptNavigation(event, href, true);
@@ -308,12 +330,26 @@ export class EcoRouter {
 	/**
 	 * Handles browser back/forward navigation.
 	 * Triggered by the History API's popstate event.
+	 *
+	 * @remarks
+	 * A followed fragment of the shown page is left to the browser (`isFragmentPopState`), unless a navigation is
+	 * in flight, whose page would otherwise appear under this URL.
 	 */
 	private handlePopState(_event: PopStateEvent): void {
+		const { fragmentClick } = this;
+		this.fragmentClick = null;
 		if (this.isAnotherNavigationRuntimeActive()) return;
 
-		const url = new URL(window.location.href);
-		this.performNavigation(url, 'back');
+		const { href } = window.location;
+		if (
+			!getEcoNavigationRuntime().hasPendingNavigationTransaction() &&
+			isFragmentPopState(href, this.shownHref, fragmentClick, performance.now())
+		) {
+			this.shownHref = href;
+			return;
+		}
+
+		void this.performNavigation(new URL(href), 'back');
 	}
 
 	private cancelNavigationTransaction(): void {
@@ -378,6 +414,7 @@ export class EcoRouter {
 				isSupersededNavigation,
 				signal,
 			});
+			if (committed) this.shownHref = window.location.href;
 			return committed;
 		} catch (error) {
 			if (shouldIgnorePerformNavigationError(error, isStaleNavigation)) {

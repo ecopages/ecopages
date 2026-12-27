@@ -22,19 +22,6 @@ export default defineConfig({
 				referencePath: path.resolve(appRoot, 'src/styles/tailwind.css'),
 			}),
 		),
-		imageProcessorPlugin({
-			options: {
-				sourceDir: path.resolve(appRoot, 'src/images'),
-				acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-				quality: 80,
-				format: 'webp',
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 768, label: 'md' },
-					{ width: 1024, label: 'lg' },
-					{ width: 1920, label: 'xl' },
-				],
-			},
-		}),
+		imageProcessorPlugin(),
 	],
 });

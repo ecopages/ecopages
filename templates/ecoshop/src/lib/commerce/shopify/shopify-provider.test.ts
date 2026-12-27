@@ -661,6 +661,7 @@ describe('Shopify provider cart', () => {
 					content: expect.stringMatching(/only 3 in stock, so the cart holds 3 instead of 5/u),
 					variantId: jacketM,
 					wanted: 5,
+					held: 3,
 				},
 			]);
 		});

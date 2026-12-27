@@ -1,3 +1,4 @@
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import { Processor } from '../../plugins/processor.ts';
 import { createBuildSuccess } from '../../__fixtures__/build/build-result.ts';
 import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
+import { createMappedSourceTransformResult } from '../mapped-source-transform.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 
@@ -261,6 +263,16 @@ test('resolveBuildPluginOrder lists every plugin of a server request in hook ord
 	);
 });
 
+test('resolveBuildPluginOrder puts a plugin that runs first before the alias resolver', () => {
+	const appConfig = createOrderedAppConfig();
+	const manifest = requireBuildRuntime(appConfig).buildManifest;
+	manifest.server.push({ name: 'variants', runsFirst: true, setup() {} });
+
+	const order = resolveBuildPluginOrder(appConfig, 'server', {}).map((plugin) => plugin.name);
+
+	assert.deepEqual(order.slice(0, 3), ['variants', 'ecopages-alias-resolver', 'shared']);
+});
+
 test('resolveBuildPluginOrder lists every plugin of a browser request in hook order', () => {
 	const order = resolveBuildPluginOrder(createOrderedAppConfig(), 'browser', {
 		callerPlugins: [{ name: 'caller', setup() {} }],
@@ -365,6 +377,36 @@ test.each([
 	},
 );
 
+test('a browser build holds no variable of the environment but those Ecopages defines', async () => {
+	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-browser-env-')));
+	vi.stubEnv('KIT_SETTING', 'server-only');
+	vi.stubEnv('NODE_ENV', 'production');
+	try {
+		writeFileSync(
+			path.join(dir, 'entry.ts'),
+			"const { OTHER, NODE_ENV } = process.env;\nexport const settings = [process.env.KIT_SETTING, process.env['KIT_SETTING'], OTHER];\nexport const mode = NODE_ENV;\n",
+		);
+		const request = createBrowserBuildRequest(createOrderedAppConfig(), {
+			entrypoints: [path.join(dir, 'entry.ts')],
+			outdir: path.join(dir, 'dist'),
+			root: dir,
+			plugins: [],
+		});
+
+		const result = await new RolldownBuildAdapter().build({ ...request, plugins: [] });
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		assert.doesNotMatch(code, /process|server-only/u);
+		const { settings, mode } = await import(path.toFileUrl(result.outputs[0]!.path).href);
+		assert.deepEqual(settings, [undefined, undefined, undefined]);
+		assert.equal(mode, 'production');
+	} finally {
+		vi.unstubAllEnvs();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('server and browser builds of one file give each declaration the same component id', async () => {
 	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-identity-parity-')));
 	const appConfig = { ...createOrderedAppConfig(), rootDir: dir } as EcoPagesAppConfig;
@@ -425,4 +467,39 @@ test('server and browser requests carry the stylesheet extensions of the registe
 		createServerBuildRequest(createAppConfig(), { entrypoints: ['/app/a.ts'] }).stylesheets?.extensions,
 		['.css'],
 	);
+});
+
+test('a browser build writes no map, which would publish the server-only code a transform removed', async () => {
+	const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-browser-maps-')));
+	try {
+		const entrypoint = path.join(rootDir, 'page.ts');
+		writeFileSync(entrypoint, "import { key } from './key.server';\nexport const label = 'Votes';\nvoid key;\n");
+		const plugin: EcoBuildPlugin = {
+			name: 'remove-server-only-code',
+			environments: ['browser'],
+			setup(build) {
+				build.transform({ filter: /page\.ts$/ }, () => {
+					const source = "const SECRET = 'swordfish';\nexport const label = 'Votes';\n";
+					return createMappedSourceTransformResult(source, entrypoint, (edited) => edited.remove(0, 28));
+				});
+			},
+		};
+		const result = await new RolldownBuildAdapter().build(
+			createBrowserBuildRequest(
+				{ ...createAppConfig(), rootDir },
+				{ entrypoints: [entrypoint], outdir: path.join(rootDir, 'dist'), plugins: [plugin] },
+			),
+		);
+
+		assertBuildSucceeded(result, 'Build failed');
+		assert.deepEqual(
+			result.outputs.filter((output) => output.path.endsWith('.map')),
+			[],
+		);
+		const code = result.outputs.map((output) => readFileSync(output.path, 'utf-8')).join('');
+		assert.match(code, /Votes/);
+		assert.doesNotMatch(code, /swordfish|sourceMappingURL/);
+	} finally {
+		rmSync(rootDir, { recursive: true, force: true });
+	}
 });

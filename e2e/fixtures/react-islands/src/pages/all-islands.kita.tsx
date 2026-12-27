@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { FirstExtra, SecondExtra } from '../components/extra-islands.react.tsx';
 import { Island } from '../components/island.react.tsx';
 import { ThirdExtra } from '../components/third-island.react.tsx';
@@ -9,10 +10,10 @@ export default eco.page({
 	metadata: () => ({ title: 'all-islands', description: 'all-islands' }),
 	render: () => (
 		<>
-			<Island name="all" />
-			<FirstExtra name="all" />
-			<SecondExtra name="all" />
-			<ThirdExtra name="all" />
+			<EcoEmbed component={Island} props={{ name: 'all' }} />
+			<EcoEmbed component={FirstExtra} props={{ name: 'all' }} />
+			<EcoEmbed component={SecondExtra} props={{ name: 'all' }} />
+			<EcoEmbed component={ThirdExtra} props={{ name: 'all' }} />
 		</>
 	),
 });

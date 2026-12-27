@@ -26,10 +26,6 @@
  * parameter is rewritten when it is destructured as `{ pathname: { params } }` or `{ pathname }`, or is a
  * plain identifier read as `ctx.pathname.params`. A hook that reads `pathname` any other way, or declares a
  * `params` binding already, keeps its `pathname` and is reported.
- *
- * @remarks
- * This file is deliberately self-contained, with no import beyond `jscodeshift` types, because
- * `@ecopages/codemod` is not published: users run it from its raw GitHub URL with `npx jscodeshift`.
  */
 
 import type {
@@ -43,6 +39,7 @@ import type {
 	ObjectProperty,
 	Options,
 } from 'jscodeshift';
+import { printOptions } from './print-options.ts';
 
 export const parser = 'tsx';
 
@@ -75,22 +72,6 @@ type ReturnTarget = { read: () => unknown; write: (value: unknown) => void };
 
 /** Whether a hook was unwrapped from its literal envelope, or rewritten as an awaited member access. */
 type FlattenResult = 'unwrapped' | 'awaited' | null;
-
-/**
- * Recast print options, kept in step with `print-options.ts`.
- *
- * @remarks
- * Recast ends reprinted lines with the host's line ending unless told otherwise, so the source's own
- * line ending is kept. The raw output indents rewritten lines with extra tabs; run your formatter afterwards.
- */
-function printOptions(source: string) {
-	return {
-		quote: 'single',
-		tabWidth: 2,
-		useTabs: true,
-		lineTerminator: source.includes('\r\n') ? '\r\n' : '\n',
-	} as const;
-}
 
 const FUNCTION_TYPES = new Set([
 	'ArrowFunctionExpression',

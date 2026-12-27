@@ -1,3 +1,4 @@
+import { realpathIfPresent } from '../utils/realpath-if-present.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
@@ -325,6 +326,21 @@ function deliveredStylesheetsByEntry(
 }
 
 /**
+ * Throws for the first stylesheet the server graph imports that no planned Page delivers.
+ *
+ * @remarks
+ * The server graph is built before the Pages it holds are planned, so its build leaves what discovery did not find for
+ * this check ({@link AppRuntime.undeliverableStylesheets}).
+ */
+function assertServerStylesheetsDelivered(appConfig: EcoPagesAppConfig, delivered: readonly string[]): void {
+	const deliveredFiles = new Set(delivered.map(realpathIfPresent));
+	for (const { error, stylesheet } of requireAppRuntime(appConfig).undeliverableStylesheets.values()) {
+		if (stylesheet.stylesheet !== undefined && deliveredFiles.has(stylesheet.stylesheet)) continue;
+		if (!stylesheet.reachesPage()) throw error;
+	}
+}
+
+/**
  * Builds the production browser client once for the app.
  *
  * @remarks
@@ -344,6 +360,8 @@ export async function buildAppBrowserClient(
 		if (fileSystem.exists(script)) htmlEntryNames.set(script, entries.addHtmlScript(script).entryName);
 	}
 	const buildEntries = entries.entries;
+	const deliveredStylesheets = [...new Set(plans.flatMap((plan) => plan.deliveredStylesheets))];
+	assertServerStylesheetsDelivered(appConfig, deliveredStylesheets);
 
 	const build =
 		buildEntries.length > 0
@@ -351,10 +369,11 @@ export async function buildAppBrowserClient(
 					appConfig,
 					buildEntries,
 					htmlEntryNames,
-					[...new Set(plans.flatMap((plan) => plan.deliveredStylesheets))],
+					deliveredStylesheets,
 					deliveredStylesheetsByEntry(plans, entries),
 				)
 			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
+	for (const integration of appConfig.integrations) await integration.browserBuilt(build.outputPaths);
 	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
 }

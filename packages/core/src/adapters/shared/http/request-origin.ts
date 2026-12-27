@@ -8,6 +8,25 @@ function refuse(): Response {
 }
 
 /**
+ * Checks a list of origins that may send cross-site requests.
+ *
+ * @param option - The name of the option that holds the list, for the error.
+ * @throws When an entry is no exact HTTP(S) origin, since it would never match a request.
+ */
+export function assertTrustedOrigins(option: string, origins: unknown): void {
+	if (origins === undefined) return;
+	if (!Array.isArray(origins)) throw new Error(`${option} must be a list of HTTP(S) origins.`);
+	for (const origin of origins) {
+		const url = typeof origin === 'string' ? URL.parse(origin) : null;
+		if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
+			throw new Error(
+				`Invalid ${option} entry ${JSON.stringify(origin)}. Use the exact HTTP(S) origin without a path.`,
+			);
+		}
+	}
+}
+
+/**
  * @remarks
  * The transport has already applied its host policy to the request URL. A trusted Origin is an
  * explicit exception to Fetch Metadata. The ordinary Origin comparison is only a fallback.

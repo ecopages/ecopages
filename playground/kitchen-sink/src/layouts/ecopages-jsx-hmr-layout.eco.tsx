@@ -7,7 +7,7 @@ export const EcopagesJsxHmrLayout = eco.layout<JsxRenderable>({
 	dependencies: {
 		scripts: ['./ecopages-jsx-hmr-layout.script.ts'],
 	},
-	render: ({ children }: LayoutProps) => (
+	render: ({ children }: LayoutProps<JsxRenderable>) => (
 		<div>
 			<p data-testid="ecopages-jsx-hmr-layout-marker">Ecopages JSX Layout baseline</p>
 			<nav data-eco-persist="ecopages-jsx-hmr-layout">

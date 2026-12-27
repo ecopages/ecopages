@@ -8,6 +8,7 @@ import type {
 import type {
 	ComponentOptions,
 	Eco,
+	EcoComponentOptions,
 	HtmlOptions,
 	LayoutOptions,
 	PageOptions,
@@ -36,7 +37,7 @@ function createComponentFactory<P, E>(options: ComponentOptions<P, E>): EcoCompo
 	return component;
 }
 
-function component<P = {}, E = EcoPagesElement>(options: ComponentOptions<P, E>): EcoComponent<P, E> {
+function component<P = {}, E = EcoPagesElement>(options: EcoComponentOptions<P, E>): EcoComponent<P, E> {
 	return createComponentFactory(options);
 }
 
@@ -62,7 +63,7 @@ function html<E = EcoPagesElement>(options: HtmlOptions<E>): EcoHtmlComponent<E>
 	return createComponentFactory(options) as EcoHtmlComponent<E>;
 }
 
-function layout<E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>>(
+function layout<E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>>(
 	options: LayoutOptions<E, P>,
 ): EcoComponent<P, E> {
 	return createComponentFactory(options);

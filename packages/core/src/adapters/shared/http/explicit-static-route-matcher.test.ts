@@ -195,7 +195,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 			const response = await matcher.handleMatch(match!);
 
 			expect(response).toBe(mockResponse);
-			expect(renderExplicitView).toHaveBeenCalledWith(view, {}, { params: {} });
+			expect(renderExplicitView).toHaveBeenCalledWith(view, {}, { params: {}, usesCacheStrategy: true });
 		});
 
 		test('should throw error when view is missing __eco.integration', async () => {
@@ -301,7 +301,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 
 			expect(response).toBe(mockResponse);
 			expect(RenderToResponse).toHaveBeenCalledTimes(1);
-			expect(RenderToResponse).toHaveBeenCalledWith(view, {}, { params: {} });
+			expect(RenderToResponse).toHaveBeenCalledWith(view, {}, { params: {}, usesCacheStrategy: true });
 		});
 
 		test('should resolve props and pass to renderer', async () => {
@@ -331,6 +331,7 @@ describe('ExplicitStaticRouteMatcher', () => {
 				{ title: 'About Page', content: 'Hello' },
 				{
 					params: {},
+					usesCacheStrategy: true,
 				},
 			);
 		});

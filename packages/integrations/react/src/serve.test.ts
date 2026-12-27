@@ -28,4 +28,21 @@ describe('React serve entry', () => {
 		expect(serve.renderer(base)).toBeInstanceOf(ReactRenderer);
 		expect((renderer as ReactRenderer).routerAdapter).toEqual(router);
 	});
+
+	it.each([
+		['a router', { router: { name: 'my-router', bootstrap: '@my/router/page-bootstrap' } }, true],
+		['hydratePages', { hydratePages: true }, true],
+		['neither', {}, false],
+	])('hydrates Pages by default with %s: %s', async (_name, options, hydrates) => {
+		const appConfig = await createTestAppConfig({ integrations: [] });
+		const serve = createServeIntegration(options);
+
+		const renderer = serve.renderer({
+			appConfig,
+			assetResolver: { processDependencies: async () => [] } as never,
+			resolvedIntegrationDependencies: [],
+		});
+
+		expect((renderer as ReactRenderer).hydratePages).toBe(hydrates);
+	});
 });

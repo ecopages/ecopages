@@ -62,9 +62,9 @@ export type EcoPagesUserConfig = {
 	 *
 	 * @remarks
 	 * `ECOPAGES_BASE_URL` sets it when it is unset. A production start (`ecopages start`, `node dist/server/app.mjs`)
-	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin. Pages pre-rendered at build,
-	 * `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's
-	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
+	 * takes `ECOPAGES_BASE_URL` over this value, so one build can serve another origin. Pages render with that origin,
+	 * and `sitemap.xml` and Generated Files such as `llms.txt` are rendered again for it once, when the server starts;
+	 * the files in `dist/` keep the build's `baseUrl`. When it names another host, the config's own host drops out of the allowed hosts: list it in
 	 * `allowedHosts` to keep answering it.
 	 *
 	 * It must be an origin, with no path: a site served under a path, such as `https://user.github.io/repo/`, sets the
@@ -136,7 +136,7 @@ export type EcoPagesUserConfig = {
 	 *
 	 * @remarks
 	 * Without it the build writes a `robots.txt` that allows every crawler, unless a `public/` file, a `robots.txt` Page
-	 * or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
+	 * or Generated File, or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
 	 * yourself fails the build.
 	 */
 	robotsTxt?: {
@@ -286,9 +286,10 @@ export type EcoPagesUserConfig = {
 		standalone?: false | { include?: readonly string[] };
 		/**
 		 * What the build may produce. `'auto'` writes `<distDir>/server/` only when a route needs a server: an
-		 * endpoint, an app handler or group, a WebSocket, or a Page or `app.static()` view that is dynamic,
-		 * revalidating or uses middleware. `'static'` declares that none does, and fails the build naming each one that
-		 * does, so a site meant for a static host can never need a server unnoticed. Generated Files never need one.
+		 * endpoint, an app handler or group, a WebSocket, a Page or `app.static()` view that is dynamic, revalidating
+		 * or uses middleware, or what an Integration declares, such as a server function. `'static'` declares that
+		 * none does, and fails the build naming each one that does, so a site meant for a static host can never need a
+		 * server unnoticed. Generated Files never need one.
 		 *
 		 * @default 'auto'
 		 */

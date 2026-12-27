@@ -22,6 +22,8 @@
 	"unified",
 	"remark-*",
 	"rehype-*",
+	"@solidjs/compiler",
+	"@solidjs/compiler-*",
 	"@clack/prompts",
 	"react-refresh",
 	"@ecopages/dev-toolbar"

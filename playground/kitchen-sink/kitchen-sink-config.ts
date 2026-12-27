@@ -22,6 +22,7 @@ import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-n
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { reactPlugin } from '@ecopages/react';
 import { ecoRouter } from '@ecopages/react-router';
+import { solidPlugin } from '@ecopages/solid';
 import { comparePosts, POSTS_CONTENT_DIR, postFrontmatterSchema } from './src/content/posts.ts';
 
 export interface KitchenSinkConfigOptions {
@@ -53,6 +54,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 					...withContentMdxPlugins(),
 				},
 			}),
+			solidPlugin({ extensions: ['.solid.tsx'] }),
 			mdxPlugin({
 				extensions: ['.md'],
 				compilerOptions: {
@@ -73,22 +75,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 					},
 				},
 			}),
-			imageProcessorPlugin({
-				options: {
-					sourceDir: path.resolve(projectRoot, 'src/images'),
-					outputDir: path.resolve(projectRoot, distDir, 'client', 'images'),
-					publicPath: '/images',
-					acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-					quality: 80,
-					format: 'webp',
-					sizes: [
-						{ width: 320, label: 'sm' },
-						{ width: 768, label: 'md' },
-						{ width: 1024, label: 'lg' },
-						{ width: 1600, label: 'xl' },
-					],
-				},
-			}),
+			imageProcessorPlugin({ widths: [320, 768, 1024, 1600] }),
 			lightningCssProcessorPlugin({
 				...tailwindV4Preset({
 					referencePath: path.resolve(projectRoot, 'src/styles/tailwind.css'),

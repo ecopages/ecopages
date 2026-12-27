@@ -126,6 +126,58 @@ test('collects the layouts of an entry reached through a symlink root', async ()
 	}
 });
 
+test.each(['the only form', 'one of two forms'])(
+	'lists the inputs of a module variant as files when it is %s of its file in the build',
+	async (forms) => {
+		const page = path.join(root, 'page.ts');
+		const cards = path.join(root, 'cards.ts');
+		const watched = path.join(root, 'card.txt');
+		writeFileSync(page, "import { card } from './cards.ts?eco-variant=zest';\nconsole.log(card);\n");
+		writeFileSync(cards, "export const card = 'plain';\n");
+		writeFileSync(watched, 'card');
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'browser',
+			target: 'browser',
+			format: 'esm',
+			entrypoints: {
+				page,
+				variant: `${cards}?eco-variant=zest`,
+				...(forms === 'the only form' ? {} : { plain: cards }),
+			},
+			outdir: path.join(root, 'dist'),
+			root,
+			plugins: [
+				{
+					name: 'zest',
+					setup(build) {
+						build.onResolve({ filter: /cards\.ts\?eco-variant=zest$/ }, () => ({
+							path: `${cards}?eco-variant=zest`,
+						}));
+						build.onLoad({ filter: /\?eco-variant=zest$/ }, () => {
+							build.addWatchFile(watched);
+							return { contents: "export const card = 'zest';", loader: 'ts' };
+						});
+					},
+				},
+			],
+		});
+		assertBuildSucceeded(result, 'Build failed');
+
+		expect(collectBuildEntryInputPaths(result, page, root)).toEqual([page, cards, watched]);
+		expect(collectBuildEntryInputPaths(result, cards, root)).toEqual([cards, watched]);
+		expect(collectBuildEntryInputPaths(result, `${cards}?eco-variant=zest`, root)).toEqual([cards, watched]);
+		expect(
+			Object.values(result.outputGraph)
+				.flatMap(({ modules }) => modules ?? [])
+				.join(),
+		).not.toContain('?');
+		expect(getBuildEntryOutput(result, 'variant', root)).toBe(path.join(root, 'dist/variant.js'));
+		if (forms !== 'the only form') {
+			expect(getBuildEntryOutput(result, cards, root)).toBe(path.join(root, 'dist/plain.js'));
+		}
+	},
+);
+
 test('records every spelling of a symlinked entry and a named entry from precomputed requested entries', () => {
 	mkdirSync(path.join(root, 'real'), { recursive: true });
 	writeFileSync(path.join(root, 'real/page.ts'), 'export {};');

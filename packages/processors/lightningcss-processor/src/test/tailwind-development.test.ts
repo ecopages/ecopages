@@ -180,4 +180,25 @@ describe('Tailwind v4 stylesheet rebuilds in development', () => {
 		expect(refreshed.length).toBeGreaterThan(0);
 		expect(stylesheets.failureMessages()).toEqual([]);
 	});
+
+	test('a partial that imports a file that is not a stylesheet shows the error until a save fixes it', async () => {
+		const app = await createTailwindApp();
+		app.write('.yarnrc.yml', 'npmAuthToken: "the-secret-value"\n');
+		const partial = app.write('src/pages/partial.css', '.partial { color: red; }');
+		const page = app.write('src/pages/index.css', '@import "./partial.css";');
+		const { stylesheets, bridge, errors, outputOf } = await startDevelopment(app);
+
+		app.write('src/pages/partial.css', '@import "../../.yarnrc.yml";');
+		await stylesheets.applyChanges(changed(partial), bridge);
+
+		expect(errors[0]).toContain('.yarnrc.yml, which is not a stylesheet.');
+		expect(errors.join('\n')).not.toContain('the-secret-value');
+		expect(outputOf(page)).toContain('.partial');
+
+		app.write('src/pages/partial.css', '.fixed { color: red; }');
+		const rebuilt = await stylesheets.applyChanges(changed(partial), bridge);
+
+		expect(rebuilt).toContain(page);
+		expect(outputOf(page)).toContain('.fixed');
+	});
 });

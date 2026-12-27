@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { readTemplateManifest } from '../../../scripts/template-manifest.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { trackRuntimeErrors } from '../../utils/runtime-error-tracker.ts';
+import { waitForSolidRoots } from './solid-template.ts';
 
 type Visit = {
 	/**
@@ -77,6 +78,7 @@ const blog = { use: useThemeToggle, link: 'How this blog works', linkedHeading: 
 const visits: Readonly<Record<string, Visit>> = {
 	'blog-jsx': blog,
 	'blog-react': blog,
+	'blog-solid': blog,
 	'docs-starter': { use: useSearch, link: 'Read introduction', linkedHeading: 'Introduction' },
 	'eco-commerce': { use: useCartDrawer, link: 'Your order', linkedHeading: 'Your order' },
 	ecoshop: { use: useThemeToggle, link: 'Shipping, returns and other policies', linkedHeading: 'Store policies' },
@@ -97,6 +99,7 @@ const visits: Readonly<Record<string, Visit>> = {
 	},
 	'react-postcss': starter,
 	'react-shadcn': starter,
+	solid: starter,
 };
 
 /**
@@ -132,10 +135,12 @@ async function typeInAddedField(page: Page): Promise<void> {
 	await expect(field).toHaveValue('Ada');
 }
 
-/** Waits until the browser hydrated the page, when React renders it. */
+/** Waits until the browser hydrated the page, when React or Solid renders it. */
 async function waitForHydration(page: Page, integrations: readonly string[]): Promise<void> {
-	if (!integrations.includes('react')) return;
-	await expect(page.locator('body')).toHaveAttribute('data-eco-hydrated', 'true', { timeout: 25_000 });
+	if (integrations.includes('react')) {
+		await expect(page.locator('body')).toHaveAttribute('data-eco-hydrated', 'true', { timeout: 25_000 });
+	}
+	if (integrations.includes('solid')) await waitForSolidRoots(page);
 }
 
 /**

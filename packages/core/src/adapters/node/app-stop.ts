@@ -5,8 +5,10 @@ export type OnStopCallback = () => unknown;
 
 /** How long a stop may take. */
 export type StopLimits = {
-	/** How long open responses, and then page rebuilds, may run on before the `onStop` callbacks. */
+	/** How long open responses, and then WebSocket hooks and page renders, may run on before the `onStop` callbacks. */
 	openWorkMs: number;
+	/** How long WebSocket hooks may run on in any case, since those of `onClose` start once the responses are done. */
+	hooksMs: number;
 	/** How long the whole stop may take. */
 	totalMs: number;
 };
@@ -16,12 +18,12 @@ export type StopLimits = {
  *
  * @remarks
  * Docker kills a container 10 seconds after it asked it to stop, so the stop ends 1 second before that, and the
- * callbacks and the teardown keep 3 seconds of it.
+ * callbacks and the teardown keep at least 2 seconds of it.
  */
-export const SERVER_STOP_LIMITS: StopLimits = { openWorkMs: 6_000, totalMs: 9_000 };
+export const SERVER_STOP_LIMITS: StopLimits = { openWorkMs: 6_000, hooksMs: 1_000, totalMs: 9_000 };
 
 /** The limits of a development restart, which the developer waits for. */
-export const DEV_RESTART_STOP_LIMITS: StopLimits = { openWorkMs: 1_000, totalMs: 3_000 };
+export const DEV_RESTART_STOP_LIMITS: StopLimits = { openWorkMs: 1_000, hooksMs: 500, totalMs: 3_000 };
 
 /** Waits until `work` settles, for `ms` at most, and tells whether it settled. */
 async function settledWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
@@ -37,7 +39,7 @@ export class AppStop {
 	private readonly startedAt = performance.now();
 	private readonly errors: unknown[] = [];
 	private running = 'the start in progress';
-	private readonly limits: StopLimits;
+	readonly limits: StopLimits;
 
 	constructor(limits: StopLimits) {
 		this.limits = limits;
@@ -53,10 +55,10 @@ export class AppStop {
 		}
 	}
 
-	/** Waits for `work` as long as open work may still run, and warns when it goes on without it. */
-	async waitForOpenWork(name: string, work: Promise<unknown> | undefined): Promise<void> {
+	/** Waits for `work` as long as open work may still run, and `atLeastMs`, and warns when it goes on without it. */
+	async waitForOpenWork(name: string, work: Promise<unknown> | undefined, atLeastMs = 0): Promise<void> {
 		if (!work) return;
-		const left = Math.max(0, this.limits.openWorkMs - (performance.now() - this.startedAt));
+		const left = Math.max(atLeastMs, this.limits.openWorkMs - (performance.now() - this.startedAt));
 		await this.step(name, async () => {
 			if (!(await settledWithin(work, left))) appLogger.warn(`The stop goes on, but ${name} did not finish.`);
 		});
@@ -107,27 +109,4 @@ export class AppStop {
 			clearTimeout(timer);
 		}
 	}
-}
-
-/** The text of an error a stop failed with, with the errors it holds and their causes. */
-export function describeStopFailure(error: unknown): string {
-	if (error instanceof Error) {
-		const nested = error instanceof AggregateError ? error.errors : [];
-		const causes = error.cause === undefined ? [] : [`Caused by: ${describeStopFailure(error.cause)}`];
-		return [error.stack ?? error.message, ...nested.map(describeStopFailure), ...causes].join('\n');
-	}
-
-	if (typeof error === 'string') {
-		return error;
-	}
-
-	if (typeof error === 'object' && error !== null) {
-		try {
-			return JSON.stringify(error) ?? String(error);
-		} catch {
-			return String(error);
-		}
-	}
-
-	return String(error);
 }

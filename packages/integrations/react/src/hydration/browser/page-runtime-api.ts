@@ -6,4 +6,4 @@
  * before 1.0. It exists so the router reads and writes the Page state React hydration holds through the one module
  * instance of the production `vendor-ecopages-*` chunk and of the development vendor graph.
  */
-export { cleanupPageRoot, getPageState, setPageState } from './page-runtime.ts';
+export { cleanupPageRoot, getMountGeneration, getPageState, setPageState } from './page-runtime.ts';

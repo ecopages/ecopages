@@ -78,7 +78,7 @@ describe('cart endpoint without JavaScript', () => {
 
 		expect(response.status).toBe(303);
 		expect(response.headers.get('location')).toBe(
-			`/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
+			`/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5&held=3`,
 		);
 	});
 
@@ -122,7 +122,7 @@ describe('cart endpoint without JavaScript', () => {
 		expect((await cartFrom(response))?.lines).toMatchObject([{ variantId: canvasTote, quantity: 3 }]);
 		expect(await response.json()).toMatchObject({
 			totalQuantity: 3,
-			cartUrl: `/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
+			cartUrl: `/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5&held=3`,
 		});
 	});
 
@@ -219,6 +219,7 @@ describe('cart page script on a Shopify store', () => {
 		expect(query.get('notice')).toBe('short');
 		expect(query.getAll('line')).toEqual([heldVariant, secondVariant]);
 		expect(query.getAll('wanted')).toEqual(['5', '7']);
+		expect(query.getAll('held')).toEqual(['3', '3']);
 	});
 
 	it('says so when the store added the new lines and refused the rest', async () => {

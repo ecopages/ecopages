@@ -7,7 +7,7 @@ import {
 	type ErrorHandler,
 } from '../../../types/contracts.ts';
 import { invariant } from '../../../utils/invariant.ts';
-import type { ApiRequestPipeline } from './api-request-pipeline.ts';
+import type { ApiRequestPipeline, ServedRoute } from './api-request-pipeline.ts';
 
 type EndpointHandler = ApiHandler<string, Request, unknown>;
 
@@ -96,7 +96,7 @@ export function readEndpointHandlers(
  * `:slug` and `[slug]` are the same slot, as are `*` and `[...slug]`.
  */
 export function findExplicitRoutesOnEndpoints(
-	apiHandlers: readonly Pick<ApiHandler, 'method' | 'path'>[],
+	apiHandlers: readonly Pick<ServedRoute, 'method' | 'path' | 'integration'>[],
 	templateRoutes: readonly Pick<TemplateRoute, 'pathname' | 'filePath' | 'role'>[],
 ): string[] {
 	const endpointsByKey = new Map(
@@ -105,13 +105,13 @@ export function findExplicitRoutesOnEndpoints(
 			.map((route) => [segmentPathPatternKey(route.pathname, 'filesystem'), route]),
 	);
 
-	return apiHandlers.flatMap(({ method, path }) => {
+	return apiHandlers.flatMap(({ method, path, integration }) => {
 		const endpoint = endpointsByKey.get(segmentPathPatternKey(path, 'api'));
-		return endpoint
-			? [
-					`The app route ${method} ${path} and the endpoint file ${endpoint.filePath} both answer "${endpoint.pathname}". The app route answers ${method}; the file answers its other methods.`,
-				]
-			: [];
+		if (!endpoint) return [];
+		const owner = integration === undefined ? 'app' : `"${integration}" Integration`;
+		return [
+			`The ${owner} route ${method} ${path} and the endpoint file ${endpoint.filePath} both answer "${endpoint.pathname}". The ${owner} route answers ${method}; the file answers its other methods.`,
+		];
 	});
 }
 

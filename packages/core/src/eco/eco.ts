@@ -15,6 +15,7 @@ import type { PageMiddlewareEntry } from '../types/middleware-types.ts';
 import type {
 	ComponentOptions,
 	Eco,
+	EcoComponentOptions,
 	HtmlOptions,
 	LayoutOptions,
 	DynamicPageOptions,
@@ -28,7 +29,9 @@ import {
 	getComponentRenderContext,
 	interceptForeignChild,
 } from './component-render-context.ts';
+import { markFactoryComponent } from './component-internal-state.ts';
 import { isThenable } from './component-render-output.ts';
+import { readIslandOption } from './island-option.ts';
 import { applyPageLayoutConfig, mergeLayoutDependencies, normalizePageLayouts } from './page-layout-normalization.ts';
 import { getComponentIdentity, getComponentOwner } from './component-identity.ts';
 import { attachDiscoveredDependencies } from './discovered-dependencies.ts';
@@ -100,6 +103,7 @@ function createComponentFactory<P, E>(options: ComponentOptions<P, E>): EcoCompo
 		dependencies: options.dependencies,
 	};
 	attachDiscoveredDependencies(comp.config);
+	markFactoryComponent(comp);
 
 	return comp;
 }
@@ -110,8 +114,12 @@ function createComponentFactory<P, E>(options: ComponentOptions<P, E>): EcoCompo
  * @param options Component definition options.
  * @returns Eco component function.
  */
-function component<P = {}, E = EcoPagesElement>(options: ComponentOptions<P, E>): EcoComponent<P, E> {
-	return createComponentFactory(options);
+function component<P = {}, E = EcoPagesElement>(options: EcoComponentOptions<P, E>): EcoComponent<P, E> {
+	const component = createComponentFactory(options);
+	if (options.island !== undefined && component.config) {
+		component.config.island = readIslandOption(options.island, options.identity);
+	}
+	return component;
 }
 
 type CallableEcoComponent<P = Record<string, unknown>, R = unknown> = (props: P, ...args: any[]) => R;
@@ -169,7 +177,7 @@ function html<E = EcoPagesElement>(options: HtmlOptions<E>): EcoHtmlComponent<E>
 /**
  * Creates a route layout component.
  */
-function layout<E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>>(
+function layout<E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>>(
 	options: LayoutOptions<E, P>,
 ): EcoComponent<P, E> {
 	return createComponentFactory(options);

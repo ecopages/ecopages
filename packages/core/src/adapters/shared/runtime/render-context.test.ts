@@ -98,7 +98,7 @@ describe('createRenderContext', () => {
 			{
 				partial: false,
 				status: undefined,
-				headers: undefined,
+				headers: new Headers({ 'Cache-Control': 'no-store, must-revalidate' }),
 			},
 		);
 		expect(RenderToResponse).toHaveBeenNthCalledWith(
@@ -108,7 +108,7 @@ describe('createRenderContext', () => {
 			{
 				partial: true,
 				status: undefined,
-				headers: undefined,
+				headers: new Headers({ 'Cache-Control': 'no-store, must-revalidate' }),
 			},
 		);
 	});
@@ -127,7 +127,7 @@ describe('createRenderContext', () => {
 			expect(RenderToResponse).toHaveBeenCalledWith(ViewFn, props, {
 				partial: false,
 				status: 201,
-				headers: { 'X-Custom': '1' },
+				headers: new Headers({ 'X-Custom': '1', 'Cache-Control': 'no-store, must-revalidate' }),
 			});
 			expect(response instanceof Response).toBe(true);
 		});
@@ -174,7 +174,7 @@ describe('createRenderContext', () => {
 			expect(RenderToResponse).toHaveBeenCalledWith(ViewFn, props, {
 				partial: true,
 				status: 200,
-				headers: undefined,
+				headers: new Headers({ 'Cache-Control': 'no-store, must-revalidate' }),
 			});
 		});
 	});

@@ -13,10 +13,10 @@ const HtmlTemplate = eco.html<JsxRenderable>({
 		],
 	},
 
-	render: ({ children, metadata, headContent, language = 'en' }) => {
+	render: ({ children, metadata }) => {
 		return (
-			<html lang={language}>
-				<Head metadata={metadata}>{headContent}</Head>
+			<html lang="en">
+				<Head metadata={metadata} />
 				{children as 'safe'}
 			</html>
 		);

@@ -1,5 +1,6 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
 import { Loading, type JsxRenderable } from '@ecopages/jsx';
 import { Counter } from '../components/counter.react.tsx';
 import { Tally } from '../components/tally.ejsx.tsx';
@@ -36,7 +37,7 @@ export default eco.page({
 				<Tally>{String(query?.visitor ?? 'nobody')}</Tally>
 			))}
 			{boundary(query?.gate, 'island', () => (
-				<Counter />
+				<EcoEmbed component={Counter} props={{}} />
 			))}
 			<Tally>{boundary(query?.gate, 'child', () => 'Late child')}</Tally>
 		</main>

@@ -91,14 +91,26 @@ export class JsHmrStrategy extends HmrStrategy {
 		return this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(resolvedPath).size > 0;
 	}
 
-	private resolveImpactedEntrypoints(
-		filePath: string,
-		watchedFiles: Map<string, string>,
-		resolvedChanged: string,
-		isRegisteredEntrypointEdit: boolean,
-	): string[] {
-		const dependencyHits = this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(filePath);
-		const impactedEntrypoints = isRegisteredEntrypointEdit
+	/**
+	 * @remarks
+	 * The update goes to the entrypoints that import the file, such as a Browser Script, and a script that takes it
+	 * says nothing about a Page that reads the same file.
+	 */
+	override updatesPage(filePath: string, pageFile: string): boolean {
+		const page = path.resolve(pageFile);
+		return this.resolveImpactedEntrypoints(path.resolve(filePath)).some(
+			(entrypoint) => path.resolve(entrypoint) === page,
+		);
+	}
+
+	/** The registered entrypoints an edit to `resolvedChanged` updates: itself when it is one, else its importers. */
+	private resolveImpactedEntrypoints(resolvedChanged: string): string[] {
+		const watchedFiles = this.context.getWatchedFiles();
+		const dependencyHits = this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(resolvedChanged);
+		const impactedEntrypoints = isRegisteredDevTransformEntrypoint(
+			this.context.getRegisteredEntrypoints(),
+			resolvedChanged,
+		)
 			? [resolvedChanged]
 			: Array.from(dependencyHits).filter((entrypoint) => watchedFiles.has(path.resolve(entrypoint)));
 		return impactedEntrypoints.filter((entrypoint) => this.context.shouldProcessEntrypoint?.(entrypoint) ?? true);
@@ -138,19 +150,13 @@ export class JsHmrStrategy extends HmrStrategy {
 		const watchedFiles = this.context.getWatchedFiles();
 		const resolvedChanged = path.resolve(filePath);
 		const registeredEntrypoints = this.context.getRegisteredEntrypoints();
-		const isRegisteredEntrypointEdit = isRegisteredDevTransformEntrypoint(registeredEntrypoints, resolvedChanged);
 
 		if (watchedFiles.size === 0) {
 			appLogger.debug(`[JsHmrStrategy] No watched files to rebuild`);
 			return { type: 'none' };
 		}
 
-		const buildableEntrypoints = this.resolveImpactedEntrypoints(
-			filePath,
-			watchedFiles,
-			resolvedChanged,
-			isRegisteredEntrypointEdit,
-		);
+		const buildableEntrypoints = this.resolveImpactedEntrypoints(resolvedChanged);
 
 		if (buildableEntrypoints.length === 0) {
 			return { type: 'none' };

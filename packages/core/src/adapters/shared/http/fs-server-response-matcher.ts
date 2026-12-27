@@ -22,7 +22,11 @@ import { isDevelopmentRuntime } from '../../../utils/runtime.ts';
 import { formatErrorChain } from '../../../utils/format-error-chain.ts';
 import type { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import type { ErrorPageLoaders } from '../../../types/contracts.ts';
-import { ErrorPageRenderer, logErrorPageFailure } from '../../../route-renderer/error-pages/error-page-renderer.ts';
+import {
+	ErrorPageRenderer,
+	logErrorPageFailure,
+	type GeneratedFileReader,
+} from '../../../route-renderer/error-pages/error-page-renderer.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
 import { addVaryField } from '../../../utils/vary-header.ts';
 import { FINISHED_HTML_HEADER } from '../../../route-renderer/orchestration/streaming/finished-html-header.ts';
@@ -73,6 +77,8 @@ export interface FileSystemResponseMatcherOptions {
 	router: RouteRegistry;
 	routeRendererFactory: StaticGenerationRendererResolver;
 	errorPageLoaders?: ErrorPageLoaders;
+	/** Lets a Generated File at `/<status>.html` stand in for the built-in error page of that status. */
+	readGeneratedFile?: GeneratedFileReader;
 	fileSystemResponseFactory: FileSystemServerResponseFactory;
 	watchMode?: boolean;
 	/** Files served in place of the output file of the same path, by that path relative to `assetPrefix`. */
@@ -108,6 +114,7 @@ export class FileSystemResponseMatcher {
 		router,
 		routeRendererFactory,
 		errorPageLoaders = {},
+		readGeneratedFile,
 		fileSystemResponseFactory,
 		watchMode = false,
 		memoryFiles,
@@ -122,6 +129,7 @@ export class FileSystemResponseMatcher {
 			appConfig,
 			routeRendererFactory,
 			errorPageLoaders,
+			readGeneratedFile,
 		});
 		this.fileSystemResponseFactory = fileSystemResponseFactory;
 		this.watchMode = watchMode;

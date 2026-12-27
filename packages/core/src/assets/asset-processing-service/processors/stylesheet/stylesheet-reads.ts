@@ -8,9 +8,16 @@ import { isProductionRuntime } from '../../../../utils/runtime.ts';
  * @remarks
  * A file is recorded by its real path, the one the Project Watcher reports for a linked package. Call it before the
  * work that can fail on the files, so the edit that fixes one is noticed too.
+ *
+ * @param readSince - As for `BuildInputDependencyIndex.recordWatchPath`, for files recorded once they were read.
  */
-export function recordStylesheetReads(appConfig: EcoPagesAppConfig, files: readonly string[]): void {
+export function recordStylesheetReads(
+	appConfig: EcoPagesAppConfig,
+	files: readonly string[],
+	readSince?: number,
+): void {
 	const index = appConfig.appRuntime?.build?.buildInputIndex;
 	if (!index || isProductionRuntime()) return;
-	for (const file of files) index.recordWatchPath(fileSystem.exists(file) ? fileSystem.realpath(file) : file);
+	for (const file of files)
+		index.recordWatchPath(fileSystem.exists(file) ? fileSystem.realpath(file) : file, readSince);
 }

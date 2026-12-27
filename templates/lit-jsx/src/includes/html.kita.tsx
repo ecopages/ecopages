@@ -8,10 +8,10 @@ const HtmlTemplate = eco.html({
 		scripts: [{ content: themeScript }],
 	},
 
-	render: ({ children, metadata, headContent, language = 'en' }) => {
+	render: ({ children, metadata }) => {
 		return (
-			<html lang={language}>
-				<Head metadata={metadata}>{headContent as 'safe'}</Head>
+			<html lang="en">
+				<Head metadata={metadata} />
 				{children as 'safe'}
 			</html>
 		);

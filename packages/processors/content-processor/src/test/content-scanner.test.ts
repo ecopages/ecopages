@@ -97,3 +97,28 @@ describe('ContentScanner cache', () => {
 		await expect(scanner.getManifest()).resolves.toMatchObject([{ slug: 'intro', title: 'Intro' }]);
 	});
 });
+
+describe('ContentScanner duplicate slugs', () => {
+	const schema = {
+		'~standard': {
+			version: 1 as const,
+			vendor: 'test',
+			validate: (value: unknown) => ({ value: value as object }),
+		},
+	} as ConstructorParameters<typeof ContentScanner>[0]['schema'];
+
+	it('rejects two files with one slug and names both, then recovers once one is gone', async () => {
+		const glob = vi
+			.spyOn(fileSystem, 'glob')
+			.mockResolvedValue(['a/intro.react.mdx', 'b/intro.mdx', 'a/intro.mdx']);
+		vi.spyOn(fileSystem, 'readFile').mockResolvedValue('# Intro');
+		const scanner = new ContentScanner({ contentRoot, extensions: ['.mdx', '.react.mdx'], schema });
+
+		await expect(scanner.getManifest()).rejects.toThrow(
+			`Two content files have the slug "a/intro": ${contentRoot}/a/intro.mdx and ${contentRoot}/a/intro.react.mdx.`,
+		);
+
+		glob.mockResolvedValue(['b/intro.mdx', 'a/intro.mdx']);
+		await expect(scanner.getManifest()).resolves.toMatchObject([{ slug: 'a/intro' }, { slug: 'b/intro' }]);
+	});
+});

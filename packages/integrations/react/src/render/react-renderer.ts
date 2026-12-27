@@ -8,16 +8,17 @@
  *
  * @module
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } from '@ecopages/core';
 import type {
 	ComponentRenderInput,
 	ComponentRenderResult,
+	ContentWrapper,
 	IntegrationRendererRenderOptions,
 } from '@ecopages/core/integration';
 import { buildIslandHostAttributes, getComponentIdentity } from '@ecopages/core';
 import {
 	createIntegrationRenderer,
+	type ForeignChildInterceptionInput,
 	type IntegrationRendererHookFactory,
 	type IntegrationRendererHooks,
 	type IntegrationRendererOptions,
@@ -32,6 +33,7 @@ import {
 } from '@ecopages/core/integration';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
+import { EARLY_CLICKS_ATTRIBUTE, placeLazyTriggers } from '@ecopages/core/internal/server';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,
@@ -51,6 +53,7 @@ import { PagePayloadService } from '../hydration/page-payload.ts';
 import { HydrationAssetService } from '../hydration/hydration-asset.ts';
 import type { ComposedPage, DocumentShellLayoutInput } from '@ecopages/core/integration';
 import type { QueuedForeignSubtreeResolutionContext, ResolveForeignSubtreeTokens } from '@ecopages/core/integration';
+import { addLazyTrigger } from './first-element.ts';
 import { asNonReactShellComponent, isReactManagedComponent } from './component-ownership.ts';
 import {
 	createComponentTree,
@@ -69,11 +72,19 @@ import {
 	type ReactRuntimeModules,
 } from './react-runtime.ts';
 import { streamReactHtml } from './react-stream.ts';
+import { assertDocumentIsRoot, assertNoSuspenseRoot } from './trigger-root-checks.ts';
 import { serializePageRootId } from '../hydration/page-root-id.ts';
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
 import { LayoutRenderTracker } from './layout-render-tracker.ts';
-import { ISLAND_COMPONENT_REF_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../bundling/bootstrap-package-paths.ts';
+import {
+	ISLAND_COMPONENT_REF_ATTRIBUTE,
+	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_TRIGGER_ATTRIBUTE,
+} from '../bundling/bootstrap-package-paths.ts';
+import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger, warnLostProp } from './declared-island.ts';
+import { renderedPage } from './rendered-page.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -86,7 +97,7 @@ type ReactRendererRuntimeState = {
 	routerAdapter?: ReactRouterAdapter;
 	mdxExtensions: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
-	forceBrowserGraph: boolean;
+	hydratePages: boolean;
 	renderTimeoutMs: number;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
@@ -108,16 +119,15 @@ type ReactRendererHookTargets = Pick<
 	| 'normalizePageModule'
 	| 'collectPageBrowserGraphContribution'
 	| 'composePage'
+	| 'wrapContent'
 	| 'documentContributions'
+	| 'isolatesIsland'
 	| 'documentAttributes'
 	| 'documentShellProps'
 	| 'transformDocumentHtml'
 >;
 
 const ReactIntegrationRenderer = createIntegrationRenderer<ReactNode>(REACT_PLUGIN_NAME);
-
-/** Whether the Page being rendered hydrates, for the Components rendered as part of its tree. */
-const pageTreeHydration = new AsyncLocalStorage<boolean>();
 
 /** Renderer adapter that contributes React-specific behavior through core hooks. */
 export class ReactRenderer extends ReactIntegrationRenderer {
@@ -126,6 +136,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private readonly hookTargets: Partial<ReactRendererHookTargets>;
 	/** The tracker of each composed Page, for the children its render passes to a Foreign Component. */
 	private readonly renderTrackers = new WeakMap<EcoComponent, LayoutRenderTracker>();
+	/** A declared Island that each island render holds in place, by the context of that render. */
+	private readonly islandsInPlace = new WeakMap<object, EcoComponent>();
+
+	private readonly serverComponents: ReactRendererConfig['serverComponents'];
 
 	constructor(options: ReactRendererOptions) {
 		const { reactConfig, ...rendererOptions } = options;
@@ -145,6 +159,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		super({ ...rendererOptions, hooks });
 
 		this.runtimeStateRef = runtimeStateRef;
+		this.serverComponents = reactConfig?.serverComponents;
 		this.hookTargets = hookTargets;
 		this.hookTargets.buildIslandClientAssets = (plan) => this.buildPageClientBrowserAssetsHook(plan);
 		this.hookTargets.collectAppBrowserClientBuildEntries = (plan) =>
@@ -157,6 +172,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		this.hookTargets.collectPageBrowserGraphContribution = (context) =>
 			this.collectPageBrowserGraphContributionHook(context);
 		this.hookTargets.composePage = ({ page, layouts }) => this.composePageHook(page, layouts);
+		this.hookTargets.isolatesIsland = (input, render) => this.isolatesIslandHook(input, render);
+		this.hookTargets.wrapContent = (content, element) => this.wrapContentHook(content as ReactNode, element);
 		this.hookTargets.documentShellProps = (renderOptions) => this.buildDocumentShellProps(renderOptions);
 		this.hookTargets.transformDocumentHtml = (html) => this.assertDocumentHydrates(html);
 		this.hookTargets.documentContributions = (context) => this.getHtmlDocumentContributionsHook(context);
@@ -175,8 +192,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return this.getRuntimeState().hmrPageMetadataCache;
 	}
 
-	get forceBrowserGraph(): boolean {
-		return this.getRuntimeState().forceBrowserGraph;
+	/** Whether the browser hydrates the tree of a Page, whatever the Page's own config holds. */
+	get hydratePages(): boolean {
+		return this.getRuntimeState().hydratePages;
 	}
 
 	get pageModuleService(): PageModuleService {
@@ -208,22 +226,37 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private async buildPageClientBrowserAssetsHook(plan: PageClientPlan): Promise<IslandClientAssets> {
 		const processedAssets = await this.hydrationAssetService.buildPageClientAssets({
-			islands: selectHydrationIslandEntries(plan, this.name).map((entry) => ({
-				file: entry.file,
-				config: entry.component.config,
-			})),
+			islands: this.selectIslands(plan),
 			lazyEntries: plan.lazyClientEntries,
 		});
 		return { processedAssets };
 	}
 
 	private async collectAppBrowserClientBuildEntriesHook(plan: PageClientPlan): Promise<PageClientBuildEntry[]> {
-		return this.hydrationAssetService.collectAppBrowserClientBuildEntries(
-			selectHydrationIslandEntries(plan, this.name).map((entry) => ({
-				file: entry.file,
-				config: entry.component.config,
-			})),
-		);
+		return this.hydrationAssetService.collectAppBrowserClientBuildEntries(this.selectIslands(plan));
+	}
+
+	/** The Islands with a root of their own: a declared one inside a tree that hydrates has none. */
+	private selectIslands(plan: PageClientPlan): { file: string; config?: EcoComponentConfig }[] {
+		return selectHydrationIslandEntries(plan, this.name)
+			.filter(({ declared }) => !declared || !this.hydratePages)
+			.map(({ file, component }) => ({ file, config: component.config }));
+	}
+
+	/**
+	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, a Layout
+	 * around a Page of another Integration, the Html template, or a Component that got children and so is no Island
+	 * itself.
+	 */
+	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
+		const { integrationContext } = render;
+		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
+		const hydrates = isIslandRender
+			? render.children === undefined
+			: render.documentPart !== 'html' && (renderedPage.getStore()?.hydrates ?? false);
+		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
+		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
+		return !hydrates;
 	}
 
 	private getRouterDocumentAttributes(): Record<string, string> | undefined {
@@ -253,7 +286,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * config does not say whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
-		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
+		const streams = (options.Page as Partial<EcoPageComponent<unknown>>).stream === true;
+		return renderedPage.run({ hydrates: this.hydratePages, streams }, () => super.render(options));
 	}
 
 	/**
@@ -277,16 +311,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			signal: delivery?.streams ? delivery.signal : undefined,
 			clientSignal: delivery?.clientSignal,
 		});
-	}
-
-	/**
-	 * Whether the browser hydrates the tree of the Page `component`.
-	 *
-	 * @remarks
-	 * A Page hydrates with a router adapter or `explicitGraph`, whatever its own config holds.
-	 */
-	private hydratesPageTree(): boolean {
-		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 	}
 
 	/**
@@ -357,6 +381,34 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return await this.renderReactManagedComponent(input, runtimeContext);
 	}
 
+	/** A Component of another Integration is refused inside a server component before its markup is queued. */
+	protected override createForeignChildRuntime(
+		options: Parameters<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']>[0],
+	): ReturnType<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']> {
+		const runtime = super.createForeignChildRuntime(options);
+		const { serverComponents } = this;
+		if (!serverComponents) return runtime;
+		return {
+			interceptForeignChild: (input) => {
+				serverComponents.refuseForeignComponent(input);
+				return runtime.interceptForeignChild(input);
+			},
+		};
+	}
+
+	private wrapContentHook(content: ReactNode, wrapper: ContentWrapper): ReactNode {
+		return (
+			this.serverComponents?.wrapFlightContent(content, wrapper) ??
+			addLazyTrigger(this.getReactRuntimeModules().react, content, wrapper)
+		);
+	}
+
+	/** Fails a render whose lazy triggers would have no element, or would take the root of the document from React. */
+	private assertTriggersHaveRoots(html: string, { documentPart }: ComponentRenderInput): void {
+		if (documentPart === 'html') assertDocumentIsRoot(html);
+		if (documentPart && renderedPage.getStore()?.streams) assertNoSuspenseRoot(html);
+	}
+
 	private getReactRuntimeContext(input: ComponentRenderInput): ReactForeignSubtreeResolutionContext | undefined {
 		const runtimeContext = this.getQueuedForeignSubtreeContext<ReactForeignSubtreeResolutionContext>(input);
 		if (runtimeContext) {
@@ -368,7 +420,18 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/** Whether the browser hydrates the tree `component` is part of, when it is no island. */
 	private hydratesRenderedTree(): boolean {
-		return pageTreeHydration.getStore() ?? this.hydratesPageTree();
+		return renderedPage.getStore()?.hydrates ?? this.hydratePages;
+	}
+
+	/**
+	 * Whether the Foreign Subtrees `input` renders need the element React finds them by in the browser.
+	 *
+	 * @remarks
+	 * The Html template never hydrates. A wrapper of its own directly in `<body>` would stand where React looks for the
+	 * first one of the Page, which it matches by tag alone.
+	 */
+	private wrapsForeignSubtrees({ documentPart }: ComponentRenderInput): boolean {
+		return documentPart !== 'html' && this.hydratesRenderedTree();
 	}
 
 	/**
@@ -391,7 +454,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const runtimeContext = this.getReactRuntimeContext(input);
 		const runtime = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react: runtime.react });
-		const wrapsForeignSubtrees = this.hydratesRenderedTree();
+		const wrapsForeignSubtrees = this.wrapsForeignSubtrees(input);
 		const isHydratingPage = input.documentPart === 'page' && wrapsForeignSubtrees;
 		const complete = (html: string) => {
 			const restored = restoreChildren(html);
@@ -402,10 +465,11 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			renderId: delivery.renderId,
 			nonce: delivery.nonce,
 			signal: delivery.signal,
-			onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
+			onError: (error, isLogged) => delivery.onError(error, { retriesInBrowser: isHydratingPage, isLogged }),
 			isDocument: input.documentPart === 'html',
 		});
 		this.assertLeavesDocumentToHtml(shell, input);
+		this.assertTriggersHaveRoots(shell, input);
 		async function* completeFrames(): AsyncGenerator<LateFrame> {
 			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };
 			for await (const frame of frames) yield { ...frame, html: complete(frame.html) };
@@ -413,7 +477,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return {
 			shell: complete(shell),
 			frames: completeFrames(),
-			canAttachAttributes: hasSingleRootElement(replaceForeignSubtreeTokens(shell, runtimeContext, '<x></x>')),
+			canAttachAttributes: this.rendersSingleRoot(shell, runtimeContext),
 			integrationName: this.name,
 		};
 	}
@@ -462,35 +526,58 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			componentInstanceId ?? (input.documentPart === 'page' ? undefined : input.delivery?.renderId);
 		const rendered = await this.renderReactTree(element, input.component, input.delivery, identifierPrefix);
 		this.assertLeavesDocumentToHtml(rendered, input);
+		this.assertTriggersHaveRoots(rendered, input);
 		let html = restoreChildren(rendered);
 		const componentFile = getComponentIdentity(componentConfig)?.file;
 		const isIslandRoot =
 			Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
-			hasSingleRootElement(replaceForeignSubtreeTokens(html, runtimeContext, '<x></x>'));
-		html = await this.resolveReactQueuedForeignSubtreeHtml(
-			html,
-			runtimeContext,
-			isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
+			this.rendersSingleRoot(html, runtimeContext);
+		html = placeLazyTriggers(
+			await this.resolveReactQueuedForeignSubtreeHtml(
+				html,
+				runtimeContext,
+				isIslandRoot || (!componentInstanceId && this.wrapsForeignSubtrees(input)),
+			),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
-		let rootAttributes: Record<string, string> | undefined;
-		if (canAttachAttributes && isIslandRoot && componentFile && componentInstanceId) {
-			rootAttributes = await this.buildIslandRootAttributes({
+		const result = { html, canAttachAttributes, integrationName: this.name };
+		return { ...result, ...(await this.wrapIslandHost(input, result, isIslandRoot)) };
+	}
+
+	/** The Island Host around the HTML of `input`, or `undefined` when the Component is no Island here. */
+	private async wrapIslandHost(
+		{ component, props, children, integrationContext }: ComponentRenderInput,
+		{ html, canAttachAttributes }: Pick<ComponentRenderResult, 'html' | 'canAttachAttributes'>,
+		isRoot: boolean,
+	): Promise<Pick<ComponentRenderResult, 'html' | 'rootAttributes'> | undefined> {
+		const componentConfig = component.config;
+		const componentFile = getComponentIdentity(componentConfig)?.file;
+		const componentInstanceId = integrationContext?.componentInstanceId;
+		if (!componentInstanceId) return undefined;
+		if (componentConfig?.island) {
+			assertIsland(componentConfig, props, { hasChildren: children !== undefined, isRoot });
+		}
+		if (!canAttachAttributes || !isRoot || !componentFile) {
+			assertSingleRootAroundIsland(component, integrationContext && this.islandsInPlace.get(integrationContext));
+			return undefined;
+		}
+		if (!componentConfig?.island) warnLostProp(componentConfig, props);
+
+		return {
+			html: `<eco-island style="display:contents">${html}</eco-island>`,
+			rootAttributes: await this.buildIslandRootAttributes({
 				componentFile,
 				componentInstanceId,
 				componentConfig,
-				props: input.props,
-			});
-			html = `<eco-island style="display:contents">${html}</eco-island>`;
-		}
-
-		return {
-			html,
-			canAttachAttributes,
-			integrationName: this.name,
-			rootAttributes,
+				props,
+			}),
 		};
+	}
+
+	/** Whether the tree has one root element, a Foreign Subtree whose token is still in `html` included. */
+	private rendersSingleRoot(html: string, runtimeContext: ReactForeignSubtreeResolutionContext | undefined): boolean {
+		return hasSingleRootElement(placeLazyTriggers(replaceForeignSubtreeTokens(html, runtimeContext, '<x></x>')));
 	}
 
 	/**
@@ -522,7 +609,13 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const componentRef = componentConfig?.identity?.id;
 		return {
 			...attributes,
-			[ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+			[EARLY_CLICKS_ATTRIBUTE]: '',
+			...(typeof componentConfig?.island === 'object'
+				? {
+						[LATE_ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+						[LATE_ISLAND_TRIGGER_ATTRIBUTE]: JSON.stringify(componentConfig.island),
+					}
+				: { [ISLAND_MODULE_ATTRIBUTE]: moduleUrl }),
 			...(componentRef && { [ISLAND_COMPONENT_REF_ATTRIBUTE]: componentRef }),
 		};
 	}
@@ -577,8 +670,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	): Promise<PageBrowserGraphDeclaration> {
 		try {
 			const { file: pagePath, pageModule } = context;
-			const shouldHydrate = this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
-			if (!shouldHydrate) {
+			if (!this.hydratePages) {
 				return {};
 			}
 
@@ -622,7 +714,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!pageTreeHydration.getStore() || !rendersDocumentElement(html)) return;
+		if (!renderedPage.getStore()?.hydrates || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);
@@ -713,7 +805,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		partial,
 		renderOptions,
 	}: HtmlDocumentContributionContext<C>): HtmlDocumentContribution[] | undefined {
-		if (partial || !renderOptions || !this.hydratesPageTree()) return undefined;
+		if (partial || !renderOptions || !this.hydratePages) return undefined;
 		const moduleUrl = this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage);
 		if (!moduleUrl) {
 			throw new ReactRenderError(
@@ -778,12 +870,11 @@ function createReactRendererHookFactory(
 		const routerAdapter = reactConfig?.routerAdapter;
 		const mdxExtensions = reactConfig?.mdxExtensions ?? ['.mdx'];
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
-		const forceBrowserGraph = reactConfig?.forceBrowserGraph ?? false;
+		const hydratePages = reactConfig?.hydratePages ?? routerAdapter !== undefined;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
-			hasRouterAdapter: Boolean(routerAdapter),
 		});
 		const hydrationAssetService = new HydrationAssetService({
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
@@ -799,7 +890,7 @@ function createReactRendererHookFactory(
 			routerAdapter,
 			mdxExtensions,
 			hmrPageMetadataCache,
-			forceBrowserGraph,
+			hydratePages,
 			renderTimeoutMs,
 			pageModuleService,
 			hydrationAssetService,
@@ -830,6 +921,10 @@ function createReactRendererHookFactory(
 			collectPageBrowserGraphContribution: (context) =>
 				requireReactRendererHookTarget(hookTargets, 'collectPageBrowserGraphContribution')(context),
 			composePage: (input) => requireReactRendererHookTarget(hookTargets, 'composePage')(input),
+			isolatesIsland: (input, render) =>
+				requireReactRendererHookTarget(hookTargets, 'isolatesIsland')(input, render),
+			wrapContent: (content, element) =>
+				requireReactRendererHookTarget(hookTargets, 'wrapContent')(content, element),
 			documentShellProps: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentShellProps')(options),
 			documentContributions: <C>(context: HtmlDocumentContributionContext<C>) =>

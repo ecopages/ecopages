@@ -5,7 +5,7 @@ import './hello.script.ts';
 
 export default eco.page({
 	layout: LitLayout,
-	metadata: () => ({ title: 'Lit static' }),
+	metadata: () => ({ title: 'Lit static', description: 'Lit static' }),
 	dependencies: {
 		scripts: [{ src: './hello.script.ts', ssr: true, lazy: { 'on:visible': true } }],
 	},

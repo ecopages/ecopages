@@ -20,12 +20,12 @@ export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
  * @remarks
  * It loads no build tooling, so the Html, the Pages and the route files import it. The developer area at `/dev` is a
  * second collection the kit does not own: `eco.config.ts` registers it through `withDocs()`, its Layout is the kit's
- * docs layout with its own nav, and the search index adds its pages.
+ * docs layout with its own nav and search index.
  */
 export const docs = defineDocs({
 	site: {
 		title: 'Ecopages',
-		description: 'Ecopages is a static site generator written in TypeScript.',
+		description: 'Ecopages is an HTML-first web framework for multi-page sites, written in TypeScript.',
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
 		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction' }],
 		social: [{ label: 'GitHub repository', href: ECOPAGES_GITHUB, icon: 'github' }],

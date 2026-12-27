@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, afterEach, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type {} from '@ecopages/core/declarations';
+import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
 import { subscribeToBuildErrors, type BuildErrorSnapshot } from '@ecopages/core/dev-client';
 import { EcoDevToolbar } from './eco-dev-toolbar.tsx';
 import { ensureDevToolbarStyles } from './ensure-dev-toolbar-styles.ts';
@@ -71,6 +72,28 @@ it('shows unique errors in the toolbar, reveals stealth mode, and clears after r
 	expect(toolbar.querySelector('[aria-label="Build errors"] .eco-dev-toolbar__badge')).toBeNull();
 	toolbar.applyPreferences({ stealth: false });
 });
+
+it.each([ECO_NAVIGATION_LIFECYCLE_EVENTS.AFTER_SWAP, ECO_NAVIGATION_LIFECYCLE_EVENTS.PAGE_LOAD])(
+	'keeps an error open when the page reload of the same edit ends after it (%s)',
+	async (event) => {
+		const toolbar = EcoDevToolbar.mount();
+		const isPressed = (label: string) =>
+			toolbar.querySelector(`button[aria-label="${label}"]`)?.getAttribute('aria-pressed');
+		FakeSocket.instances[0]!.receive({ type: 'error', message: 'failed rebuild' });
+		await vi.waitFor(() => expect(isPressed('Build errors')).toBe('true'));
+
+		document.dispatchEvent(new CustomEvent(event));
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+
+		expect(isPressed('Build errors')).toBe('true');
+		expect(toolbar.querySelector<HTMLElement>('section[aria-label="Build errors"]')?.hidden).toBe(false);
+
+		await userEvent.click(toolbar.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!);
+		await vi.waitFor(() => expect(isPressed('Settings')).toBe('true'));
+		document.dispatchEvent(new CustomEvent(event));
+		await vi.waitFor(() => expect(isPressed('Settings')).toBe('false'));
+	},
+);
 
 it('moves a pending fallback into a late toolbar and restores fallback after unmount', async () => {
 	const socket = FakeSocket.instances[0]!;

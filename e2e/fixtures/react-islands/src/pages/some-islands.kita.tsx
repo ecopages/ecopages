@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { FirstExtra, SecondExtra } from '../components/extra-islands.react.tsx';
 import { Island } from '../components/island.react.tsx';
 
@@ -6,5 +7,5 @@ import { Island } from '../components/island.react.tsx';
 export default eco.page({
 	dependencies: { components: [Island, FirstExtra, SecondExtra] },
 	metadata: () => ({ title: 'some-islands', description: 'some-islands' }),
-	render: () => <Island name="some" />,
+	render: () => <EcoEmbed component={Island} props={{ name: 'some' }} />,
 });

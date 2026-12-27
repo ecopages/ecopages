@@ -49,6 +49,10 @@ export type ResolveReactNavigationInput = {
 	isStale: () => boolean;
 	isPopState: boolean;
 	pushHistory: boolean;
+	/** Asks the server also when the page is kept. */
+	fresh?: boolean;
+	/** See `keepDynamicPages` of the router options. */
+	keepDynamicFor?: number;
 };
 
 export type SpaCommitEffects = {
@@ -113,7 +117,8 @@ async function fetchSoftNavigationPage(
 	try {
 		page = await fetchNavigationPage(input.url, {
 			signal: input.signal,
-			bypassCache: true,
+			bypassCache: input.fresh,
+			keepDynamicFor: input.keepDynamicFor,
 		});
 	} catch (error) {
 		if (!(error instanceof DOMException && error.name === 'AbortError')) {

@@ -41,7 +41,7 @@ A build step that writes the file is as good. What matters is that the schema li
 
 ## Register it on the host that owns the behavior
 
-`agentToolConfig` turns a tool's data and its static schema into the config `@agentTool` takes. It has no `parse`, since a Zod `parse` would ship Zod, and no getter or promise, which Radiant 0.14 no longer reads.
+`agentToolConfig` turns a tool's data and its static schema into the config `@agentTool` takes. It has no `parse`, since a Zod `parse` would ship Zod, and no getter or promise, which Radiant does not read.
 
 ```ts file="templates/ecoshop/src/lib/agents/agent-tool-config.ts"
 ```

@@ -1,6 +1,6 @@
 import type { BuildEnvironment, BuildOptions, BuildTranspileOptions } from '../contracts/build-contracts.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { getNodeEnvironment } from '../../env.ts';
+import { getNodeEnvironment } from '../../environment.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV } from '../../utils/base-path.ts';
 
 export function resolveTranspileOptions(environment: BuildEnvironment): BuildTranspileOptions {
@@ -14,7 +14,7 @@ export function resolveTranspileOptions(environment: BuildEnvironment): BuildTra
 /**
  * Replaces `import.meta.env.NODE_ENV` and `process.env.NODE_ENV` with the current Node environment, and
  * `process.env.__ECOPAGES_BASE_PATH__` with the app's `basePath`, and `process.env.__ECOPAGES_BASE_URL__` with
- * `globalThis.location.origin`, in browser code.
+ * `globalThis.location.origin`, in browser code. Any other variable of `process.env` is `undefined` there.
  *
  * @remarks
  * CommonJS packages such as React pick their development or production build from `process.env.NODE_ENV`. Defining it
@@ -24,6 +24,9 @@ export function resolveTranspileOptions(environment: BuildEnvironment): BuildTra
  * page's own origin instead of the recorded `baseUrl`: a start can serve the same bundles on another origin
  * (`ECOPAGES_BASE_URL`), and `ecopages dev` learns its origin only once it binds. Absolute URLs built from it can
  * therefore differ between the server render and the browser.
+ *
+ * A browser has no `process`, and packages read settings from `process.env` in code both sides run. The object in its
+ * place lets them take their default, and holds no other value of the server.
  */
 function createBrowserEnvironmentDefines(appConfig: EcoPagesAppConfig): Record<string, string> {
 	const nodeEnvironment = JSON.stringify(getNodeEnvironment() ?? 'development');
@@ -32,6 +35,7 @@ function createBrowserEnvironmentDefines(appConfig: EcoPagesAppConfig): Record<s
 		'process.env.NODE_ENV': nodeEnvironment,
 		[`process.env.${BASE_PATH_ENV}`]: JSON.stringify(appConfig.basePath),
 		[`process.env.${BASE_URL_ENV}`]: 'globalThis.location.origin',
+		'process.env': JSON.stringify({ NODE_ENV: getNodeEnvironment() ?? 'development' }),
 	};
 }
 

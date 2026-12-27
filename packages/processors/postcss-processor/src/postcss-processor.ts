@@ -72,14 +72,15 @@ const CONTENT_SCANNING_PLUGINS = new Set(['tailwindcss', '@tailwindcss/postcss']
 const TAILWIND_REFERENCE = /^\s*@reference\s/mu;
 
 /**
- * A comment, or a string in `text`, which can hold the marks of a comment, as the glob `./a/*.html` does.
+ * A comment, or in `text` a string or an unquoted `url()`, which can hold the marks of a comment, as the glob
+ * `./a/*.html` does.
  *
  * @remarks
- * One left open runs to the end of the file, or of the line for a string, as CSS reads it. A pattern that needed the
- * closing mark would search for it again from every later mark.
+ * As CSS reads them, one left open runs to the end of the file, or of the line for a string, and an unquoted `url()`
+ * runs to its `)`. A pattern that needed the closing mark would search for it again from every later mark.
  */
 const CSS_COMMENT_OR_STRING =
-	/\/\*[\s\S]*?(?:\*\/|$)|(?<text>"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?)/gu;
+	/\/\*[\s\S]*?(?:\*\/|$)|(?<text>"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?|\burl\(\s*(?!["'\s])[^)\\]*(?:\\[\s\S][^)\\]*)*\)?)/giu;
 
 /** What a content scanning plugin read to generate a stylesheet: the files it scanned and the directories it watches. */
 export type ContentSources = {

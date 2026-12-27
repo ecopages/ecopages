@@ -45,5 +45,5 @@ The fixture's test loads the page in a browser, switches the color scheme, and a
 
 - **Build time grows with code.** Shiki highlights every block when the page compiles, in development as well as in `ecopages build`.
 - **One more dependency set.** The three packages are yours to keep up to date. Highlighting output changes with the Shiki version and the themes it ships.
-- **Content collections add one helper.** If you read pages through `@ecopages/content-processor`, wrap the lists with `withContentMdxPlugins({ remarkPlugins, rehypePlugins })` from `@ecopages/content-processor/mdx`. It puts `remark-frontmatter` first and returns both lists, so frontmatter is consumed instead of rendered. This docs site is configured that way.
+- **Content collections add one helper.** If you read pages through `@ecopages/content-processor`, wrap the lists with `withContentMdxPlugins({ remarkPlugins, rehypePlugins })` from `@ecopages/content-processor/mdx`. It puts `remark-frontmatter` first and returns both lists, so frontmatter is consumed instead of rendered.
 - **Styles are yours.** `remark-gfm` emits plain `table`, `del` and `input` elements, and the footnote section is a plain `section[data-footnotes]`. Without CSS they look like browser defaults.

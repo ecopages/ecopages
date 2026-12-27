@@ -60,6 +60,8 @@ export type LitStaticRenderWorkerErrorMessage = {
 	stack?: string;
 	/** Present when the thrown error was an `HttpError`, so the main thread can rebuild one with the same status. */
 	status?: number;
+	/** Present when a `Response` was thrown. */
+	response?: { status: number; headers: [string, string][] };
 };
 
 export type LitStaticRenderWorkerShutdownCompleteMessage = {

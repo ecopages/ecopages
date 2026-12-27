@@ -20,7 +20,8 @@
 			"@ecopages/mdx",
 			"@ecopages/postcss-processor",
 			"@ecopages/react",
-			"@ecopages/react-router"
+			"@ecopages/react-router",
+			"@ecopages/solid"
 		]
 	],
 	"linked": [],

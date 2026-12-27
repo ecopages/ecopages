@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { rewriteHostedMarkdownLinks } from './sync-template-agent-skills.ts';
 
-test('rewriteHostedMarkdownLinks rewrites site-root llms.txt links', () => {
+test('rewriteHostedMarkdownLinks makes root-relative links absolute', () => {
 	const origin = 'https://ecopages.app';
 	const markdown = [
 		'Read [/llms.txt](/llms.txt).',
 		'Also see [more](/llms.txt).',
-		'Leave [docs](/docs) and https://example.com/llms.txt alone.',
+		'Full rules: [/docs/core/sitemap.md](/docs/core/sitemap.md).',
+		'Leave [core](./reference/core.md), [cdn](//example.com/a.js) and https://example.com/llms.txt alone.',
 	].join('\n');
 
 	assert.equal(
@@ -15,7 +16,8 @@ test('rewriteHostedMarkdownLinks rewrites site-root llms.txt links', () => {
 		[
 			'Read [llms.txt](https://ecopages.app/llms.txt).',
 			'Also see [more](https://ecopages.app/llms.txt).',
-			'Leave [docs](/docs) and https://example.com/llms.txt alone.',
+			'Full rules: [/docs/core/sitemap.md](https://ecopages.app/docs/core/sitemap.md).',
+			'Leave [core](./reference/core.md), [cdn](//example.com/a.js) and https://example.com/llms.txt alone.',
 		].join('\n'),
 	);
 });

@@ -28,7 +28,7 @@ export const bannerTransform: EcoBuildPlugin = {
 };
 ```
 
-- `name` identifies the plugin and must be unique among the plugins of an environment.
+- `name` identifies the plugin and must be unique among the plugins of an environment. A factory that builds one plugin from different options also sets `cacheKey` to a string of the options that change its output.
 - `filter` is a `RegExp` tested against the module id without its query or hash. The callback receives the id as the bundler gives it, so strip a query before reading the file.
 - The callback returns the rewritten source, `{ code, map? }`, or `undefined` to skip the module. A rewrite that changes code without a map clears the earlier mappings; return `map` to keep locations.
 - `environments: ['server']` or `['browser']` limits the plugin to one kind of build.
@@ -71,7 +71,7 @@ export default defineConfig({
 
 ## Order
 
-Transforms run in plugin order: loaders first, then processors, then integrations, and the plugins of each in the order they declare them. Core's own transforms run last: component identity attribution, then, in server builds, the rewrite that keeps `import.meta` pointing at the source files. A transform you register therefore sees the module before Ecopages attributes component identity and cannot run after it.
+Transforms run in plugin order: loaders first, then processors, then integrations, and the plugins of each in the order they declare them. In browser builds, the plugins with `environments: ['browser']` come after every plugin that also applies to server builds, whoever registered them. Core's own transforms run last: component identity attribution, then, in server builds, the rewrite that keeps `import.meta` pointing at the source files. A transform you register therefore sees the module before Ecopages attributes component identity and cannot run after it.
 
 ## Choosing the Right Extension Point
 

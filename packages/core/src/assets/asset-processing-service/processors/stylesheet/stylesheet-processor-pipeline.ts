@@ -5,6 +5,7 @@ import {
 	findStylesheetProcessor,
 	getStylesheetKinds,
 } from '../../../../plugins/stylesheet-kinds.ts';
+import { isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
 import { isProductionRuntime } from '../../../../utils/runtime.ts';
 import { inlineStylesheetImports } from './app-stylesheet-imports.ts';
 import { listImportedStylesheets } from './imported-stylesheets.ts';
@@ -65,8 +66,9 @@ export async function applyStylesheetProcessors(
 
 	const self = path.resolve(filepath);
 	const process = async (): Promise<ProcessedStylesheet> => {
+		const readSince = Date.now();
 		if (!isProductionRuntime()) {
-			recordStylesheetReads(appConfig, listImportedStylesheets(appConfig.rootDir, content, self));
+			recordStylesheetReads(appConfig, listImportedStylesheets(appConfig.rootDir, content, self), readSince);
 		}
 		const transformed = transformStylesheet ? await transformStylesheet(content, filepath) : { css: content };
 		if (isCssModule && !transformed.exports) {
@@ -78,9 +80,12 @@ export async function applyStylesheetProcessors(
 		const dependencies = new Set(
 			[...(transformed.dependencies ?? []), ...inlined.dependencies]
 				.map((dependency) => path.resolve(dependency))
-				.filter((dependency) => dependency !== self && kinds.isStylesheet(dependency)),
+				.filter(
+					(dependency) =>
+						dependency !== self && (kinds.isStylesheet(dependency) || isImportableStylesheet(dependency)),
+				),
 		);
-		recordStylesheetReads(appConfig, [...dependencies]);
+		recordStylesheetReads(appConfig, [...dependencies], readSince);
 		return {
 			css: inlined.css,
 			dependencies: [...dependencies],

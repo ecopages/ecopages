@@ -1,7 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { resolveBuildParallelism } from '../build/build-parallelism.ts';
 import { getProcessRuntime } from '../utils/runtime.ts';
-import { getEcopagesEnv, isEcopagesEnvEnabled } from '../env.ts';
+import { getEcopagesEnv, isEcopagesEnvEnabled } from '../environment.ts';
 
 export type StartupTracePhase =
 	| 'config-ready'

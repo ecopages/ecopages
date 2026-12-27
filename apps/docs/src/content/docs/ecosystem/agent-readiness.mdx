@@ -108,10 +108,10 @@ The build fails, naming the file, on a folder without `SKILL.md`, an invalid `na
 
 ## Markdown with `ecopages start`
 
-An agent that wants Markdown can request a page's own URL with `Accept: text/markdown`. When Ecopages serves the site, with `ecopages start` (or `ecopages dev`), the server answers it with the page's twin, a missing page with `/404.md` at status `404`, and adds `Vary: Accept` to every response for a page that has a twin, and to every 404 when `/404.md` exists, so a cache never mixes the two:
+An agent that wants Markdown can request a page's own URL with `Accept: text/markdown`. When Ecopages serves the site, with `ecopages start` (or `ecopages dev`), the server answers it with the page's twin, a missing page with `/404.md` at status `404`, and adds `Vary: Accept` to every response for a page that has a twin, and to every 404 when `/404.md` exists, so a cache never mixes the two. Page URLs end in a slash; without it the server first answers a `308` redirect:
 
 ```bash
-curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/getting-started/introduction
+curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/getting-started/introduction/
 curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/no-such-page
 ```
 
@@ -135,7 +135,7 @@ Deployed as the files of `dist/client/`, on Cloudflare Pages, Netlify, Vercel, G
 - each twin is a file at its `.md` URL under the docs root, and `/index.md` and `/404.md` are files too, at the site root whatever the docs root.
 
 ```bash
-curl -s https://docs.example.com/docs/getting-started/introduction | grep 'rel="alternate"'
+curl -s https://docs.example.com/docs/getting-started/introduction/ | grep 'rel="alternate"'
 curl -s -o /dev/null -D - https://docs.example.com/docs/getting-started/introduction.md
 ```
 

@@ -127,7 +127,7 @@ function createRouteRendererFactoryWithStub500(
 function createRouteRendererFactoryWithThrowingPage(
 	realFactory: StaticGenerationRendererResolver,
 	pageFilePath: string,
-	error: Error,
+	error: Error | Response,
 ): StaticGenerationRendererResolver {
 	return {
 		getPageRenderer(filePath: string) {
@@ -864,6 +864,41 @@ describe('FileSystemResponseMatcher', () => {
 			expect(await response.text()).toContain('<h1>500 - Internal Server Error</h1>');
 		});
 
+		it.each(['not found', 'failure'])('redirects when the error page for a %s does', async (kind) => {
+			const throwingFactory = createRouteRendererFactoryWithThrowingPage(
+				routeRendererFactory,
+				INDEX_TEMPLATE_FILE,
+				kind === 'failure' ? new Error('page render failed') : HttpError.NotFound(),
+			);
+			const { error404TemplatePath, error500TemplatePath } = appConfig.absolutePaths;
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory: createRouteRendererFactoryWithThrowingPage(
+					throwingFactory,
+					kind === 'failure' ? error500TemplatePath : error404TemplatePath,
+					new Response(null, { status: 307, headers: { Location: '/help' } }),
+				),
+				fileSystemResponseFactory,
+			});
+			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const response = await matcher.handleMatch({
+				requestedPathname: APP_TEST_ROUTES.index,
+				templateRoute: {
+					role: 'page',
+					kind: 'exact',
+					pathname: APP_TEST_ROUTES.index,
+					filePath: INDEX_TEMPLATE_FILE,
+				},
+				params: {},
+				query: {},
+			});
+			errorSpy.mockRestore();
+			expect(response.status).toBe(307);
+			expect(response.headers.get('Location')).toBe('/help');
+		});
+
 		it('should log the stack of the original error wrapped by a render failure', async () => {
 			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 			const original = new Error('page render failed');
@@ -1276,6 +1311,32 @@ describe('FileSystemResponseMatcher', () => {
 				'',
 			].join('\n'),
 		);
+		const guardedFile = path.join(appDir, 'src/pages/guarded.ts');
+		writeFileSync(
+			guardedFile,
+			[
+				"import { appendFileSync } from 'node:fs';",
+				"import { createGuard, eco } from '@ecopages/core';",
+				"import { HttpError } from '@ecopages/core/errors';",
+				'',
+				recordLine,
+				'',
+				'const guard = createGuard((ctx, next) => {',
+				"	const refuse = ctx.request.headers.get('x-refuse');",
+				"	if (refuse === '401') throw HttpError.Unauthorized();",
+				"	if (refuse === '403') return new Response(null, { status: 403 });",
+				'	return next();',
+				'});',
+				'',
+				'export default eco.page({',
+				"	cache: 'dynamic',",
+				'	middleware: [guard],',
+				"	props: async () => (record('props', true), {}),",
+				"	render: () => (record('render', true), '<p>guarded</p>'),",
+				'});',
+				'',
+			].join('\n'),
+		);
 		writeFileSync(
 			staticPropsFile,
 			[
@@ -1297,6 +1358,33 @@ describe('FileSystemResponseMatcher', () => {
 				'',
 			].join('\n'),
 		);
+
+		it.each([401, 403])('answers with the %i of a guard and runs neither props nor render', async (status) => {
+			rmSync(hookLog, { force: true });
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory,
+				fileSystemResponseFactory,
+			});
+			const match: RouteMatch = {
+				requestedPathname: '/guarded',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/guarded', filePath: guardedFile },
+				params: {},
+				query: {},
+			};
+			const open = (refuse: string) =>
+				matcher.handleMatch(
+					match,
+					new Request('http://localhost:3000/guarded', { headers: { 'x-refuse': refuse } }),
+				);
+
+			expect((await open(String(status))).status).toBe(status);
+			expect([...recorded('props'), ...recorded('render')]).toEqual([]);
+			expect((await open('')).status).toBe(200);
+			expect([...recorded('props'), ...recorded('render')]).toEqual([true, true]);
+		});
 
 		it("gives a Dynamic Page's props the request, Params, Query and Locals, and render only what props returned", async () => {
 			rmSync(hookLog, { force: true });

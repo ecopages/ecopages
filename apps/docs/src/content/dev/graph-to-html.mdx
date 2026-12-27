@@ -4,82 +4,140 @@ description: "How route preparation resolves the Page Browser Graph, processes D
 section: rendering
 order: 15
 sources:
-  - packages/core/src/assets/asset-processing-service/page-package.ts
-  - packages/core/src/assets/asset-processing-service/processors/script/file-script.processor.ts
-  - packages/core/src/route-renderer/orchestration/page-browser-graph/
-  - packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts
-  - packages/core/src/html/
-  - packages/core/src/route-renderer/orchestration/ownership-graph/
   - packages/core/src/route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts
+  - packages/core/src/route-renderer/orchestration/route-pipeline/route-prepared-options.builder.ts
+  - packages/core/src/route-renderer/orchestration/ownership-graph/
+  - packages/core/src/route-renderer/orchestration/page-browser-graph/
+  - packages/core/src/route-renderer/orchestration/document-shell/document-shell-render.service.ts
   - packages/core/src/route-renderer/page-loading/component-dependency-collection.ts
   - packages/core/src/route-renderer/page-loading/component-declarations.ts
-  - packages/core/src/assets/asset-processing-service/processed-asset-ledger.ts
   - packages/core/src/route-renderer/page-loading/dependency-resolver.ts
+  - packages/core/src/route-renderer/page-loading/page-dependency-bundling.ts
+  - packages/core/src/route-renderer/page-loading/resolved-page-dependencies.ts
+  - packages/core/src/assets/asset-processing-service/page-package.ts
+  - packages/core/src/assets/asset-processing-service/processed-asset-ledger.ts
+  - packages/core/src/assets/asset-processing-service/processors/script/file-script.processor.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/stylesheet-processor-pipeline.ts
-  - packages/core/src/route-renderer/orchestration/document-shell/document-shell-render.service.ts
+  - packages/core/src/assets/processed-asset-dedupe.ts
+  - packages/core/src/static-site-generator/production-page-browser-graph-prebuild.ts
+  - packages/core/src/html/
 ---
 
 # From graph to HTML
 
-Before any Component renders, route preparation decides which assets the Page can ship. Asset processing turns each Dependency into an output, the Page Browser Graph resolves the scripts, and both land in one Page Package that the HTML transform injects into the rendered document. [Pages, layouts and components](/dev/pages-layouts-components) covers how Dependencies are discovered; [Build pipeline](/dev/build-pipeline) and [Dev server](/dev/dev-server) cover where the script URLs come from.
+A Page's assets are decided before any of its Components renders. Rendering returns only markup, and core then writes the asset tags into the finished document. The assets can therefore be recorded at build and served by `ecopages start` without the source, and a render cannot change what another request ships.
 
-## Route preparation
+This page follows one Page from its Component graph to the final HTML. How Components declare Dependencies is in [Pages, layouts and components](/dev/pages-layouts-components). Where script URLs come from is in [Build pipeline](/dev/build-pipeline) and [Dev server](/dev/dev-server).
 
-`RouteRenderOrchestrator.prepareRenderOptions()` runs before any Component renders:
+## The path of one Page
 
 ```mermaid
 flowchart TD
-  A["Load page module and props"] --> B["Shell graph: Html, Layouts, Page"]
+  A["Load the Page module and its props"] --> B["Shell graph: Html, Layouts, Page"]
   B --> V{"Ownership valid?"}
   V -- no --> X["Throw before render"]
-  V -- yes --> D["Add Page dependencies roots"]
-  D --> E["Collect Dependencies"]
+  V -- yes --> D["Add the roots the Page's dependencies returns"]
+  D --> E["Collect and process Dependencies"]
   D --> F["Page Browser Graph"]
   D --> G["Client plan: islands, lazy entries"]
   E --> H[(Page Package)]
   F --> H
   G --> H
-  H --> R["Render, then inject assets"]
+  H --> R["Render, then write the asset tags"]
 ```
 
-1. `prepareRouteShellGraph` builds a `PreparedComponentGraph` from the Html shell, Layouts and Page, following `config.dependencies.components` (explicit and discovered). Each node records its owner, identity file and own assets.
-2. `OwnershipValidationService` rejects a Foreign Child without identity or with an unregistered owner.
-3. The Page's `dependencies` function (for example `getEntryDependencies`) adds request-time roots to the same graph.
-4. Dependency collection, the Page Browser Graph, the page client plan, Integration runtimes and lazy-trigger injectors produce the asset list that becomes the Page Package. The global scripts of every Integration the Page uses come first, in config order (`collectPageIntegrationDependencies`). They all come from each Integration's `getResolvedIntegrationDependencies()`, for the owner and for the Integrations named by the page client plan, merged into that one order. Component Dependencies follow. A global script such as Lit's hydration support therefore runs before any Component script defines a custom element, and the order is the same whichever Integration owns the Page. Each of these scripts carries `data-eco-global-script`, which is how a client navigation tells them from Component scripts and loads them first ([React router](/dev/react-router)).
+`RouteRenderOrchestrator.prepareRenderOptions()` runs everything above the render:
 
-Only nodes with an identity file, under parents that also have one, take part in dependency collection. Collection merges the `ComponentDeclarations` of each node, which are resolved once per component config ([Pages, layouts and components](/dev/pages-layouts-components#runtime)). The shell's Dependencies (Html template, Layouts and Page) are fixed by the Page and the Html template, so in production without HMR, where processed assets are final, the first preparation of a Page in `ecopages build` records them in the asset ledger under the source key of the file and the id of both, in declaration order, and every later preparation reads them there. `ecopages start` restores that record and never packages or processes a shell (it only holds the lazy entries of shell components for the page client build), so a deploy without the source tree serves the Page stylesheet bundle the build made ([Ledger and start](/dev/ledger-and-start#recorded-shells)). In development the shell is processed on every render, since an edited stylesheet changes its output without re-importing a module. The Dependencies a Page's `dependencies` function returns are processed on every render, except at a sealed start: in production, an Integration that bundles Page Dependencies (`bundlesPageDependencies`) packages them, consecutive plain stylesheets into one Page stylesheet, which reads the stylesheet sources, so `ecopages build` records the processed result under the Integration and a hash of the collected Dependency keys (`ProcessedAssetLedger.recordPackaged()`), and a sealed start replays it (`lookupPackaged()`) instead of packaging again. A list the build never rendered, such as one a Dynamic Page returns for one request, has no bundle: start serves each of its stylesheets from its own recorded output, one link each, and warns once per list ([Ledger and start](/dev/ledger-and-start#recorded-page-dependencies)). The Page Package is fixed before render: renders return HTML and root attributes only, and the HTML transform injects the prepared package.
+1. **Shell graph.** `prepareRouteShellGraph` builds a `PreparedComponentGraph` from the Html shell, the Layouts and the Page, and follows `config.dependencies.components`. Each node records its owner, its identity file and its own assets.
+2. **Ownership.** `OwnershipValidationService` rejects a Foreign Child without an identity or with an unregistered owner.
+3. **Page Dependencies.** The Page's `dependencies` function adds more roots to the same graph, and the graph is validated again. For a Dynamic Page the function gets Params and Query but no props: its graph is planned at build, while its props come from the request.
+4. **Assets.** The shell's Dependencies, the Page Browser Graph, the client plan and the lazy-trigger scripts give the asset list of the Page Package.
+
+A node takes part in Dependency collection only when it has an identity file and so does every parent on some path to a root (`dependencyCollectionVisible`).
+
+### Global scripts come first
+
+The global scripts of every Integration the Page uses lead the list, in config order, whichever Integration owns the Page (`collectPageIntegrationDependencies`). Some of them must run before any Component script defines a custom element, such as Lit's hydration support.
+
+Each one carries `data-eco-global-script`. A client navigation uses that attribute to load them before Component scripts ([React router](/dev/react-router)).
+
+## When Dependencies are processed
+
+Two lists are processed, and each is recorded so that `ecopages start` never reads a stylesheet source:
+
+| List | In development | In `ecopages build` | In `ecopages start` |
+| :-- | :-- | :-- | :-- |
+| Shell: Html, Layouts, Page | On every render | Once per Page and Html shell, then read from the asset ledger | Read from the ledger; missing is an error |
+| What the Page's `dependencies` returns | On every render | On every render, and recorded when the Integration bundles stylesheets | Read from the ledger; a list the build never saw is served from the output of each file |
+
+Development processes the shell each time because an edited stylesheet changes its output without re-importing a module.
+
+An Integration with `bundlesPageDependencies` joins consecutive plain stylesheets into one Page stylesheet in production. A CSS Module, a package stylesheet, or a file with a relative `url()` or `@import` is never joined, since the joined copy would lose its scope or its base path. The join reads the sources, which is why its result is recorded.
+
+A Dynamic Page can return a list the build never rendered. `ecopages start` then writes one link per stylesheet and warns once per run of stylesheets. The record itself is described in [Ledger and start](/dev/ledger-and-start#recorded-shells).
 
 ```mermaid
 flowchart TD
-  S["resolveShellDependencies"] --> K{"Page has an identity and processed assets are final?"}
-  K -- "no: development, or no identity" --> P["Process every Dependency of the shell on this render"]
+  S["resolveShellDependencies"] --> K{"Assets are final, and the Page has an identity?"}
+  K -- no --> P["Process the shell on this render"]
   K -- yes --> L{"ledger.lookupShell(key)"}
-  L -- recorded --> R["Reuse the recorded assets; keep only lazy entries for the page client build"]
-  L -- missing --> SE{"Ledger sealed (ecopages start)?"}
+  L -- recorded --> R["Reuse it, and keep only the lazy entries for the client build"]
+  L -- missing --> SE{"Ledger sealed?"}
   SE -- yes --> ER["Throw: the build did not record the shell"]
-  SE -- no --> PD["Process in declaration order, then ledger.recordShell"]
+  SE -- no --> PD["Process in declaration order, then recordShell"]
 ```
 
-The graph has a guard. In development, `assertComponentInPreparedGraph` fails a render of a Component with `dependencies` and an identity file that preparation never reached, naming the file and the fix: import it statically from its declaring module (a named re-export is followed, `export *` is not), list it in the parent's `dependencies.components`, or return it from the Page's `dependencies`. A Component declared only under a parent without an identity file gets its own message, since preparation collects nothing below such a parent.
+## The Page Browser Graph
 
-The guard sees only renders that pass through the renderer's component entrypoint. The Html shell, Layouts and Page are graph roots, so it catches Foreign Children, but only under a parent whose render installed a foreign-child runtime, which takes at least one declared Foreign Child descendant. Same-Integration children rendered inline, and the Page and Layouts of an Integration that composes one tree (React), never pass through it. Production renders and partial explicit views prepare no graph and are not checked, so a Component missing from the graph renders in production without its assets.
+An Integration contributes the browser scripts of a route, and `PageBrowserGraphService` resolves them into entry assets and dynamic chunks.
 
-Production builds run the same preparation in two steps: planning collects bundleable scripts without processing them, and processing runs after the app-wide browser build. The build records the browser identity alongside the assets that route rendering reads. See [Ledger and start](/dev/ledger-and-start). Development invalidation of prepared graphs and cached HTML is covered in [Watcher and invalidation](/dev/hmr-watcher-invalidation).
+- **Production.** One app-wide browser build bundles the scripts of every route, so routes share chunks. Planning first collects the scripts without processing them (`planProductionRoutes`). The build records the outputs, and each planned route then finds its own in the ledger.
+- **Development.** The graph is built at the first request, and its scripts point to transform URLs. `page-browser-graph-session` keeps it until a file it depends on changes. An edit during a build raises the graph's generation, so the outdated result is not kept.
+- **Without a recorded build or HMR.** Grouped scripts are bundled for that route alone and the result is not cached.
+
+The cache key holds the route file, the Params and Query, and a fingerprint of the declared entries. Invalidation is covered in [Watcher and invalidation](/dev/hmr-watcher-invalidation).
 
 ## The Page Package
 
-Route preparation builds one Page Package per render, before any Component renders. `PageBrowserGraphService` resolves the route's Page Browser Graph: it processes the Integration's contribution and splits the result into entry assets and dynamic chunks. In production, every grouped script resolves to the output the app-wide build recorded. In development, the graph is built on first request and cached in `page-browser-graph-session` until a tracked dependency changes, and its file scripts and Integration page modules point at transform URLs. A grouped script that no app-wide build recorded builds as one grouped bundle for that route, which no other route reuses.
+`createPagePackage` puts the processed Dependencies and the graph's assets in one package. It names the Page script and Page stylesheet, and groups the rest into inline assets, separate assets and dynamic chunks.
 
-`createPagePackage` merges those graph assets with the processed Dependencies of every Component the route reached, then sorts them into the page script, the page stylesheet, inline assets, separate assets and dynamic chunks. Three kinds of asset get no tag:
+Some assets get no tag of their own:
 
-- an asset marked `excludeFromHtml`, such as an island entry that another script imports;
-- a `runtime` asset, which modules import by URL;
-- a source file already bundled into the page script or page stylesheet.
+- An asset with `excludeFromHtml`, such as an island entry that another script imports. With `preload` it gets a `modulepreload` link instead.
+- A source file that is already part of the Page script or Page stylesheet.
+- A dynamic chunk of the graph, which the entry that needs it imports.
 
-The HTML transform emits a script or its preload with `requiredElementAttribute` only when the rendered document has an element with that attribute. With `requiredElementNamesUrl` the attribute must hold the URL of the script, for a module that elements name by its URL, such as a React island. This lets the build record the script for every route that could use it while each response includes it only when needed. A [streamed Page](/dev/route-rendering#streamed-pages) always includes them (`hasLateContent`), since late content cannot be scanned. The transform appends the remaining assets to `<head>` or `<body>` by position; stylesheets always go to `<head>`. It never writes a tag for a Page Browser Graph dynamic chunk: the entry that needs it imports it. Rendering cannot add assets to the package; an HTML Page writes the tags of its own declared assets into its markup instead ([HTML Pages](/dev/html-pages)).
+The package is fixed before the render, so rendering cannot add an asset. An HTML Page is the exception: it writes the tags of its own assets into its markup ([HTML Pages](/dev/html-pages)).
 
-## HTML rewriting
+### A Component the graph missed
 
-`HtmlTransformerService.transform()` takes the rendered HTML string, the Page Package and the document contributions of one render as arguments, and returns the rewritten string, so the document is never wrapped in a `Response` and re-read on its way to the final response. It keeps no per-render state, so overlapping renders cannot consume each other's head or body contributions. It escapes generated URLs and attribute values before writing tags, and writes the request's [CSP nonce](/dev/route-rendering#csp-nonce) on every tag it writes.
+A Component that preparation never reached renders without its stylesheets and scripts. In development `assertComponentInPreparedGraph` turns that into an error that names the file and the fix. A Component declared only under a parent without an identity file gets its own message, because declaring it again would not help.
 
-It rewrites through core's `HtmlRewriter`, a streaming implementation of the subset of the `HTMLRewriter` element API that core uses; `html-rewriter.test.ts` pins its output against lol-html. The lexical rules live in `html-tokenizer.ts`, shared with `html-source-parser.ts`, the positional parser that HTML Pages use to splice their source markup. `rewriteFirstElement` rewrites the attributes of the first matching start tag through a rewrite session that stops at the target; `rewriteLeadingElement` reads only the start tag a fragment opens with, which is how a Foreign Subtree's root attributes are set ([Integrations and foreign children](/dev/integrations-foreign-children#foreign-children-and-foreign-subtrees)).
+The check sees only Components that render through the renderer's component entry point, which in practice means Foreign Children. These cases are not checked:
+
+- Same-Integration children rendered inline.
+- The Page and Layouts of an Integration that renders them as one tree, such as React.
+- Partial explicit views, which prepare no graph.
+- Every render in production. The Component renders there without its assets.
+
+## Writing the tags
+
+`HtmlTransformerService.transform()` takes the rendered HTML, the Page Package and the document contributions of one render, and returns the new string. It keeps no state between renders, so overlapping renders cannot take each other's contributions. It escapes URLs and attribute values, and writes the request's [CSP nonce](/dev/route-rendering#csp-nonce) on every tag.
+
+Stylesheets go to `<head>`; a script goes where its `position` says, or to `<body>`. A document without the element gets no tags for it.
+
+An asset with `requiredElementAttribute` is written only when the document has an element with that attribute. With `requiredElementNamesUrl` the attribute must also hold the script's URL, as a React island does. The build can then record a script for every route that might use it, while each response carries only what it needs. A [streamed Page](/dev/route-rendering#streamed-pages) always gets these assets, since its late content cannot be scanned.
+
+A script that is both a Dependency and a graph entry keeps its first place. Module scripts run in document order, and the setup of React Refresh has to run before the island bootstrap loads React DOM.
+
+### The HTML parser
+
+Core has its own small HTML tools, all built on the lexical rules in `html-tokenizer.ts`:
+
+| File | Used for |
+| :-- | :-- |
+| `html-rewriter.ts` | Inserting tags and setting attributes, with the part of the `HTMLRewriter` API core needs. `rewriteLeadingElement` reads only the start tag of a fragment, which is how a Foreign Subtree gets its root attributes ([Integrations and foreign children](/dev/integrations-foreign-children#foreign-children-and-foreign-subtrees)). |
+| `html-source-parser.ts` | Reading a document with source offsets, so HTML Pages can splice their markup. |
+| `browser-build-meta.ts` | Writing the browser build id into the document, last, so it wins over a copy in the Page's markup. |
+
+`html-rewriter.test.ts` holds the rewriter to the output of lol-html, the parser behind Bun's `HTMLRewriter`.

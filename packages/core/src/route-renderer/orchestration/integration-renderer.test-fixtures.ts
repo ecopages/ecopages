@@ -183,6 +183,7 @@ export function createEnabledHmrManager(): IHmrManager {
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
+		updatesPage: () => true,
 		appliesInPlaceOnForeignPages: () => false,
 	};
 }

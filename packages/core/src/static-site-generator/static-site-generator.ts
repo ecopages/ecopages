@@ -17,6 +17,7 @@ import {
 } from './production-page-browser-graph-prebuild.ts';
 import { resolveSitemapLocations } from './sitemap-routes.ts';
 import { toEcopagesRouteInfo } from '../utils/ecopages-route-info.ts';
+import { HTTP_ERROR_PAGE_STATUSES } from '../errors/http-error-page-contract.ts';
 import { ErrorPageRenderer } from '../route-renderer/error-pages/error-page-renderer.ts';
 import {
 	SemanticErrorPageExporter,
@@ -66,14 +67,26 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * Writes the robots.txt file declared by the app config, or the default one when it declares none.
-	 *
-	 * @remarks
-	 * Run it after the Pages are written, so a default `robots.txt` yields to a Page or an explicit route that writes
-	 * the file ({@link StaticOutputWriter.writeRobotsTxt}).
+	 * Writes the robots.txt file declared by the app config, if it declares one.
 	 */
 	generateRobotsTxt(): void {
 		this.writer.writeRobotsTxt();
+	}
+
+	/**
+	 * Writes the files the framework provides where the app authors none: the built-in error pages and the default
+	 * `robots.txt`.
+	 *
+	 * @remarks
+	 * The build calls it after {@link run} and the Generated Files, so each default yields to any authored file at its
+	 * path, whatever wrote it.
+	 */
+	writeDefaults(): void {
+		const errorPageRenderer = new ErrorPageRenderer({ appConfig: this.appConfig });
+		for (const status of HTTP_ERROR_PAGE_STATUSES) {
+			this.writer.writeDefault(`${status}.html`, errorPageRenderer.renderBuiltIn({ status }).body);
+		}
+		this.writer.writeDefaultRobotsTxt();
 	}
 
 	/**
@@ -226,7 +239,8 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * Executes the full static-generation workflow for one app run.
+	 * Writes what the app authors through routes and config: Pages, explicit static routes, custom error pages, the
+	 * declared `robots.txt` and the sitemap. {@link writeDefaults} fills in the rest.
 	 */
 	async run({
 		router,

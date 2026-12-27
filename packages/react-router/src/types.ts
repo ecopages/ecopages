@@ -22,7 +22,7 @@ export interface EcoRouterOptions {
 	 * @remarks
 	 * When enabled, injects `html { view-transition-name: none }` so the UA root
 	 * group does not flash lighter on dark UIs. `startViewTransition` runs only when
-	 * the current or incoming page has `data-view-transition` elements. Use
+	 * the current or incoming page has `data-view-transition` or `data-eco-transition` elements. Use
 	 * `viewTransitions: false` to disable entirely.
 	 * @default true
 	 */
@@ -57,6 +57,18 @@ export interface EcoRouterOptions {
 	 * @default true
 	 */
 	persistLayouts?: boolean;
+
+	/**
+	 * Seconds a page that the server renders on every request, such as one with `cache: 'dynamic'`, may be shown again
+	 * without asking the server.
+	 *
+	 * @remarks
+	 * The page can show data up to this old. Every answer of a server function drops the kept pages; after a change made
+	 * another way, such as your own `fetch`, call `clearNavigationHtmlCache()` from `@ecopages/core/client`. It also
+	 * applies to a page with your own `Cache-Control: no-store`. Development always asks the server.
+	 * @default 0
+	 */
+	keepDynamicPages?: number;
 }
 
 export const DEFAULT_OPTIONS: Required<EcoRouterOptions> = {
@@ -67,4 +79,5 @@ export const DEFAULT_OPTIONS: Required<EcoRouterOptions> = {
 	scrollBehavior: 'top',
 	smoothScroll: false,
 	persistLayouts: true,
+	keepDynamicPages: 0,
 };

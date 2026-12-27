@@ -409,6 +409,22 @@ describe('FileScriptProcessor', () => {
 			await expect(classic('/test/project/src/pages/a.ts')).resolves.toEqual(first);
 		});
 
+		test.each([{ bundle: false }, { classic: true }, { bundle: false, inline: true }])(
+			'should refuse a denied file delivered with %o',
+			async (delivery) => {
+				await expect(
+					createProcessor().process({
+						kind: 'script',
+						source: 'file',
+						filepath: '/test/project/src/.env.js',
+						sourceKey: keyOf('/test/project/src/.env.js'),
+						...delivery,
+					}),
+				).rejects.toThrow('a page loads src/.env.js');
+				expect(readFileSyncMock).not.toHaveBeenCalled();
+			},
+		);
+
 		test('should write a bundle: false script under a hash of its bytes', async () => {
 			const processor = createProcessor();
 

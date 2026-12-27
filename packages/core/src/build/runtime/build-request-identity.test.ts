@@ -89,7 +89,7 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 		external: [['react'], ['react-dom']],
 		jsx: [{ importSource: 'react' }, { importSource: 'preact' }],
 		workerEntries: [true, false],
-		refuseDeniedFiles: [false, true],
+		serverOnlyExportGuard: [true, false],
 		importAttributes: [true, false],
 		ssrScriptEntries: [true, false],
 		deliveredStylesheets: [['/app/a.module.css'], ['/app/b.module.css']],
@@ -99,7 +99,10 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 			{ entryPath: '/app/app.ts', appRoot: '/app', integrations: [] },
 			{ entryPath: '/app/main.ts', appRoot: '/app', integrations: [] },
 		],
-
+		assets: [
+			{ extensions: ['.jpg'], loads: () => true, load: async () => null },
+			{ extensions: ['.jpg', '.png'], loads: () => true, load: async () => null },
+		],
 		stylesheets: [
 			{ extensions: ['.css'], compileModule: async () => '' },
 			{ extensions: ['.css', '.scss'], compileModule: async () => '' },

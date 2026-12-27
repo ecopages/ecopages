@@ -27,8 +27,6 @@ export default defineConfig({ integrations: [kitajsPlugin()] });
 - Page, layout, and document shells rendered by `@kitajs/html`.
 - HTML-first outer shells that host nested foreign subtrees from other integrations.
 
-`KitaRenderer` is built with core's `createIntegrationRenderer()` factory, and core owns the common route and document-shell pipeline.
-
 ## Streaming
 
 `AutoSuspense` from `@kitajs/html/suspense` works in Pages, Layouts, the Html template and Components. A Page with `stream: true` sends each fallback first; any other render puts the content in place. See the [Kita docs](https://ecopages.app/docs/integrations/kitajs#streaming).
@@ -37,9 +35,4 @@ export default defineConfig({ integrations: [kitajsPlugin()] });
 
 Kita works well as the outer renderer in mixed apps. When a Kita-owned page encounters a nested foreign child from another integration, Ecopages resolves that foreign subtree with its owning renderer and inserts the resulting HTML back into the Kita shell.
 
-Important:
-
-- Components that may render foreign children must declare those children in `config.dependencies.components`.
-- Ecopages validates mixed-renderer ownership from declared dependencies during render preparation instead of inferring every foreign child from rendered HTML.
-- Route-level dependency resolvers can supply Components at request time; Kita includes those resolved roots through the shared string renderer when deciding whether a Foreign Subtree needs handoff.
-- Kita remains an HTML-first outer shell. Same-integration Kita children do not go through a separate universal child serialization contract.
+Foreign Children that a page or component imports directly from a local file are discovered. Declare the others, such as those behind an `export *` barrel or in a package, in `dependencies.components`, and render them with `EcoEmbed` from `@ecopages/kitajs/eco-embed`. See the [Kita docs](https://ecopages.app/docs/integrations/kitajs).

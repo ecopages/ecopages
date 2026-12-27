@@ -66,15 +66,15 @@ export const auth = betterAuth({
 `src/handlers/auth.server.ts`:
 
 ```typescript
-import { createMiddleware, type ApiHandlerContext } from '@ecopages/core';
+import { createGuard, redirect, toPagePath, withBasePath, type ApiHandlerContext } from '@ecopages/core';
 import { auth } from '@/lib/auth.server';
 
 export type Session = (typeof auth)['$Infer']['Session'];
 
-export const authMiddleware = createMiddleware(async (ctx, next) => {
+export const authMiddleware = createGuard(async (ctx, next) => {
 	const session = await auth.api.getSession({ headers: ctx.request.headers });
 	if (!session) {
-		return Response.redirect(new URL('/login', ctx.request.url));
+		return redirect(withBasePath(toPagePath('/login')));
 	}
 	return next({ session });
 });
@@ -82,7 +82,7 @@ export const authMiddleware = createMiddleware(async (ctx, next) => {
 export const authHandler = async (ctx: ApiHandlerContext) => auth.handler(ctx.request);
 ```
 
-Locals are typed only by the middleware that provides them; there is no global `RequestLocals` declaration. A Page reads `session` typed from its `middleware` list. A layout entry shared by several Pages annotates the locals it reads on its factory parameter, so a Page that does not list `authMiddleware` fails the type check:
+`authMiddleware` refuses requests, so it is a guard made with `createGuard`. Locals are typed only by the middleware that provides them; there is no global `RequestLocals` declaration. A Page reads `session` typed from its `middleware` list. A layout entry shared by several Pages annotates the locals it reads on its factory parameter, so a Page that does not list `authMiddleware` fails the type check:
 
 ```typescript
 import type { Session } from '@/handlers/auth.server';
@@ -122,7 +122,7 @@ export const authClient = createAuthClient({
 
 ## Protected Pages
 
-A Page with `middleware` must set `cache: 'dynamic'`, or the request fails. Read the Locals in `props` and return what `render` needs; `render` receives no `locals`, and `requires` is removed. What `props` returns reaches the browser, so return the user, never the session token:
+A Page with `middleware` must set `cache: 'dynamic'`, or the request fails. Read the Locals in `props` and return what `render` needs; `render` receives no `locals`. What `props` returns reaches the browser, so return the user, never the session token:
 
 ```tsx
 import { eco } from '@ecopages/core';

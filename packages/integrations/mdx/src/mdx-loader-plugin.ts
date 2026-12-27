@@ -1,8 +1,7 @@
 import type { StylesheetKinds } from '@ecopages/core/integration';
-import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type { CompileOptions } from '@mdx-js/mdx';
 import type { RequestPipelineMetricsState } from '@ecopages/core/build';
-import { createMdxLoaderPlugin as createMdxLoaderPluginCore } from './core/mdx-loader-plugin.ts';
+import { createMdxLoaderPlugin as createMdxLoaderPluginCore, type MdxLoaderPlugin } from './core/mdx-loader-plugin.ts';
 
 export type MdxLoaderPluginOptions = {
 	compilerOptions?: CompileOptions;
@@ -16,7 +15,7 @@ export type MdxLoaderPluginOptions = {
 	basePath?: string;
 };
 
-export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): EcoBuildPlugin {
+export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): MdxLoaderPlugin {
 	return createMdxLoaderPluginCore({
 		name: 'mdx-loader',
 		integrationName: 'MDX',

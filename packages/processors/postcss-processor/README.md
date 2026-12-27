@@ -1,15 +1,8 @@
 # @ecopages/postcss-processor
 
-PostCSS processing pipeline for Ecopages. It provides a processor plugin that seamlessly integrates PostCSS into the Ecopages build system, and includes built-in presets for Tailwind CSS (v3 and v4).
+A stylesheet Processor for Ecopages that runs [PostCSS](https://postcss.org), with presets for Tailwind CSS v3 and v4.
 
-## Features
-
-The Processor contributes no build plugins: core compiles every stylesheet an app imports through its `transformStylesheet`. The PostCSS plugin list loads on the first stylesheet transform.
-
-- **Ecopages Processor Plugin**: Hook right into the build pipeline. Core writes the processed CSS at its source-relative path in development for CSS HMR, and in production the stylesheet pipeline emits each linked stylesheet under a hash of its bytes; the plugin itself writes nothing.
-- **Tailwind Presets**: Pre-configured pipelines for Tailwind CSS v3 and v4.
-- **Automatic Configuration**: Detects existing `postcss.config.{js,ts,etc}`.
-- **CSS imports**: `import styles from './card.css'` gets the CSS PostCSS produced in server builds, browser bundles and `ecopages dev` alike, since core runs the Processor for each of them.
+An app has one stylesheet Processor. [`@ecopages/lightningcss-processor`](../lightningcss-processor/README.md) is the other one: it runs Tailwind v4 without PostCSS and supports CSS Modules.
 
 ## Installation
 
@@ -21,9 +14,11 @@ bun add @ecopages/postcss-processor
 
 Integrate the processor into your `eco.config.ts` using a preset.
 
-### Tailwind v4 Preset (Recommended)
+### Tailwind v4 Preset
 
-Requires `@tailwindcss/postcss` and `tailwindcss` to be installed.
+```bash
+bun add -d @tailwindcss/postcss tailwindcss
+```
 
 ```typescript
 // eco.config.ts
@@ -36,6 +31,7 @@ export default defineConfig({
 	processors: [
 		postcssProcessorPlugin(
 			tailwindV4Preset({
+				// The stylesheet that contains `@import "tailwindcss";`
 				referencePath: path.resolve(process.cwd(), 'src/styles/app.css'),
 			}),
 		),
@@ -45,7 +41,11 @@ export default defineConfig({
 
 ### Tailwind v3 Preset
 
-Requires `tailwindcss@3`, `autoprefixer`, `postcss-import`, and `cssnano` to be installed.
+```bash
+bun add -d tailwindcss@3
+```
+
+The other PostCSS plugins of both presets come with this package.
 
 ```typescript
 // eco.config.ts
@@ -56,45 +56,20 @@ import { tailwindV3Preset } from '@ecopages/postcss-processor/presets/tailwind-v
 export default defineConfig({ processors: [postcssProcessorPlugin(tailwindV3Preset())] });
 ```
 
-## Custom Configuration
+## Your own plugins
 
-To use your own `postcss.config.js`, simply call `postcssProcessorPlugin()` without arguments.
-
-You can also pass raw plugins or transformation hooks manually:
+Install the plugins you import, here with `bun add -d autoprefixer`, and pass their instances:
 
 ```typescript
+import autoprefixer from 'autoprefixer';
 import { defineConfig } from '@ecopages/core/config';
 import { postcssProcessorPlugin } from '@ecopages/postcss-processor';
-import myPlugin from 'postcss-my-plugin';
 
 export default defineConfig({
-	processors: [
-		postcssProcessorPlugin({
-			filter: /\.css$/,
-			plugins: {
-				'my-plugin': myPlugin(),
-			},
-			transformInput: async (css) => `/* Header */\n${css}`,
-			transformOutput: async (css) => css.replace('blue', 'red'),
-		}),
-	],
+	processors: [postcssProcessorPlugin({ plugins: { autoprefixer: autoprefixer() } })],
 });
 ```
 
-## Standalone Processing
+A `postcss.config.{js,cjs,mjs,ts}` in the app root replaces the plugins of the options.
 
-You can bypass Ecopages entirely and use the processor utilities directly:
-
-```typescript
-import postcssImport from 'postcss-import';
-import { PostCssProcessor, transformWithPostcss } from '@ecopages/postcss-processor';
-
-// Process a string
-const result = await PostCssProcessor.processStringOrBuffer('.class { @apply bg-red-500; }', { filePath: 'style.css' });
-
-// Process a string and list the files its plugins read
-const { css, dependencies } = await transformWithPostcss("@import './base.css';", {
-	filePath: 'src/main.css',
-	plugins: [postcssImport()],
-});
-```
+The [PostCSS Processor docs](https://ecopages.app/docs/ecosystem/postcss-processor) cover the other options, adding a plugin to a preset, browser support, package stylesheets, errors and processing CSS from your own code.

@@ -173,7 +173,7 @@ export class NodeRuntimeHost {
 	 * @remarks
 	 * It resolves once what it cut off has closed, so each `request.signal` has aborted and each WebSocket `onClose`
 	 * hook has been called before a caller goes on. `ws` reports a close some ticks after its socket did, hence the
-	 * immediate. A pipelined response that has no socket yet never closes, so it is not waited for.
+	 * immediate. A pipelined response that has no socket yet is not waited for: it closes with the connection it waits on.
 	 */
 	private async closeConnections(server: NodeServerInstance, drainResponsesForMs: number): Promise<void> {
 		const responses: OpenItems<ServerResponse> = this.activeResponses.get(server) ?? new Map();

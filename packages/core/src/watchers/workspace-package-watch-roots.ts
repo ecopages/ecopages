@@ -1,5 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
+import { resolveLinkedPackageRoot } from '../utils/linked-package.ts';
 import { isPathStrictlyInside } from '../utils/path-containment.ts';
 
 type PackageManifest = {
@@ -25,7 +26,7 @@ export function resolveWorkspacePackageWatchRoots(rootDir: string): string[] {
 		if (!packageRoot || visitedPackages.has(packageRoot)) continue;
 		visitedPackages.add(packageRoot);
 		for (const name of getDeclaredDependencies(packageRoot)) {
-			const linkedRoot = resolveInstalledPackageRoot(packageRoot, name);
+			const linkedRoot = resolveLinkedPackageRoot(packageRoot, name);
 			if (!linkedRoot) continue;
 			roots.add(linkedRoot);
 			if (!visitedPackages.has(linkedRoot)) pendingPackages.push(linkedRoot);
@@ -44,21 +45,6 @@ function getDeclaredDependencies(packageRoot: string): Set<string> {
 		...Object.keys(manifest.devDependencies ?? {}),
 		...Object.keys(manifest.optionalDependencies ?? {}),
 	]);
-}
-
-function resolveInstalledPackageRoot(packageRoot: string, name: string): string | undefined {
-	if (!/^(?:@[^/]+\/)?[^/]+$/u.test(name) || name.startsWith('.')) return undefined;
-	let directory = path.resolve(packageRoot);
-	while (true) {
-		const installed = path.join(directory, 'node_modules', name);
-		if (fileSystem.exists(path.join(installed, 'package.json'))) {
-			const realRoot = fileSystem.realpath(installed);
-			return realRoot.split('/').includes('node_modules') ? undefined : realRoot;
-		}
-		const parent = path.dirname(directory);
-		if (parent === directory) return undefined;
-		directory = parent;
-	}
 }
 
 export function isWorkspacePackageFile(filePath: string, roots: readonly string[]): boolean {

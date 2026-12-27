@@ -115,52 +115,25 @@ describe('StaticOutputWriter output collisions', () => {
 	});
 
 	describe('robots.txt', () => {
-		it('writes the default robots.txt when the config sets none and public/ has none', () => {
-			createWriter(undefined).writeRobotsTxt();
-
-			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: *\n\n');
-		});
-
-		it('keeps a public robots.txt in place of the default one', () => {
-			fs.writeFileSync(path.join(root, 'src', 'public', 'robots.txt'), 'public robots');
-
+		it('writes nothing when the config sets none', () => {
 			createWriter(undefined).writeRobotsTxt();
 
 			expect(fs.existsSync(path.join(exportDir(), 'robots.txt'))).toBe(false);
 		});
 
-		it('keeps a robots.txt Page in place of the default one', async () => {
-			const defaultWriter = createWriter(undefined);
-			defaultWriter.beginExport();
-			await defaultWriter.writeArtifact(
-				page({
-					pathname: '/robots.txt',
-					claimsFileExtension: true,
-					source: '/src/pages/robots.txt.tsx',
-					createContents: async () => 'user-agent: Page',
-				}),
-			);
+		it('writes the default robots.txt when the output has none', () => {
+			createWriter(undefined).writeDefaultRobotsTxt();
 
-			defaultWriter.writeRobotsTxt();
-
-			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: Page');
+			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: *\n\n');
 		});
 
-		it("keeps an app.static('/robots.txt') route in place of the default one", async () => {
-			const defaultWriter = createWriter(undefined);
-			defaultWriter.beginExport();
-			await defaultWriter.writeArtifact(
-				page({
-					pathname: '/robots.txt',
-					claimsFileExtension: true,
-					source: "app.static('/robots.txt')",
-					createContents: async () => 'user-agent: route',
-				}),
-			);
+		it('keeps an authored robots.txt in place of the default one', () => {
+			fs.mkdirSync(exportDir(), { recursive: true });
+			fs.writeFileSync(path.join(exportDir(), 'robots.txt'), 'user-agent: authored');
 
-			defaultWriter.writeRobotsTxt();
+			createWriter(undefined).writeDefaultRobotsTxt();
 
-			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: route');
+			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: authored');
 		});
 
 		it('fails naming both when the config sets robotsTxt and an explicit route writes robots.txt', async () => {
@@ -223,15 +196,6 @@ describe('StaticOutputWriter output collisions', () => {
 					await writer.writeArtifact({ ...artifact, outputFile: `${artifact.pathname}.html` }),
 			}).export(new Set());
 		};
-
-		it.each(['404', '500'])('leaves a public %s.html in place of the built-in default', async (status) => {
-			fs.writeFileSync(path.join(root, 'src', 'public', `${status}.html`), `public ${status}`);
-
-			await exportErrorPages({});
-
-			expect(fs.existsSync(path.join(exportDir(), `${status}.html`))).toBe(false);
-			expect(fs.existsSync(path.join(exportDir(), '403.html'))).toBe(true);
-		});
 
 		it.each([
 			['404', 'notFound'],

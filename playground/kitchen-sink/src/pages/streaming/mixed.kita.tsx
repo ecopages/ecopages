@@ -1,5 +1,6 @@
 import { eco } from '@ecopages/core';
 import type { PageQuery } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { AutoSuspense } from '@kitajs/html/suspense';
 import { ReactCounter } from '@/components/react-counter.react';
 import { holdContent } from '@/data/streaming-gates';
@@ -10,7 +11,7 @@ async function LateIsland({ query }: { query?: PageQuery }) {
 	return (
 		<section class="card space-y-3" data-testid="stream-island">
 			<p>This React counter arrived late and hydrates like any other.</p>
-			<ReactCounter />
+			<EcoEmbed component={ReactCounter} props={{}} />
 		</section>
 	);
 }

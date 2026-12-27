@@ -52,7 +52,8 @@ export class EcopagesJsxHmrStrategy extends HmrStrategy {
 		return false;
 	}
 
-	override ownsDevTransformEntrypoint(filePath: string): boolean {
+	/** Whether Ecopages JSX compiles the module for the dev server. */
+	ownsDevTransformEntrypoint(filePath: string): boolean {
 		const resolvedPath = path.resolve(filePath);
 		if (!isRegisteredDevTransformEntrypoint(this.context.getRegisteredEntrypoints(), resolvedPath)) {
 			return false;

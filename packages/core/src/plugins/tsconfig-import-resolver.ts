@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { ResolverFactory, type ResolverFactory as ResolverFactoryType } from 'oxc-resolver';
 import { reachesDeniedFile } from '../utils/denied-files.ts';
+import { realpathIfPresent } from '../utils/realpath-if-present.ts';
 import { toPackageRootSpecifier } from './package-specifier.ts';
 
 const RESOLVABLE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mdx'] as const;
@@ -268,6 +269,7 @@ function getBrowserPackageResolver(
 export function clearProjectModuleResolverCaches(): void {
 	for (const resolver of resolverCache.values()) resolver.clearCache();
 	subpathImportResolver.clearCache();
+	packageModuleResolver.clearCache();
 }
 
 /**
@@ -279,15 +281,7 @@ export function clearProjectModuleResolverCaches(): void {
  */
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
-}
-
-/** The real path of `file`, or `file` when it was deleted since. */
-export function realpathIfPresent(file: string): string {
-	try {
-		return fileSystem.realpath(file);
-	} catch {
-		return file;
-	}
+	packageModuleResolver.clearCache();
 }
 
 /**
@@ -317,7 +311,7 @@ export function resolveBarePackageBrowserEntry(
 	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
 	if (result.error || !result.path) return undefined;
 	return {
-		path: moduleFilePath(path.fromNative(result.path)),
+		path: moduleFilePath(projectRoot, path.fromNative(result.path)),
 		packageJsonPath: result.packageJsonPath && realpathIfPresent(path.fromNative(result.packageJsonPath)),
 	};
 }
@@ -465,15 +459,20 @@ const subpathImportResolver = new ResolverFactory({
  * The real path of a `.env.json` that links to `env/production.json` no longer says that the file is denied, so no
  * later check could tell. A module resolver therefore keeps links (`symlinks: false`) and follows them here.
  */
-function moduleFilePath(found: string): string {
+function moduleFilePath(projectRoot: string, found: string): string {
 	const real = realpathIfPresent(found);
-	return real !== found && reachesDeniedFile(found, real) ? found : real;
+	return real !== found && reachesDeniedFile(found, real, projectRoot) ? found : real;
 }
 
 /** The file `specifier` leads to from `fromFile`, by {@link moduleFilePath}, or `undefined` when it leads to none. */
-function resolveModuleFile(resolver: ResolverFactoryType, fromFile: string, specifier: string): string | undefined {
+function resolveModuleFile(
+	projectRoot: string,
+	resolver: ResolverFactoryType,
+	fromFile: string,
+	specifier: string,
+): string | undefined {
 	const { path: found } = resolver.sync(path.dirname(fromFile), specifier);
-	return found ? moduleFilePath(path.fromNative(found)) : undefined;
+	return found ? moduleFilePath(projectRoot, path.fromNative(found)) : undefined;
 }
 
 /**
@@ -530,7 +529,7 @@ export function resolveProjectModule(
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
 		const importer = path.join(realpathIfPresent(path.dirname(fromFile)), path.basename(fromFile));
-		return { path: resolveModuleFile(subpathImportResolver, importer, specifier), read: [] };
+		return { path: resolveModuleFile(projectRoot, subpathImportResolver, importer, specifier), read: [] };
 	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');
@@ -542,14 +541,14 @@ export function resolveProjectModule(
 
 	const resolver = getResolverFactory(projectRoot);
 	if (resolver) {
-		const file = resolveModuleFile(resolver, fromFile, specifier);
+		const file = resolveModuleFile(projectRoot, resolver, fromFile, specifier);
 		if (file !== undefined) return collapseAliasedBarrel(file, options);
 	}
 
 	if (isRelative) {
 		const relativePath = resolveRelativeModulePath(fromFile, specifier);
 		return {
-			path: relativePath && options?.preserveBarrel ? moduleFilePath(relativePath) : relativePath,
+			path: relativePath && options?.preserveBarrel ? moduleFilePath(projectRoot, relativePath) : relativePath,
 			read: [],
 		};
 	}
@@ -558,8 +557,8 @@ export function resolveProjectModule(
 }
 
 /**
- * Resolves a TS path alias import using the app's tsconfig `paths` (via oxc-resolver) to a real path, by which a build
- * names every module.
+ * Resolves a TS path alias import using the app's tsconfig `paths` (via oxc-resolver) to the path that names it in a
+ * build ({@link moduleFilePath}).
  */
 export function resolveProjectImportPath(projectRoot: string, fromFile: string, specifier: string): string | undefined {
 	if (!matchesTsconfigPathPrefix(specifier, loadTsconfigPathPrefixes(projectRoot))) {
@@ -567,7 +566,7 @@ export function resolveProjectImportPath(projectRoot: string, fromFile: string, 
 	}
 
 	const file = resolveProjectModulePath(projectRoot, fromFile, specifier);
-	return file === undefined ? undefined : fileSystem.realpath(file);
+	return file === undefined ? undefined : moduleFilePath(projectRoot, file);
 }
 
 const packageStylesheetResolvers = new Map<string, ResolverFactoryType>();
@@ -609,9 +608,22 @@ export function resolvePackageStylesheetPath(fromFile: string, specifier: string
 	return result.path.endsWith('.css') ? fileSystem.realpath(result.path) : undefined;
 }
 
+/**
+ * The files a specifier with a script extension names, in the order the bundler tries them: a TypeScript package names
+ * `./panel.ts` as `./panel.js`.
+ */
+export const SCRIPT_EXTENSION_ALIASES = {
+	'.js': ['.js', '.ts', '.tsx'],
+	'.jsx': ['.jsx', '.tsx'],
+	'.mjs': ['.mjs', '.mts'],
+	'.cjs': ['.cjs', '.cts'],
+};
+
 const packageModuleResolver = new ResolverFactory({
-	conditionNames: ['browser', 'import', 'default'],
+	conditionNames: ['browser', 'module', 'import', 'default'],
+	mainFields: ['browser', 'module', 'main'],
 	extensions: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'],
+	extensionAlias: SCRIPT_EXTENSION_ALIASES,
 	symlinks: false,
 });
 
@@ -621,8 +633,9 @@ const packageModuleResolver = new ResolverFactory({
  * @returns Its path by {@link moduleFilePath}, or `undefined` when nothing resolves.
  *
  * @remarks
- * Resolves as a browser script import would, so discovery reads the same module a browser bundle holds.
+ * Resolves as a browser script import would, by the same conditions and `package.json` fields, so discovery reads
+ * the module a browser bundle holds.
  */
-export function resolvePackageModulePath(fromFile: string, specifier: string): string | undefined {
-	return resolveModuleFile(packageModuleResolver, fromFile, specifier);
+export function resolvePackageModulePath(projectRoot: string, fromFile: string, specifier: string): string | undefined {
+	return resolveModuleFile(projectRoot, packageModuleResolver, fromFile, specifier);
 }

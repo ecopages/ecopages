@@ -84,7 +84,8 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 		vi.stubEnv('NODE_ENV', 'production');
 		const appConfig = createMockConfig();
-		await new StaticSiteGenerator({ appConfig }).run({
+		const generator = new StaticSiteGenerator({ appConfig });
+		await generator.run({
 			router: { listStaticGenerationRoutes: async () => [] },
 			baseUrl: appConfig.baseUrl,
 			routeRendererFactory: {
@@ -94,6 +95,8 @@ describe('StaticSiteGenerator production export', () => {
 				getExplicitViewRenderer: () => null,
 			},
 		});
+
+		generator.writeDefaults();
 
 		for (const status of [404, 500]) {
 			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/${status}.html`);

@@ -481,14 +481,7 @@ export class AssetProcessingService implements AssetResolver {
 	}
 
 	/**
-	 * Applies post-processing for emitted production assets.
-	 *
-	 * @remarks
-	 * Current optimization is intentionally conservative: only generated CSS and
-	 * JavaScript files inside the app dist directory are gzipped.
-	 */
-	/**
-	 * Gzips the emitted CSS and JS files of a production build, once per processed output.
+	 * Gzips the CSS and JS files a production build emitted inside the app's dist directory, once per processed output.
 	 *
 	 * @remarks
 	 * A request that finds its assets cached must not compress them again; a file is compressed

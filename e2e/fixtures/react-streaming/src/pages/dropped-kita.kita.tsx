@@ -1,10 +1,11 @@
 import { eco } from '@ecopages/core';
+import type { Children } from '@kitajs/html';
 import { AutoSuspense } from '@kitajs/html/suspense';
 import { FailingCounter } from '../components/failing-counter.react.tsx';
 import { waitFor } from '../lib/gates.ts';
 
 /** `content` once the spec opens the gate `name`. */
-async function After({ gate, name, children }: { gate?: string | string[]; name: string; children: JSX.Element }) {
+async function After({ gate, name, children }: { gate?: string | string[]; name: string; children: Children }) {
 	await waitFor(gate, name);
 	return <>{children}</>;
 }

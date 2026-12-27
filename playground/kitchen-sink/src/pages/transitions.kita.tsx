@@ -1,6 +1,6 @@
 import { eco } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/html';
-import { kitaKamakuraPng } from 'ecopages:images';
+import kamakura from '../images/kita-kamakura.png';
 import { BaseLayout } from '@/layouts/base-layout';
 import { getPageTestId } from '@/data/primary-links';
 
@@ -25,9 +25,8 @@ export default eco.page({
 				<div class="card space-y-4">
 					<p class="label">Compact preview</p>
 					<EcoImage
-						{...kitaKamakuraPng}
+						src={kamakura}
 						alt="Kita Kamakura compact preview"
-						layout="constrained"
 						width={320}
 						class="rounded-xl"
 						data-view-transition="kitchen-sink-kamakura"

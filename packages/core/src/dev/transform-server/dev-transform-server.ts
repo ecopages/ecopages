@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { isEcopagesEnvEnabled } from '../../env.ts';
+import { isEcopagesEnvEnabled } from '../../environment.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';
@@ -11,6 +11,7 @@ import {
 	type BrowserImports,
 	versionedDevTransformModuleUrl,
 } from './dev-transform-import-rewriter.ts';
+import { forgetPackageReach } from '../../plugins/package-reach.ts';
 import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -48,8 +49,8 @@ export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
-	/** Called with the files a compile inlined or watched, as soon as it is crawled; see `BrowserModuleGraph`. */
-	onInlinedInputs?: (files: readonly string[]) => void;
+	/** Called with the files a compile read or imports, as soon as it is crawled; see `BrowserModuleGraph`. */
+	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 	/** Called with the error message when a requested module or package fails, before the response is returned. */
 	onTransformError?: (message: string) => void;
 	/** Called when a vendor graph rebuild changes or drops a file of the previous build, so connected pages can reload. */
@@ -118,6 +119,7 @@ export class DevTransformServer {
 			srcDir: this.appConfig.absolutePaths.srcDir,
 			workspacePackageRoots: resolveWorkspacePackageWatchRoots(this.appConfig.rootDir),
 			workspaceRoot: findWorkspaceRoot(this.appConfig.rootDir),
+			rootDir: this.appConfig.rootDir,
 		});
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({
@@ -442,6 +444,7 @@ export class DevTransformServer {
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
 		clearProjectModuleResolverCaches();
+		forgetPackageReach('linked');
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
 	}

@@ -3,6 +3,7 @@ import { path } from '@ecopages/file-system/path';
 
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { resolveAppAssets } from '../../plugins/app-assets.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
 import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
 import { rewriteModuleImports, type BrowserImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
@@ -10,6 +11,7 @@ import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
+import { withModuleVariant } from '../../build/module-variant.ts';
 import { collectBuildEntryInputPaths, getBuildEntryOutput } from '../../build/build-graph.ts';
 import { assertBuildSucceeded } from '../../build/build-log.ts';
 
@@ -120,6 +122,8 @@ export class DevTransformBundler {
 	 * It takes an {@link AuthorizedFile}, so only a file the access policy allowed is compiled, and the build reads the
 	 * real path that check judged, so a link retargeted since is neither read nor compiled.
 	 *
+	 * @param variant - The `eco-variant` the URL named. The module keeps it in its id, as in a production build, so a
+	 * plugin tells the compiled forms of one file apart the same way in both.
 	 * @param identity - The state the compile reads, such as the dev state generation and the source hash. It enters
 	 * the build request identity, so a compile requested after a change never shares the build or the request-scoped
 	 * result of a compile that read the state before it.
@@ -131,17 +135,21 @@ export class DevTransformBundler {
 		const entryKey = contentHash(variant ? `${normalized}?${variant}` : normalized, 16);
 		const result = await this.browserBundleService.bundle({
 			lane: 'hmr',
-			entrypoints: { [entryKey]: realFile },
+			entrypoints: { [entryKey]: withModuleVariant(realFile, variant) },
 			outdir: this.resolveOutdir(),
 			naming: '[name].js',
 			writeToDisk: false,
 			plugins: [
-				createDevTransformExternalizeImportsPlugin(this.appConfig.rootDir),
+				createDevTransformExternalizeImportsPlugin(
+					this.appConfig.rootDir,
+					resolveAppAssets(this.appConfig)?.extensions,
+				),
 				...pagePlugins,
 				...(identity === undefined ? [] : [createCompileIdentityPlugin(identity)]),
 			],
 			minify: false,
 			workerEntries: false,
+			serverOnlyExportGuard: false,
 			importAttributes: true,
 			readSource: (file) => this.access.authorize(file)?.read(),
 		});

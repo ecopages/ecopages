@@ -82,10 +82,10 @@ export function writeServerBundleDeployManifest(
  * not, and need `--dist-dir`. Guessing between several would run a stale bundle from an earlier build
  * that used another `distDir`.
  *
- * Static-only apps (no API handlers, WebSocket handlers or endpoint files) build no server bundle. When the selected output, or `dist`
- * when none is named, holds built HTML but no bundle, the error says so and points to `ecopages preview`
- * instead of asking for another build. A static-only build in a custom `distDir` needs `--dist-dir` to be
- * recognised.
+ * An app where nothing needs a server builds no server bundle; `build.output` in the user config lists what needs
+ * one. When the selected output, or `dist` when none is named, holds built HTML but no bundle, the error says so and
+ * points to `ecopages preview` instead of asking for another build. A static-only build in a custom `distDir` needs
+ * `--dist-dir` to be recognised.
  *
  * @param options.cwd - Project root.
  * @param options.distDir - Directory named with `--dist-dir`, relative to `cwd`.

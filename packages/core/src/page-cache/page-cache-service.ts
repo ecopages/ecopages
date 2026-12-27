@@ -4,12 +4,14 @@
  * @module
  */
 
+import { shouldLogPageFailure } from '../errors/http-error-page-contract.ts';
 import { path } from '@ecopages/file-system/path';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { appLogger } from '../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { CacheEntry, CacheResult, CacheStore, CacheStrategy, RenderResult } from './cache.types.ts';
 import { MemoryCacheStore } from './memory-cache-store.ts';
+import { REVALIDATE_HEADER } from './revalidate-header.ts';
 import { BuildInputDependencyIndex, type BuildInputBinding } from '../build/cache/build-input-dependency-index.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
 
@@ -200,7 +202,7 @@ export class PageCacheService {
 	private store: CacheStore;
 	private enabled: boolean;
 	private readonly dependencyIndex: BuildInputDependencyIndex;
-	private regenerationPromises = new Map<string, Promise<string>>();
+	private regenerationPromises = new Map<string, Promise<void>>();
 	private missPromises = new Map<string, { generation: number; promise: Promise<CacheResult> }>();
 	private readonly mutationGate = new PageCacheMutationGate();
 
@@ -337,6 +339,10 @@ export class PageCacheService {
 	/**
 	 * Regenerate content in the background without blocking the response.
 	 * Uses promise deduplication to prevent multiple concurrent regenerations.
+	 *
+	 * @remarks
+	 * A Page that now answers with a redirect or a 404 has no HTML to keep, so its entry goes and the next request gets
+	 * the answer. After a failure the old HTML stays.
 	 */
 	private regenerateInBackground(
 		key: string,
@@ -363,7 +369,11 @@ export class PageCacheService {
 						this.registerDependencyPaths(key, dependencyPaths, undefined);
 					},
 				);
-				return html;
+			} catch (error) {
+				if (shouldLogPageFailure(error)) throw error;
+				await this.mutationGate.write(generation, { key, tags: [], sourcePaths: [] }, async () => {
+					await this.delete(key);
+				});
 			} finally {
 				this.regenerationPromises.delete(key);
 			}
@@ -380,14 +390,17 @@ export class PageCacheService {
 
 	/**
 	 * @remarks
-	 * Shutdown awaits this before Integration teardown so a revalidating cache
-	 * regeneration cannot render against a torn-down Integration. Regeneration
-	 * failures are already logged and do not reject shutdown. The mutation gate
-	 * still drops a write whose generation is older than a later invalidation.
+	 * A stop awaits this before Integration teardown, as long as open work may still run, so a render that ends in time
+	 * does not run against a torn-down Integration. That is a rebuild in the background, and a render that several
+	 * visitors share, which goes on after they have left. Its failure is logged or thrown to them and does not reject
+	 * the stop. The mutation gate still drops a write whose generation is older than a later invalidation.
 	 */
-	async waitForInFlightRegenerations(): Promise<void> {
-		while (this.regenerationPromises.size > 0) {
-			await Promise.allSettled([...this.regenerationPromises.values()]);
+	async waitForRenders(): Promise<void> {
+		while (this.regenerationPromises.size + this.missPromises.size > 0) {
+			await Promise.allSettled([
+				...this.regenerationPromises.values(),
+				...[...this.missPromises.values()].map(({ promise }) => promise),
+			]);
 		}
 	}
 
@@ -493,6 +506,13 @@ export function getCacheControlHeader(strategy: CacheStrategy | 'disabled'): str
 	}
 
 	return 'no-store';
+}
+
+/** The headers that say how long caches and client routers may keep HTML of `strategy`. */
+export function getPageCacheHeaders(strategy: CacheStrategy | 'disabled'): Record<string, string> {
+	const headers: Record<string, string> = { 'Cache-Control': getCacheControlHeader(strategy) };
+	if (typeof strategy === 'object') headers[REVALIDATE_HEADER] = String(strategy.revalidate);
+	return headers;
 }
 
 /**

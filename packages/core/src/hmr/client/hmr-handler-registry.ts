@@ -46,7 +46,7 @@ const unhandledVersions = new Map<string, number>();
 
 /** The version the URL of a dev module names, or `undefined` when it names none. */
 export function readModuleVersion(moduleUrl: string): number | undefined {
-	const version = URL.parse(moduleUrl, 'http://localhost')?.searchParams.get(MODULE_VERSION_PARAM);
+	const version = new URL(moduleUrl, 'http://localhost').searchParams.get(MODULE_VERSION_PARAM);
 	return version ? Number(version) : undefined;
 }
 

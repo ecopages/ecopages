@@ -3,6 +3,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { eco, type EcoComponent, type HtmlTemplateProps } from '@ecopages/core';
+import { HttpError } from '@ecopages/core/errors';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import type { AssetProcessingService } from '@ecopages/core/integration/build';
 import {
@@ -239,7 +240,7 @@ describe('React server rendering waits for Suspense', () => {
 			),
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page);
 
 		expect(html).toContain(
 			`<aside>${renderForeignSubtreeBoundary(
@@ -268,7 +269,7 @@ describe('React server rendering waits for Suspense', () => {
 			render: () => <p>page body</p>,
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page, Layout);
 
 		expect(html).toContain(
 			`<div data-layout="root">${renderForeignSubtreeBoundary(
@@ -311,7 +312,7 @@ describe('React server rendering waits for Suspense', () => {
 			render: () => <server.Content />,
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page, Layout);
 
 		expect(html).toContain('<p>from the layout</p>');
 		expect(html).toContain('<button data-testid="deferred-widget">');
@@ -499,6 +500,39 @@ describe('React server rendering waits for Suspense', () => {
 		} finally {
 			consoleError.mockRestore();
 		}
+	});
+
+	it.each([
+		['a redirect', Response.redirect('https://example.com/new?token=SECRET', 302)],
+		['a 404', HttpError.NotFound('Unknown post')],
+	])('serves the fallback of a boundary that throws %s, and warns where to throw it', async (_name, thrown) => {
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		onTestFinished(() => {
+			consoleError.mockRestore();
+			consoleWarn.mockRestore();
+		});
+		const Post = lazyAfterTick(() => () => {
+			throw thrown;
+		});
+		const Page = eco.page({
+			integration: 'react',
+			render: () => (
+				<main>
+					<Suspended>
+						<Post />
+					</Suspended>
+				</main>
+			),
+		});
+
+		expect(await renderPage(await createRenderer(), Page)).toContain(FALLBACK);
+
+		expect(consoleError).not.toHaveBeenCalled();
+		expect(consoleWarn).toHaveBeenCalledOnce();
+		const message = consoleWarn.mock.calls[0]!.join(' ');
+		expect(message).toMatch(/inside a <Suspense> boundary.*Throw it outside the boundary/);
+		expect(message).not.toContain('SECRET');
 	});
 
 	it('keeps a large resolved boundary inline instead of revealing it with a script', async () => {
@@ -789,6 +823,25 @@ describe('React server rendering waits for Suspense', () => {
 		await expect(render).rejects.toThrow(pageFile);
 		await expect(render).rejects.toThrow(/loading="lazy"/);
 		expect(await renderPage(await createRenderer(), createPage('lazy'))).toContain('<!--$--><img src="/photo.png"');
+	});
+
+	it('fails the render of a tree whose ids have a prefix, such as an island, when React moves a boundary out of line', async () => {
+		const runtime = resolveReactRuntimeModules(testDir);
+		const render = (loading: 'eager' | 'lazy') =>
+			renderReactHtml(
+				runtime,
+				<section>
+					<Suspended>
+						<ViewTransition>
+							<img src="/photo.png" alt="" loading={loading} />
+						</ViewTransition>
+					</Suspended>
+				</section>,
+				{ timeoutMs: 1000, label: 'photo.tsx', identifierPrefix: 'eco-7' },
+			);
+
+		await expect(render('eager')).rejects.toThrow(/React server rendering of photo\.tsx moved a Suspense boundary/);
+		expect(await render('lazy')).toContain('<img src="/photo.png"');
 	});
 
 	it('fails the render when React moves a boundary inside a table out of line', async () => {

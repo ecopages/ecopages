@@ -59,7 +59,7 @@ export function createModuleFilesPlugin(appRoot: string, options: ModuleFilesOpt
 		const real = fileSystem.realpath(file);
 		const { isFile, isDirectory } = fileSystem.stat(real);
 		if (isDirectory) return { kind: 'folder', real };
-		if (reachesDeniedFile(file, real)) return { kind: 'denied', real };
+		if (reachesDeniedFile(file, real, appRoot)) return { kind: 'denied', real };
 		if (!isPathInside(real, workspaceRoot)) return { kind: 'outside', real };
 		if (!isFile) return { kind: 'special', real };
 		return { kind: TYPESCRIPT_SOURCE.test(real) ? 'source' : 'file', real };
@@ -96,7 +96,7 @@ export function createModuleFilesPlugin(appRoot: string, options: ModuleFilesOpt
 			order: 'pre',
 			filter: { code: MODULE_LOCATION_PATTERN },
 			handler(code, id, meta) {
-				const file = fromRolldownModuleId(id);
+				const file = fromRolldownModuleId(id).replace(/\?.*$/, '');
 				if (id.startsWith('\0') || !isScriptModule(file) || file.includes('/node_modules/')) return null;
 				const { program } = parseModuleSource(id, code, {
 					sourceType: 'module',

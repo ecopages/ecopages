@@ -13,6 +13,7 @@ describe('defineWebSocket', () => {
 	it('types params from the path and the socket context from context()', () => {
 		const definition = defineWebSocket({
 			path: '/ws/chat/:roomId',
+			maxMessageSize: 1024,
 			async context({ params, search }) {
 				expectTypeOf(params).toEqualTypeOf<{ roomId: string }>();
 				const username = Array.isArray(search.username) ? search.username[0] : search.username;
@@ -25,6 +26,7 @@ describe('defineWebSocket', () => {
 		});
 
 		expectTypeOf(definition).toEqualTypeOf<WebSocketDefinition<'/ws/chat/:roomId', { username: string }>>();
+		expectTypeOf(definition.maxMessageSize).toEqualTypeOf<number | undefined>();
 	});
 
 	it('types the socket context as undefined without context()', () => {

@@ -73,7 +73,7 @@ describe('ReactRenderer request locals', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
-			reactConfig: { forceBrowserGraph: true },
+			reactConfig: { hydratePages: true },
 		});
 		const layoutRenderMock = vi.fn((props: { children: ReactNode; user?: string; locals?: unknown }) => {
 			return props.children as unknown as ReactNode;

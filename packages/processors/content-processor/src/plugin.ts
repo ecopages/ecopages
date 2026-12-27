@@ -10,7 +10,6 @@ import { loadProductionServerModules, missingProductionServerModuleError } from 
 import {
 	mergeProcessorOptions,
 	Processor,
-	resolveGeneratedPath,
 	type AppTypes,
 	type AppTypesContext,
 	type EcoBuildPlugin,
@@ -34,6 +33,7 @@ import {
 	getCollectionBrowserCachePath,
 	getCollectionServerCachePath,
 } from './content-plugins.ts';
+import { createEntryImagePlugin, resolveEntryImages, toImportSpecifier, type EntrySource } from './entry-images.ts';
 import { createContentServerBoundaryPlugin } from './content-server-boundary-plugin.ts';
 import { COLLECTION_NAME_PATTERN, CONTENT_PROCESSOR, CONTENT_PROCESSOR_NAME } from './constants.ts';
 import type { ContentProcessorConfig } from './collection-types.ts';
@@ -91,6 +91,9 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	/** Absolute paths to generated browser-safe component loader modules. */
 	public readonly collectionBrowserModules: Record<string, string> = {};
 
+	/** A content file of each collection that names each image, by the image's path, for the error of a missing one. */
+	private readonly contentFilesByImage = new Map<string, ReadonlyMap<string, string>>();
+
 	constructor(config: Omit<ProcessorConfig<ContentProcessorConfig>, 'name'>) {
 		const defaultWatchConfig: ProcessorWatchConfig = {
 			paths: [],
@@ -118,6 +121,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	}
 
 	override plugins(): EcoBuildPlugin[] {
+		const hasImages = Object.values(this.options?.collections ?? {}).some(({ images }) => images?.length);
 		return [
 			{
 				...createContentPlugin(this.collectionModules, this.collectionServerModules, () =>
@@ -126,6 +130,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 				environments: ['server'],
 			},
 			...this.browserPlugins,
+			...(hasImages ? [createEntryImagePlugin(this.contentFilesByImage)] : []),
 		];
 	}
 
@@ -258,12 +263,11 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		scanner.clearCache();
 
 		const entrySources = await scanner.getEntrySources();
-		const manifest = entrySources.map(({ entry }) => entry);
 		const outputFile = getCollectionCachePath(this.context.cache, collectionName);
 		const serverOutputFile = getCollectionServerCachePath(this.context.cache, collectionName);
 		const browserOutputFile = getCollectionBrowserCachePath(this.context.cache, collectionName);
 		const outputDir = path.dirname(outputFile);
-		const entriesOutput = renderCollectionEntriesModule(collectionName, manifest);
+		const entriesOutput = this.renderEntries(collectionName, outputDir, entrySources);
 		const componentsOutput = renderCollectionComponentsModule(
 			collectionName,
 			outputDir,
@@ -290,7 +294,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			outputFile,
 			serverOutputFile,
 			browserOutputFile,
-			entryCount: manifest.length,
+			entryCount: entrySources.length,
 		});
 	}
 
@@ -301,13 +305,35 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 
 		assertValidCollectionName(collectionName);
 
-		const scanner = this.getOrCreateScanner(collectionName);
-		const manifest = (await scanner.getManifest()).map((entry) => entry);
+		const entrySources = await this.getOrCreateScanner(collectionName).getEntrySources();
 		const outputFile = getCollectionCachePath(this.context.cache, collectionName);
-		const entriesOutput = renderCollectionEntriesModule(collectionName, manifest);
+		const entriesOutput = this.renderEntries(collectionName, path.dirname(outputFile), entrySources);
 
 		this.writeGeneratedFile(outputFile, entriesOutput);
 		this.collectionModules[collectionName] = outputFile;
+	}
+
+	private renderEntries(collectionName: string, outputDir: string, entrySources: readonly EntrySource[]): string {
+		const fields = this.getCollectionsConfig()[collectionName]?.images ?? [];
+		const contentFiles = new Map<string, string>();
+		this.contentFilesByImage.set(collectionName, contentFiles);
+		const imagesBySlug = new Map(
+			entrySources.map((source) => {
+				const files = resolveEntryImages(source, fields);
+				for (const file of Object.values(files)) contentFiles.set(file, source.filePath);
+				return [
+					source.entry.slug,
+					Object.fromEntries(
+						Object.entries(files).map(([field, file]) => [field, toImportSpecifier(outputDir, file)]),
+					),
+				];
+			}),
+		);
+		return renderCollectionEntriesModule(
+			collectionName,
+			entrySources.map(({ entry }) => entry),
+			imagesBySlug,
+		);
 	}
 
 	private async regenerateCollections(collectionNames: Iterable<string>): Promise<void> {

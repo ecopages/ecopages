@@ -1,7 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { hashBrowserAssetBytes } from '../../../hashed-browser-asset.ts';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types.ts';
 import { FileStylesheetProcessor } from './file-stylesheet.processor.ts';
@@ -709,4 +718,30 @@ test('still skips the Processor for a plain package stylesheet next to a package
 
 	expect(processor.seen).toEqual([]);
 	expect(readFileSync(processed.filepath!, 'utf-8')).toBe('.card { color: red; }');
+});
+
+describe('a stylesheet that leads to a denied file', () => {
+	const build = (file: string) =>
+		new FileStylesheetProcessor({ appConfig: createConfig() }).process({
+			kind: 'stylesheet',
+			source: 'file',
+			filepath: file,
+			sourceKey: keyOf(file),
+			inline: false,
+		});
+	const written = () => {
+		const assets = path.join(rootDir, '.eco/public/assets');
+		return existsSync(assets)
+			? readdirSync(assets).map((file) => readFileSync(path.join(assets, file), 'utf8'))
+			: [];
+	};
+
+	beforeEach(() => writeFileSync(path.join(rootDir, '.env'), 'SECRET=the-secret'));
+
+	test.each(['.env', 'src/theme.css'])('is not written: %s', async (name) => {
+		if (name !== '.env') symlinkSync('../.env', path.join(rootDir, name));
+
+		await expect(build(path.join(rootDir, name))).rejects.toThrow('can hold secrets');
+		expect(written().join()).not.toContain('the-secret');
+	});
 });

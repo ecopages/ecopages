@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'vitest';
-import { createDistManifest, findTestRunnerImports, findUnresolvedRelativeImports } from './build-npm-packages.ts';
+import {
+	collectModuleSpecifiers,
+	createDistManifest,
+	findDeclarationClashes,
+	findFixtureFiles,
+	findTestRunnerImports,
+	findUnresolvedRelativeImports,
+	type PackageManifest,
+	scanPackageFiles,
+} from './build-npm-packages.ts';
+import { findPublishablePackageDirs, readJsonFile } from './package-utils.ts';
 
 test('findUnresolvedRelativeImports reports relative targets missing from the tarball', () => {
 	const packed = new Set(['src/a.js', 'src/lib/b.js', 'src/lib/c.js', 'src/data.json']);
@@ -33,6 +45,36 @@ test('findTestRunnerImports ignores generated source strings', () => {
 	].join('\n');
 
 	assert.deepEqual(findTestRunnerImports('src/a.js', source), ['vitest', 'vitest/browser', 'vitest/utils']);
+});
+
+test('findFixtureFiles reports every spelling of a fixture', () => {
+	assert.deepEqual(
+		findFixtureFiles([
+			'src/adapters/host-policy.fixture.js',
+			'src/router/navigation-head.fixture.css',
+			'src/router/staged.test-fixtures.d.ts',
+			'src/fixtures/page.js',
+			'src/markup-fixtures.js',
+			'src/plugins/tsconfig-import-resolver.js',
+		]),
+		[
+			'src/adapters/host-policy.fixture.js',
+			'src/router/navigation-head.fixture.css',
+			'src/router/staged.test-fixtures.d.ts',
+			'src/fixtures/page.js',
+			'src/markup-fixtures.js',
+		],
+	);
+});
+
+test('findDeclarationClashes reports a handwritten declaration a TypeScript source would emit', () => {
+	assert.deepEqual(
+		findDeclarationClashes(
+			['src/env.ts', 'src/view.tsx', 'src/plain.js', 'src/environment.ts'],
+			['src/env.d.ts', 'src/view.d.ts', 'src/plain.d.ts', 'src/globals.d.ts'],
+		),
+		['src/env.d.ts', 'src/view.d.ts'],
+	);
 });
 
 test('createDistManifest strips development-only manifest fields', () => {
@@ -133,25 +175,42 @@ test('createDistManifest rewrites workspace ranges but preserves publish metadat
 	});
 });
 
-test('createDistManifest drops internal subpaths from the published exports', () => {
-	const distManifest = createDistManifest(
-		{
-			name: '@ecopages/example',
-			exports: {
-				'.': './src/index.ts',
-				'./config': './src/config/index.ts',
-				'./internal/finalize-config': './src/config/assembly/finalize-config.ts',
-			},
-		},
-		'1.2.3',
-	);
+test('collectModuleSpecifiers reads past a generic arrow function', () => {
+	const source = [`export const same = <T>(value: T) => value;`, `export { a } from '@ecopages/example';`].join('\n');
 
-	const exportKeys = Object.keys(distManifest.exports as Record<string, unknown>);
-	assert.equal(exportKeys.includes('./config'), true);
-	assert.equal(
-		exportKeys.some((key) => key.startsWith('./internal/')),
-		false,
+	assert.deepEqual(collectModuleSpecifiers('src/a.ts', source), ['@ecopages/example']);
+});
+
+/**
+ * Inside the repository an import resolves through the source manifest, so only an install from npm fails on a subpath
+ * the published manifest lacks.
+ */
+test('every subpath a published package imports or resolves of another is one that the other publishes', () => {
+	const packages = findPublishablePackageDirs(path.resolve(import.meta.dirname, '../packages')).map((packageDir) => ({
+		packageDir,
+		manifest: readJsonFile<PackageManifest>(path.join(packageDir, 'package.json')),
+	}));
+	const published = new Map(
+		packages.map(({ manifest }) => [manifest.name, createDistManifest(manifest, '1.2.3').exports]),
 	);
+	const uses = packages.flatMap(({ packageDir, manifest }) =>
+		scanPackageFiles(packageDir, manifest).codeFiles.flatMap((file) => {
+			const source = readFileSync(file, 'utf8');
+			if (!source.includes('@ecopages/')) return [];
+			const resolved = [...source.matchAll(/\.resolve\(\s*'(@ecopages\/[^']+)'/g)].map((match) => match[1]!);
+			return [...collectModuleSpecifiers(file, source), ...resolved].map((specifier) => ({ file, specifier }));
+		}),
+	);
+	const missing = uses.filter(({ specifier }) => {
+		const [scope, name, ...subpath] = specifier.split('/');
+		const exported = published.get(`${scope}/${name}`);
+		if (subpath.length === 0 || typeof exported !== 'object' || exported === null) return false;
+		return !Object.hasOwn(exported, `./${subpath.join('/')}`);
+	});
+
+	assert.ok(uses.some(({ specifier }) => specifier === '@ecopages/core/internal/server'));
+	assert.ok(uses.some(({ specifier }) => specifier === '@ecopages/core/config/write-types'));
+	assert.deepEqual(missing, []);
 });
 
 test('createDistManifest keeps a stylesheet export as a path, with no types', () => {

@@ -1,6 +1,6 @@
 import { Suspense, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { dynamic } from './dynamic.ts';
 
@@ -48,5 +48,29 @@ describe('dynamic', () => {
 
 		await expect.element(page.getByText('Dynamic content')).toBeInTheDocument();
 		await expect.element(page.getByText('Loading dynamic component')).not.toBeInTheDocument();
+	});
+
+	it('hydrates the empty place the server left, then renders the component with its props', async () => {
+		const DynamicComponent = dynamic(async () => ({
+			default: ({ label }: { label: string }) => <span>{label}</span>,
+		}));
+		const onRecoverableError = vi.fn();
+
+		container = document.createElement('div');
+		container.innerHTML = '<main><p>Server text</p></main>';
+		document.body.appendChild(container);
+		const serverText = container.querySelector('p');
+		root = hydrateRoot(
+			container,
+			<main>
+				<DynamicComponent label="Browser only" />
+				<p>Server text</p>
+			</main>,
+			{ onRecoverableError },
+		);
+
+		await expect.element(page.getByText('Browser only')).toBeInTheDocument();
+		expect(onRecoverableError).not.toHaveBeenCalled();
+		expect(container.querySelector('p')).toBe(serverText);
 	});
 });

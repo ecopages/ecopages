@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testIntegration, type TestIntegrationPlugin } from '../../../__fixtures__/test-integration.ts';
 import { createTestAppConfig } from '@ecopages/testing';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
+import { REVALIDATE_HEADER } from '../../../page-cache/revalidate-header.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { AssetResolver } from '../../../assets/asset-processing-service/index.ts';
@@ -51,7 +52,7 @@ describe('explicit views rendered through real renderers', () => {
 
 	function createView(
 		render: (props: Record<string, any>) => string,
-		hooks: Partial<Pick<EcoPageComponent<any>, 'props' | 'metadata'>> = {},
+		hooks: Partial<Pick<EcoPageComponent<any>, 'props' | 'metadata' | 'cache'>> = {},
 	): EcoPageComponent<any> & EcoFunctionComponent<any, any> {
 		const view = ((props: Record<string, any>) => render(props)) as EcoPageComponent<any> &
 			EcoFunctionComponent<any, any>;
@@ -143,6 +144,54 @@ describe('explicit views rendered through real renderers', () => {
 		expect(props).toHaveBeenCalledTimes(1);
 		expect(metadata).toHaveBeenCalledTimes(1);
 	});
+
+	it.each(['render', 'renderPartial'] as const)(
+		'keeps the response of ctx.%s() out of caches unless the handler says otherwise',
+		async (method) => {
+			const { plugin } = await createPlugin();
+			const handler = createRenderContext({ integrations: [plugin] });
+			const view = createView(() => '<p>view</p>', { cache: 'static' });
+
+			const response = await handler[method](view, {}, { headers: { 'X-Kind': 'report' } });
+			expect(response.headers.get('Cache-Control')).toBe('no-store, must-revalidate');
+			expect(response.headers.get('X-Kind')).toBe('report');
+
+			const chosen = await handler[method](view, {}, { headers: { 'Cache-Control': 'private, max-age=60' } });
+			expect(chosen.headers.get('Cache-Control')).toBe('private, max-age=60');
+		},
+	);
+
+	it.each([
+		['undeclared', undefined, undefined, 'public, max-age=0, must-revalidate', null],
+		['static', 'static', undefined, 'public, max-age=0, must-revalidate', null],
+		['timed', { revalidate: 60 }, undefined, 'public, max-age=0, s-maxage=60, must-revalidate', '60'],
+		['dynamic', 'dynamic', undefined, 'no-store, must-revalidate', null],
+		[
+			'undeclared, in an app with a default',
+			undefined,
+			{ defaultStrategy: 'dynamic' },
+			'no-store, must-revalidate',
+			null,
+		],
+		['timed, in an app without a cache', { revalidate: 60 }, { enabled: false }, 'no-store, must-revalidate', null],
+	] as const)(
+		'sends the %s view of a static route with the headers of its Cache Strategy',
+		async (_kind, cache, appCache, cacheControl, revalidate) => {
+			const { plugin, appConfig } = await createPlugin();
+			appConfig.cache = appCache;
+			const view = createView(() => '<p>view</p>', cache === undefined ? {} : { cache });
+			const matcher = new ExplicitStaticRouteMatcher({
+				appConfig,
+				routeRendererFactory: { getExplicitViewRenderer: () => plugin.getRenderer() as never },
+				staticRoutes: [{ path: '/about', loader: async () => ({ default: view }) }],
+			});
+
+			const { headers } = await matcher.handleMatch(matcher.match(['about'])!);
+
+			expect(headers.get('Cache-Control')).toBe(cacheControl);
+			expect(headers.get(REVALIDATE_HEADER)).toBe(revalidate);
+		},
+	);
 
 	it('renders every handler view of an Integration through one renderer', async () => {
 		const { plugin } = await createPlugin();

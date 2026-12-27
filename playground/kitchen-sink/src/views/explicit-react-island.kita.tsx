@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { ReactCounter } from '@/components/react-counter.react';
 
 export default eco.page({
@@ -8,7 +9,7 @@ export default eco.page({
 	}),
 	render: () => (
 		<section data-testid="page-explicit-react-island">
-			<ReactCounter />
+			<EcoEmbed component={ReactCounter} props={{}} />
 		</section>
 	),
 });

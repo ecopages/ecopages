@@ -3,17 +3,22 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import { RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
-import { resolveAppBuildPlugins } from '../../build/runtime/build-request-policy.ts';
+import { resolveAppBuildPlugins, warnUndeliverableStylesheet } from '../../build/runtime/build-request-policy.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
-import type { BuildFailure, BuildResult } from '../../build/contracts/build-contracts.ts';
-import { publishedEcopagesPackageIdentityOf } from '../../build/rolldown/ecopages-packages.ts';
+import type {
+	BuildFailure,
+	BuildResult,
+	UndeliverableStylesheetImport,
+} from '../../build/contracts/build-contracts.ts';
+import { publishedEcopagesPackageIdentityOf } from '../../utils/ecopages-packages.ts';
 import { fileFromRolldownModuleId } from '../../build/rolldown/rolldown-module-id.ts';
+import { forgetPackageReach } from '../../plugins/package-reach.ts';
 import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { displayAppFile } from '../../build/denied-browser-files.ts';
-import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
+import { displayAppFile } from '../../utils/denied-browser-files.ts';
+import { toInstalledModuleSpecifier, toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { formatBuildLog } from '../../build/build-log.ts';
@@ -70,11 +75,12 @@ const CORE_BROWSER_SPECIFIERS = [
 	'@ecopages/core/errors',
 	'@ecopages/core/global-injector-bootstrap',
 	'@ecopages/core/hmr/client/hmr-runtime',
+	'@ecopages/core/internal/client',
 ] as const;
 
 type VendorGraphKey = 'browser-first' | 'module-first';
 
-/** A bare specifier and the directory an importer resolved it from. */
+/** A bare specifier, or the path of an installed package's file, and the directory an importer resolved it from. */
 type VendorEntrySource = {
 	specifier: string;
 	resolveDir: string;
@@ -89,6 +95,9 @@ type VendorEntry = {
 	sources: VendorEntrySource[];
 };
 
+/** A stylesheet import no Page was known to deliver, with the warning for it. */
+type UndeliverableImport = UndeliverableStylesheetImport & { error: Error };
+
 /** The result of one build of a vendor graph. */
 type VendorGraphBuild = {
 	/** The registry generation the build started in; a build of an older generation is only a fallback. */
@@ -102,6 +111,8 @@ type VendorGraphBuild = {
 	errors: ReadonlyMap<string, Error>;
 	/** Entries that failed alone while others built; they stay out of later builds of the generation. */
 	failed: ReadonlyMap<string, Error>;
+	/** The stylesheet imports of each entry's modules that no Page was known to deliver when the build ended. */
+	undeliverable: ReadonlyMap<string, readonly UndeliverableImport[]>;
 	/** When the graph failed as a whole; set only on a build that kept the last good outputs. */
 	failedAt?: number;
 };
@@ -178,8 +189,13 @@ export class VendorGraphUnsettledError extends Error {
 	}
 }
 
+/** A bare specifier as it is, and the path of an installed package's file from its package name on. */
+function nameEntry(specifier: string): string {
+	return path.isAbsolute(specifier) ? (toInstalledModuleSpecifier(specifier) ?? specifier) : specifier;
+}
+
 function getVendorGraphKey(specifier: string): VendorGraphKey {
-	return toPackageRootSpecifier(specifier) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
+	return toPackageRootSpecifier(nameEntry(specifier)) === BROWSER_FIRST_PACKAGE ? 'browser-first' : 'module-first';
 }
 
 export type DevTransformVendorRegistryOptions = {
@@ -212,7 +228,7 @@ export type DevTransformVendorRegistryOptions = {
 };
 
 /**
- * Prebundles bare npm imports into process-local `/assets/vendors/*` files, one code-split Rolldown build per
+ * Prebundles imports of installed packages into process-local `/assets/vendors/*` files, one code-split Rolldown build per
  * vendor graph.
  *
  * @remarks
@@ -436,7 +452,23 @@ export class DevTransformVendorRegistry {
 
 		const output = found.graph.served.get(found.url);
 		if (!output) return null;
+		this.warnUndeliverable(found.graph, pathname);
 		return createVendorResponse(found.url, output.content, output.etag, ifNoneMatch);
+	}
+
+	/**
+	 * Warns about the stylesheets that the modules of the entry at `url` import and no Page delivers.
+	 *
+	 * @remarks
+	 * The graph is built before any Page is compiled, so its build cannot tell. A browser asks for an entry after the
+	 * Page or script that imports it was compiled, and by then a Page that delivers the stylesheet is known.
+	 */
+	private warnUndeliverable(graph: VendorGraph, url: string): void {
+		const entryPath = this.entriesByUrl.get(url)?.entry.entryPath;
+		if (entryPath === undefined) return;
+		for (const { error, reachesPage } of graph.current?.undeliverable.get(entryPath) ?? []) {
+			if (!reachesPage()) warnUndeliverableStylesheet(this.appConfig, error);
+		}
 	}
 
 	/** The `500` the Dev Toolbar entry answers from the moment conflicting roots commit until its rebuild decides. */
@@ -622,11 +654,13 @@ export class DevTransformVendorRegistry {
 	 * only as the fallback of a rebuild that fails as a whole. Each specifier resolves again from every directory
 	 * that reached its entry, so after a package upgrade each importer moves to the file it now reaches; an entry
 	 * that no source resolves any more is kept as it was. A source whose directory no longer exists, such as a
-	 * deleted workspace package, is dropped, and an entry left without sources goes with it.
+	 * deleted workspace package, is dropped, and so is one that names a file by a path the upgrade removed. An entry
+	 * left without sources goes with it.
 	 */
 	invalidateAll(): void {
 		this.state.reset();
 		clearBarePackageResolverCaches();
+		forgetPackageReach('all');
 		this.sourceFailures.clear();
 		this.packageRoots.clear();
 		this.toolbarRoots = new Map();
@@ -642,7 +676,10 @@ export class DevTransformVendorRegistry {
 			graph.entries.clear();
 			for (const entry of previous) this.entriesByUrl.delete(entry.url);
 			for (const entry of previous) {
-				const sources = entry.sources.filter((source) => fileSystem.exists(source.resolveDir));
+				const sources = entry.sources.filter(
+					({ specifier, resolveDir }) =>
+						fileSystem.exists(resolveDir) && (!path.isAbsolute(specifier) || fileSystem.exists(specifier)),
+				);
 				if (sources.length === 0) continue;
 				let reached = false;
 				for (const source of sources) {
@@ -713,11 +750,11 @@ export class DevTransformVendorRegistry {
 	 * copies.
 	 */
 	private warnOnDuplicatePackageCopies(specifier: string): void {
-		const packageName = toPackageRootSpecifier(specifier);
+		const packageName = toPackageRootSpecifier(nameEntry(specifier));
 		const copies = new Map<string, Set<string>>();
 		for (const graph of this.graphs.values()) {
 			for (const entry of graph.entries.values()) {
-				if (toPackageRootSpecifier(entry.specifier) !== packageName) continue;
+				if (toPackageRootSpecifier(nameEntry(entry.specifier)) !== packageName) continue;
 				const packageDir = findPackageDir(entry.entryPath, packageName);
 				const importers = copies.get(packageDir) ?? new Set<string>();
 				for (const source of entry.sources) importers.add(source.resolveDir);
@@ -929,7 +966,9 @@ export class DevTransformVendorRegistry {
 		knownFailed: ReadonlyMap<string, Error>,
 		generation: number,
 	): Promise<VendorGraphBuild> {
+		const readSince = Date.now();
 		const failed = new Map(knownFailed);
+		const undeliverable: UndeliverableImport[] = [];
 		const entryPaths = new Set(entries.map((entry) => entry.entryPath));
 		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => {
 			return {
@@ -941,6 +980,12 @@ export class DevTransformVendorRegistry {
 				),
 				errors: failed,
 				failed,
+				undeliverable: new Map(
+					Object.entries(result?.dependencyGraph.entrypoints ?? {}).map(([entryPath, moduleIds]) => {
+						const files = new Set(moduleIds.map(fileFromRolldownModuleId));
+						return [entryPath, undeliverable.filter(({ importer }) => files.has(importer))];
+					}),
+				),
 			};
 		};
 		const failGraph = (error: Error, entryErrors: ReadonlyMap<string, Error> = new Map()) =>
@@ -952,7 +997,7 @@ export class DevTransformVendorRegistry {
 				return finish();
 			}
 
-			let result = await this.bundleGraph(graph, toBuild, generation);
+			let result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			if (!result.success) {
 				const graphError = createPrebundleError(describeEntries(toBuild), result);
 				if (toBuild.length === 1) return failGraph(graphError);
@@ -963,7 +1008,7 @@ export class DevTransformVendorRegistry {
 				}
 				for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
 				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
-				result = await this.bundleGraph(graph, toBuild, generation);
+				result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			}
 
 			while (result.success) {
@@ -971,13 +1016,13 @@ export class DevTransformVendorRegistry {
 				if (duplicates.size === 0) {
 					const build = finish(result);
 					if (generation === this.generation) this.packageRoots = roots;
-					this.recordBundledInputs(result);
+					this.recordBundledInputs(result, readSince);
 					return build;
 				}
 				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
 				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
 				if (toBuild.length === 0) return finish();
-				result = await this.bundleGraph(graph, toBuild, generation);
+				result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			}
 			return failGraph(createPrebundleError(describeEntries(toBuild), result));
 		} catch (error) {
@@ -992,14 +1037,16 @@ export class DevTransformVendorRegistry {
 	 * An edit to a file of a linked workspace package restarts the dev server only when the app read that file, and a
 	 * module that only the browser imports is read by no other build. Installed modules are skipped: they are not
 	 * watched.
+	 *
+	 * @param readSince - When the build began, in milliseconds since the epoch, before it read anything.
 	 */
-	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>): void {
+	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>, readSince: number): void {
 		const buildInputIndex = this.appConfig.appRuntime?.build?.buildInputIndex;
 		if (!buildInputIndex) return;
 		for (const moduleIds of Object.values(dependencyGraph.entrypoints)) {
 			for (const moduleId of moduleIds) {
 				const file = fileFromRolldownModuleId(moduleId);
-				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file);
+				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file, readSince);
 			}
 		}
 	}
@@ -1117,6 +1164,7 @@ export class DevTransformVendorRegistry {
 			commonJsEntryPaths: lastGood?.commonJsEntryPaths ?? new Set(),
 			errors,
 			failed: failure.failed,
+			undeliverable: lastGood?.undeliverable ?? new Map(),
 			failedAt: this.now(),
 		};
 	}
@@ -1156,11 +1204,15 @@ export class DevTransformVendorRegistry {
 	 * The registry generation enters the build request identity through a plugin that does nothing else, so a build
 	 * of a new generation never shares the in-flight or request-scoped result of one that read the packages before an
 	 * install or invalidation.
+	 *
+	 * @param undeliverable - Receives the stylesheet imports no Page is known to deliver yet, which
+	 * {@link warnUndeliverable} checks once a browser asks for the entry.
 	 */
 	private async bundleGraph(
 		graph: VendorGraph,
 		entries: readonly VendorEntry[],
 		generation: number,
+		undeliverable: UndeliverableImport[] = [],
 	): Promise<BuildResult> {
 		const vendorPlugins = this.resolveVendorBundlePlugins ? await this.resolveVendorBundlePlugins() : [];
 		const graphPlugins = graph.key === 'module-first' ? [this.createBrowserFirstImportsPlugin()] : [];
@@ -1176,10 +1228,11 @@ export class DevTransformVendorRegistry {
 			writeToDisk: false,
 			minify: false,
 			externalPackages: false,
-			refuseDeniedFiles: true,
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],
+			reportUndeliverableStylesheet: (error, { importer, reachesPage }) =>
+				undeliverable.push({ error, importer, reachesPage }),
 			excludeAppBuildPlugins: resolveAppBuildPlugins(this.appConfig, 'browser').map((plugin) => plugin.name),
 			plugins: [
 				createVendorPinPlugin(entries),
@@ -1511,5 +1564,5 @@ function formatVendorPrebundleError(specifier: string, details: string): string 
 }
 
 function sanitizeSpecifierForFileName(specifier: string): string {
-	return specifier.replaceAll(/^@/gu, '').replaceAll(/[/:@]/gu, '-');
+	return nameEntry(specifier).replaceAll(/^@/gu, '').replaceAll(/[/:@]/gu, '-');
 }

@@ -4,15 +4,41 @@ description: "Build reactive web components with the Radiant library in Ecopages
 order: 4
 ---
 
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+
 # Radiant
 
-**@ecopages/radiant** is an ultra-minimalist library for building reactive Web Components. It is designed to play perfectly with Ecopages' dependency management and SSR capabilities.
+`@ecopages/radiant` is a library for reactive custom elements that render into the light DOM. Decorators handle reactive properties, events and DOM queries, and [Ecopages JSX](/docs/integrations/ecopages-jsx) renders the elements on the server.
 
-## Introduction
+## Installation
 
-Radiant uses standard custom elements with a thin layer of decorators to handle reactivity and DOM queries. Use it when you need interactivity without the overhead of a full framework.
+<CodeTabs
+	name="radiant-install"
+	tabs={[
+		{
+			id: 'npm',
+			label: 'npm',
+			code: 'npm install @ecopages/ecopages-jsx @ecopages/radiant @ecopages/jsx @ecopages/signals',
+		},
+		{
+			id: 'pnpm',
+			label: 'pnpm',
+			code: 'pnpm add @ecopages/ecopages-jsx @ecopages/radiant @ecopages/jsx @ecopages/signals',
+		},
+		{
+			id: 'bun',
+			label: 'bun',
+			code: 'bun add @ecopages/ecopages-jsx @ecopages/radiant @ecopages/jsx @ecopages/signals',
+		},
+	]}
+	defaultSelectedKey="npm"
+/>
+
+`@ecopages/jsx` and `@ecopages/signals` are peer dependencies of Radiant. Decorators need `"experimentalDecorators": true` in `tsconfig.json`; the Ecopages JSX starter templates set it.
 
 ## Component Example
+
+`src/components/radiant-counter.script.tsx`:
 
 ```tsx
 /** @jsxImportSource @ecopages/jsx */
@@ -21,7 +47,7 @@ import { RadiantElement, customElement, onEvent, prop, query } from '@ecopages/r
 
 @customElement('radiant-counter')
 export class RadiantCounter extends RadiantElement {
-	@prop({ type: Number, defaultValue: 0 }) value!: number;
+	@prop({ type: Number, reflect: true, defaultValue: 0 }) value!: number;
 
 	@query<HTMLSpanElement>('span') display!: HTMLSpanElement | null;
 
@@ -57,7 +83,7 @@ Defines a reactive public property. It is also an attribute, named after the keb
 
 ### `@onEvent(options)`
 
-Declaratively attaches an event listener, with `type` and one target: `selector` or `ref` for delegation on the host, or `window`, `document`, or `mediaQuery`. Delegated listeners need an event that bubbles.
+Declaratively attaches an event listener, with `type` and one target: `selector` or `ref` for delegation on the host, `host: true` for the host itself, or `window`, `document`, or `mediaQuery`. Delegated listeners need an event that bubbles.
 
 ### `@ref(name?)` and `@query(selector)`
 
@@ -69,44 +95,30 @@ See the [Radiant docs](https://radiant.ecopages.app/) for `@state`, `@signal`, `
 
 Radiant hosts in JSX apps use [Ecopages JSX](/docs/integrations/ecopages-jsx) (`ecopagesJsxPlugin()` enables Radiant SSR by default). See [Creating Components](/docs/core/components) for the full `eco.component()` pattern.
 
-1. Put element registration in a `*.script.ts` file (call `customElements.define` or use `@customElement`).
-2. Wrap the host in `eco.component()` and declare the script with `ssr: true` so Ecopages evaluates it on the server before SSR. Use `import type` from the script module when you only need props—no separate value import in the wrapper file.
-3. Import the wrapper from pages; Ecopages discovers local `eco.component()` imports automatically.
+1. Put the element in a `*.script.ts` or `*.script.tsx` file, as `RadiantCounter` above.
+2. Wrap it in `eco.component()` and declare the script with `ssr: true`, so Ecopages defines the element on the server before it renders. Use `import type` when the wrapper needs a type from the script; no value import is needed.
+3. Import the wrapper from pages. Ecopages discovers local `eco.component()` imports.
 
-`counter.script.ts`:
-
-```typescript
-export type CounterProps = { count?: number };
-
-export class CounterElement extends HTMLElement {
-	static observedAttributes = ['count'];
-
-	connectedCallback() {
-		this.textContent = String(this.getAttribute('count') ?? 0);
-	}
-
-	attributeChangedCallback() {
-		this.textContent = String(this.getAttribute('count') ?? 0);
-	}
-}
-
-if (!customElements.get('radiant-counter')) {
-	customElements.define('radiant-counter', CounterElement);
-}
-```
-
-`counter.tsx`:
+`src/components/radiant-counter.tsx`:
 
 ```tsx
 import { eco } from '@ecopages/core';
-import type { CounterProps } from './counter.script';
 
 export const Counter = eco.component({
 	dependencies: {
-		scripts: [{ src: './counter.script.ts', ssr: true }],
+		scripts: [{ src: './radiant-counter.script.tsx', ssr: true }],
 	},
-	render: ({ count = 0 }: CounterProps) => <radiant-counter count={count} />,
+	render: ({ count = 0 }: { count?: number }) => <radiant-counter attr:value={count} />,
 });
 ```
 
+Write a value the browser needs as `attr:<name>`. On a custom element, JSX sets most other names as properties, and a property reaches the browser only when the element reflects it to an attribute.
+
 Add `lazy` on the script entry when browser delivery should wait for idle, interaction, or visibility. `lazy` does not skip server registration when `ssr: true` is set.
+
+## Hydration
+
+- A `RadiantElement` hydrates in place: the browser keeps the server's nodes, with their focus, input values and media playback.
+- A `RadiantController`, attached to existing markup with `data-controller` and `startControllers(document)`, renders its own template into the host when it starts. If it has a `render()`, that replaces the server's child nodes.
+
+A script that runs on the server sees `window` and `document` from a shim. Guard listeners on them with `isServer` from `@ecopages/radiant/is-server`.

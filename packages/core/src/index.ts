@@ -1,6 +1,6 @@
 export type * from './types/public-types.ts';
 export { eco } from './eco/eco.ts';
-export { composeMiddleware, createMiddleware } from './middleware/create-middleware.ts';
+export { anyone, composeMiddleware, createGuard, createMiddleware } from './middleware/create-middleware.ts';
 export {
 	defineApiHandler,
 	defineGroupHandler,
@@ -40,4 +40,4 @@ export {
 	isProductionRuntime,
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
-} from './env.ts';
+} from './environment.ts';

@@ -6,7 +6,7 @@ import type { ViewReference } from './view-reference.ts';
 import type { ApiResponseBuilder } from './api-response.ts';
 import type { AssetDefinition, ProcessedAsset } from './asset-types.ts';
 import type { CacheStats, CacheStrategy } from './cache-types.ts';
-import type { InteractionEventsString as ScriptsInjectorInteractionEventsString } from '@ecopages/scripts-injector/types';
+import type { LoadTrigger } from '@ecopages/scripts-injector/triggers';
 import type { DevTransformBundleContributor } from './dev-transform-types.ts';
 import type {
 	StandardSchema,
@@ -35,7 +35,7 @@ export type HmrStrategyContract = {
 	readonly priorityOffset: number;
 	readonly priority: number;
 	matches(filePath: string): boolean;
-	ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean;
+	updatesPage(filePath: string, pageFile: string): boolean;
 	appliesInPlaceOnForeignPages(filePath: string): boolean;
 	process(filePath: string): Promise<HmrAction>;
 };
@@ -132,13 +132,28 @@ export interface EcopagesSocket<TContext = unknown, TParams extends Record<strin
 	readonly params: TParams;
 	readonly search: Readonly<PageQuery>;
 	readonly context: TContext;
+	/** Sends one message. Messages leave in the order of the calls, also after a `Blob`, which is read first. */
 	send(message: OutgoingWebSocketMessage): void;
+	/**
+	 * Sends each chunk of `stream` as a binary message, reading on only as fast as the client receives.
+	 *
+	 * @remarks
+	 * When the connection closes first, `stream` is cancelled and the promise resolves. It rejects when `stream` fails.
+	 */
 	sendStream(stream: ReadableStream<Uint8Array>): Promise<void>;
+	/** Closes the connection after the messages sent before it. */
 	close(code?: number, reason?: string): void;
 }
 
 /**
  * Connection-lifecycle handler object.
+ *
+ * The hooks of a connection start in the order `onConnect`, messages, `onClose`: what the client sends while
+ * `onConnect` is pending is held, and dropped if the client leaves meanwhile. With an `onMessage` hook the connection
+ * closes with 1008 past 1000 held messages, or past 1 MiB or the route's message limit if that is larger.
+ * `onClose` runs once for every connection whose `onConnect`
+ * succeeded. A hook that throws or rejects is logged, and the connection stays
+ * open, except that a failed `onConnect` closes it with 1011 and no other hook runs.
  *
  * All hooks are optional. `context()` is the one-time initializer that
  * produces the per-connection state shared by the lifecycle hooks. Returning
@@ -148,6 +163,16 @@ export interface EcopagesWebSocketHandler<
 	TContext = unknown,
 	TParams extends Record<string, string> = Record<string, string>,
 > {
+	/**
+	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009,
+	 * which `onClose` is told too. The server warns about it once for the route.
+	 *
+	 * @remarks
+	 * A whole number from 1 to 536870888. It counts the bytes of the whole message, not of one fragment.
+	 *
+	 * @default 1048576 (1 MiB)
+	 */
+	maxMessageSize?: number;
 	context?(input: WebSocketContextFactoryInput<TParams>): TContext | Promise<TContext>;
 	onConnect?(socket: EcopagesSocket<TContext, TParams>): void | Promise<void>;
 	onMessage?(socket: EcopagesSocket<TContext, TParams>, message: IncomingWebSocketMessage): void | Promise<void>;
@@ -200,10 +225,15 @@ export type WebSocketDefinition<TPath extends string = string, TContext = undefi
 > & {
 	path: TPath;
 };
-type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 
-export type DependencyLazyTrigger =
-	{ 'on:idle': true } | { 'on:interaction': InteractionEventsString } | { 'on:visible': true | string };
+export type DependencyLazyTrigger = LoadTrigger;
+
+/**
+ * Whether a Component is an Island of its own: `true` hydrates it with the page, a trigger later.
+ *
+ * @see {@link EcoComponentConfig.island}
+ */
+export type ComponentIsland = true | DependencyLazyTrigger;
 
 export type DependencyAttributes = Record<string, string>;
 
@@ -627,6 +657,12 @@ export interface IHmrManager {
 	handleFileChanges(paths: string[], options?: HmrFileChangeOptions): Promise<void>;
 
 	/**
+	 * Whether the update sent for a change to `filePath` shows it on the page rendered from `pageFile`; see
+	 * `HmrStrategy.updatesPage`.
+	 */
+	updatesPage(filePath: string, pageFile: string): boolean;
+
+	/**
 	 * Whether the strategy that handles a change to `filePath` applies it in place on a page another Integration
 	 * renders, through its Island Hosts; see `HmrStrategy.appliesInPlaceOnForeignPages`.
 	 */
@@ -720,6 +756,8 @@ export type EcoComponentConfig = {
 	/** Layout entries retained for per-tier prop factories. */
 	layoutEntries?: EcoPageLayoutEntry[];
 	dependencies?: EcoComponentDependencies;
+	/** Set by `eco.component({ island })`: the Component runs in the browser also where its surroundings do not. */
+	island?: ComponentIsland;
 };
 
 /**
@@ -799,14 +837,15 @@ type ForeignChildInterceptionInput = {
 };
 
 type ForeignChildInterceptionResult =
-	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: string } | undefined;
+	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: unknown } | undefined;
 
 /**
  * Renderer-provided policy for handing a component to its owning Integration.
  *
  * @remarks
- * Inline results stay in the current renderer. Resolved results contain serialized
- * output or a queue token for renderer-owned completion. A result that needs no waiting is
+ * Inline results stay in the current renderer. A resolved value is what the parent
+ * renders in the component's place, in a form its framework accepts: serialized
+ * output, or markup that holds a queue token the renderer completes later. A result that needs no waiting is
  * returned as it is, not in a promise, so a synchronous host can use it.
  */
 export interface ForeignChildRuntime {
@@ -1357,6 +1396,11 @@ export type PageClientPlanIslandEntry = {
 	component: EcoComponent;
 	file: string;
 	integrationName: string;
+	/**
+	 * Set when the Component is an Island by its own `island` option alone, and only the tree of the Page renders it, so
+	 * it is none where that tree hydrates.
+	 */
+	declared?: true;
 };
 
 export type PageClientPlan = {
@@ -1746,6 +1790,7 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 *   // apiKey is guaranteed to be a valid UUID
 	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'x-api-key': z.string().uuid()
@@ -1758,10 +1803,12 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 * ```typescript
 	 * app.post('/webhooks/stripe', async (ctx) => {
 	 *   const signature = ctx.headers['stripe-signature'];
-	 *   // signature is guaranteed to exist
-	 *   const isValid = verifyStripeSignature(ctx.body, signature);
-	 *   return ctx.json({ verified: isValid });
+	 *   // The signature covers the bytes Stripe sent, so the route declares no `schema.body`: a parsed body does not verify.
+	 *   const rawBody = await ctx.request.text();
+	 *   if (!verifyStripeSignature(rawBody, signature)) throw HttpError.Unauthorized();
+	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'stripe-signature': z.string().min(1)
@@ -1867,6 +1914,26 @@ export const API_HANDLER_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OP
 export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
 
 /**
+ * One failure of a request part against its schema: the message, and the path of the value inside that part.
+ */
+export type RequestValidationIssue = { message: string; path?: Array<string | number> };
+
+/**
+ * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
+ *
+ * @remarks
+ * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
+ * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
+ * locals middleware provided and an unset `body`.
+ */
+export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
+	issues: RequestValidationIssue[],
+	context: ApiHandlerContext<TRequest, TServer>,
+) => Promise<Response> | Response;
+
+export type CrossSitePolicy = false | 'allow-non-browser';
+
+/**
  * Represents an API handler in EcoPages.
  * Defines the path, method, handler function, optional middleware, and validation schemas.
  *
@@ -1894,19 +1961,18 @@ export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
  * });
  * ```
  *
- * @example With middleware
+ * @example With a guard
  * ```typescript
- * const authMiddleware = async (ctx, next) => {
- *   if (!ctx.request.headers.get('authorization')) {
- *     return ctx.response.status(401).json({ error: 'Unauthorized' });
- *   }
- *   return next();
- * };
+ * const requireUser = createGuard(async (ctx, next) => {
+ *   const user = await findUser(ctx.request.headers);
+ *   if (!user) return ctx.response.status(401).json({ error: 'Unauthorized' });
+ *   return next({ user });
+ * });
  *
  * app.get('/protected', async (ctx) => {
  *   return ctx.json({ message: 'Secret data' });
  * }, {
- *   middleware: [authMiddleware]
+ *   middleware: [requireUser]
  * });
  * ```
  *
@@ -1926,26 +1992,6 @@ export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
  * });
  * ```
  */
-/**
- * One failure of a request part against its schema: the message, and the path of the value inside that part.
- */
-export type RequestValidationIssue = { message: string; path?: Array<string | number> };
-
-/**
- * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
- *
- * @remarks
- * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
- * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
- * locals middleware provided and an unset `body`.
- */
-export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
-	issues: RequestValidationIssue[],
-	context: ApiHandlerContext<TRequest, TServer>,
-) => Promise<Response> | Response;
-
-export type CrossSitePolicy = false | 'allow-non-browser';
-
 export interface ApiHandler<TPath extends string = string, TRequest extends Request = Request, TServer = any> {
 	/**
 	 * The URL pattern. `''` for a handler built without `path`, which an endpoint file exports;
@@ -1956,7 +2002,10 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 	handler: (context: ApiHandlerContext<TRequest, TServer>) => Promise<Response> | Response;
 	/** Controls origin checks for unsafe requests to this route. */
 	crossSite?: CrossSitePolicy;
-	/** Optional middleware chain executed before the handler */
+	/**
+	 * Middleware executed before the handler. Startup warns about a route without any that takes a URL from a wildcard
+	 * route with some, such as `/admin` beside `/admin/*`; `anyone` in the list says that everyone may open it.
+	 */
 	middleware?: MiddlewareList;
 	/** Optional validation schemas for request body, query parameters, and headers */
 	schema?: {
@@ -1992,6 +2041,7 @@ export interface RouteOptions<
 	TSchema extends RouteSchema = RouteSchema,
 	TMiddleware extends MiddlewareList = MiddlewareList,
 > {
+	/** See {@link ApiHandler.middleware}. */
 	middleware?: TMiddleware;
 	schema?: TSchema;
 	crossSite?: CrossSitePolicy;
@@ -2000,7 +2050,7 @@ export interface RouteOptions<
 }
 
 /**
- * A middleware list: middleware made by `createMiddleware` or `composeMiddleware`, and plain functions.
+ * A middleware list: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain functions.
  *
  * @remarks
  * Declare it as a literal list or a `const` tuple, so each entry's locals are read in order. A list typed as a
@@ -2140,16 +2190,19 @@ export interface StaticRoute<P = any> {
 	loader: ViewLoader<P>;
 }
 
+/** The loader of an error page view, which may ignore the {@link ErrorPageTemplateProps} it is given. */
+export type ErrorPageLoader = ViewLoader<ErrorPageTemplateProps> | ViewLoader<Partial<ErrorPageTemplateProps>>;
+
 /**
  * Lazy view loaders registered through `app.errorPage()` and the named
  * `app.badRequest()` / `app.unauthorized()` / `app.forbidden()` /
  * `app.notFound()` / `app.conflict()` / `app.serverError()` helpers.
  */
 export type ErrorPageLoaders = {
-	badRequest?: ViewLoader<ErrorPageTemplateProps>;
-	unauthorized?: ViewLoader<ErrorPageTemplateProps>;
-	forbidden?: ViewLoader<ErrorPageTemplateProps>;
-	notFound?: ViewLoader<ErrorPageTemplateProps>;
-	conflict?: ViewLoader<ErrorPageTemplateProps>;
-	serverError?: ViewLoader<ErrorPageTemplateProps>;
+	badRequest?: ErrorPageLoader;
+	unauthorized?: ErrorPageLoader;
+	forbidden?: ErrorPageLoader;
+	notFound?: ErrorPageLoader;
+	conflict?: ErrorPageLoader;
+	serverError?: ErrorPageLoader;
 };

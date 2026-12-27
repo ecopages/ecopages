@@ -1,5 +1,5 @@
 import { fileSystem } from '@ecopages/file-system';
-import { rebaseStylesheetReferences } from '@ecopages/core/processor';
+import { formatRefusedImport, isImportableStylesheet, rebaseStylesheetReferences } from '@ecopages/core/processor';
 import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
 import postcss from 'postcss';
@@ -204,81 +204,216 @@ function importSpecifier(node: postcss.AtRule): string | undefined {
 	return specifier && !REMOTE_SPECIFIER.test(specifier) ? specifier : undefined;
 }
 
-/** The `@import`s of each stylesheet that must not be inlined, by their offset in the file's source. */
-type DroppedImports = Map<string, Set<number>>;
+const IMPORT_TARGET = /^\s*(?:url\(\s*(?:"[^"]*"|'[^']*'|[^\s)'"]+)\s*\)|"[^"]*"|'[^']*')/i;
+const ANONYMOUS_LAYER = /^layer(?![\w(-])/i;
+const NAMED_LAYER = /^layer\(\s*([^)]+?)\s*\)/i;
+
+/** What an `@import` says after its file: `layer(...)`, `supports(...)` and a media query, or an empty string. */
+const importConditions = (node: postcss.AtRule): string =>
+	node.params.replace(IMPORT_TARGET, '').trim().replace(/\s+/g, ' ');
+
+/** What to change in the `@import`s of one stylesheet before `postcss-import` runs, by their offset in its source. */
+type ImportEdits = { removed: Set<number>; toUrl: Set<number> };
+
+/** What {@link planImports} found in a stylesheet and the partials it reaches. */
+type ImportPlan = {
+	edits: Map<string, ImportEdits>;
+	/** The `@import`s of files that are not stylesheets, to put at the top of the output. */
+	refused: postcss.AtRule[];
+};
 
 /**
- * Finds the `@import`s, in the entry stylesheet and the partials it reaches, of a stylesheet that a later
- * `@import` imports again.
+ * Writes the string of an `@import` as a `url()`, which means the same.
  *
  * @remarks
- * `postcss-import` inlines a stylesheet where it is first imported, but the cascade orders it at its last
- * import, as core and Lightning CSS do. Walking the imports in the order they inline, the last occurrence of each
- * resolved file is the one kept. An `@import` that closes a cycle is not an occurrence, since `postcss-import` skips it. An `@import` that does not resolve is left to `postcss-import`, which reports it.
+ * Tailwind v4 inlines every `@import "file"` it finds, whatever the file and wherever the at-rule stands, and leaves
+ * an `@import url("file")` to the browser.
  */
-async function findEarlierDuplicateImports(
+function toUrlImport(params: string): string {
+	return params.replace(/^\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/su, 'url($1)');
+}
+
+/**
+ * The `url()` form of an `@import` of `file`, written from `entryFile`, where it moves to.
+ *
+ * @remarks
+ * A specifier that is not a path from `file` to the real path `target`, such as a package name, stays as written. The
+ * path starts at the real path of the directory `file` is in, as it does for `postcss-import`: a linked file keeps the
+ * directory of its link.
+ */
+function hoistedParams(node: postcss.AtRule, file: string, target: string, entryFile: string): string {
+	const params = toUrlImport(node.params);
+	if (file === entryFile) return params;
+	const named = path.resolve(fileSystem.realpath(path.dirname(file)), importSpecifier(node) ?? '');
+	const isPath = fileSystem.exists(named) && fileSystem.realpath(named) === target;
+	return isPath ? rebaseStylesheetReferences(params, file, entryFile) : params;
+}
+
+/**
+ * Finds the `@import`s, in the entry stylesheet and the partials it reaches, that must not be inlined: those of a
+ * file that is not a stylesheet, and those of a stylesheet that a later `@import` imports again.
+ *
+ * @remarks
+ * Core's `isImportableStylesheet` decides what is a stylesheet, by the real path, before the file is read. Such an
+ * `@import` is reported to `warn` and kept as a `url()`, and so is each `@import` that leads to one: `postcss-import`
+ * skips an `@import` that follows a rule, and Tailwind would read that partial itself.
+ *
+ * `postcss-import` inlines a stylesheet where it is first imported, but the cascade orders it at its last import, as
+ * core and Lightning CSS do. So the walk goes from the last `@import` to the first and keeps the one it meets first of
+ * each file under the same conditions, those of the `@import`s that lead to it included. It does not enter a file it
+ * drops, so what that file imports counts only where it is kept.
+ *
+ * An edit is for a file, wherever that is imported, so an `@import` goes only when no place needs it. Where one place
+ * does and another does not, `postcss-import` decides, and keeps the first. An `@import` that closes a cycle is not
+ * counted, since `postcss-import` skips it, and one inside a block counts for no other place, since it stays there. An
+ * `@import` that does not resolve is left to `postcss-import`, which reports it.
+ */
+async function planImports(
 	entry: postcss.Root,
 	entryFile: string,
 	resolve: ResolveImportId,
 	options: PostcssImportOptions,
-): Promise<DroppedImports> {
-	const occurrences: { file: string; offset: number; target: string }[] = [];
+	warn: (message: string, node: postcss.AtRule) => void,
+): Promise<ImportPlan> {
+	const edits: ImportPlan['edits'] = new Map();
+	const refused = new Map<string, postcss.AtRule>();
+	const warnings: [message: string, node: postcss.AtRule][] = [];
+	const kept = new Set<string>();
+	const keptStatements = new Set<string>();
+	const dropped: { file: string; offset: number }[] = [];
+	const partials = new Map<string, postcss.Root>();
+	let anonymousLayers = 0;
 
-	const visit = async (root: postcss.Root, file: string, ancestors: string[]): Promise<void> => {
-		for (const node of root.nodes) {
-			if (node.type !== 'atrule' || node.name.toLowerCase() !== 'import') continue;
+	const editsOf = (file: string): ImportEdits => {
+		const known = edits.get(file) ?? { removed: new Set<number>(), toUrl: new Set<number>() };
+		edits.set(file, known);
+		return known;
+	};
+
+	const readPartial = async (file: string): Promise<postcss.Root> => {
+		const known = partials.get(file);
+		if (known) return known;
+		const partial = postcss.parse(await fileSystem.readFile(file), { from: file });
+		partials.set(file, partial);
+		return partial;
+	};
+
+	/** Whether an `@import` is the last of `target` under `conditions`. An anonymous layer is never the same as another. */
+	const keep = (statement: { file: string; offset: number }, target: string, conditions: string[]): boolean => {
+		const isUnique = conditions.some((condition) => ANONYMOUS_LAYER.test(condition));
+		const key = JSON.stringify([target, ...conditions, ...(isUnique ? [(anonymousLayers += 1)] : [])]);
+		if (kept.has(key)) {
+			dropped.push(statement);
+			return false;
+		}
+		kept.add(key);
+		keptStatements.add(`${statement.offset}:${statement.file}`);
+		return true;
+	};
+
+	const resolveTarget = (specifier: string, file: string, node: postcss.AtRule): Promise<string | undefined> =>
+		resolve(specifier, path.dirname(file), options, node).catch(() => undefined);
+
+	const refuse = (statement: { file: string; offset: number }, node: postcss.AtRule, target: string): void => {
+		const real = fileSystem.realpath(target);
+		warnings.push([formatRefusedImport(importSpecifier(node)!, statement.file, real), node]);
+		const params = hoistedParams(node, statement.file, real, entryFile);
+		refused.set(JSON.stringify([real, importConditions(node)]), node.clone({ params }));
+		editsOf(statement.file).removed.add(statement.offset);
+	};
+
+	/** Returns whether an `@import` of a file that is not a stylesheet was found in `root` or below it. */
+	const visit = async (
+		root: postcss.Root,
+		file: string,
+		ancestors: string[],
+		conditions: string[],
+	): Promise<boolean> => {
+		const nodes: postcss.AtRule[] = [];
+		root.walkAtRules(/^import$/i, (node) => void nodes.unshift(node));
+		let reachesRefused = false;
+		for (const node of nodes) {
 			const specifier = importSpecifier(node);
 			const offset = node.source?.start?.offset;
 			if (!specifier || offset === undefined) continue;
 
-			let target: string;
-			try {
-				target = await resolve(specifier, path.dirname(file), options, node);
-			} catch {
+			const target = await resolveTarget(specifier, file, node);
+			if (target === undefined || ancestors.includes(target)) continue;
+			const exists = fileSystem.exists(target);
+			if (exists && !isImportableStylesheet(fileSystem.realpath(target))) {
+				refuse({ file, offset }, node, target);
+				reachesRefused = true;
 				continue;
 			}
-			if (ancestors.includes(target)) continue;
-			occurrences.push({ file, offset, target });
-			if (!fileSystem.exists(target)) continue;
+			const isNested = node.parent !== root;
+			const all = [...conditions, isNested ? `nested at ${offset} in ${file}` : importConditions(node)].filter(
+				Boolean,
+			);
+			if (!isNested && !keep({ file, offset }, target, all)) continue;
 			try {
-				const partial = postcss.parse(await fileSystem.readFile(target), { from: target });
-				await visit(partial, target, [...ancestors, target]);
+				if (await visit(await readPartial(target), target, [...ancestors, target], all)) {
+					editsOf(file).toUrl.add(offset);
+					reachesRefused = true;
+				}
 			} catch {
 				continue;
 			}
 		}
+		return reachesRefused;
 	};
 
-	await visit(entry, entryFile, [entryFile]);
+	await visit(entry, entryFile, [entryFile], []);
 
-	const last = new Map<string, number>();
-	occurrences.forEach(({ target }, index) => last.set(target, index));
-	const dropped: DroppedImports = new Map();
-	occurrences.forEach(({ file, offset, target }, index) => {
-		if (last.get(target) === index) return;
-		const offsets = dropped.get(file) ?? new Set<number>();
-		offsets.add(offset);
-		dropped.set(file, offsets);
-	});
-	return dropped;
+	for (const { file, offset } of dropped) {
+		if (!keptStatements.has(`${offset}:${file}`)) editsOf(file).removed.add(offset);
+	}
+	for (const [message, node] of warnings.reverse()) warn(message, node);
+	return { edits, refused: [...refused.values()].reverse() };
 }
 
-function dropImports(root: postcss.Root, offsets: Set<number>): void {
-	root.each((node) => {
-		if (
-			node.type === 'atrule' &&
-			node.source?.start?.offset !== undefined &&
-			offsets.has(node.source.start.offset)
-		) {
-			node.remove();
-		}
+/**
+ * Applies the edits of one stylesheet.
+ *
+ * @remarks
+ * A removed `@import` into a named layer leaves `@layer name;`, since the first mention of a layer sets its order.
+ */
+function editImports(root: postcss.Root, { removed, toUrl }: ImportEdits): void {
+	root.walkAtRules(/^import$/i, (node) => {
+		const offset = node.source?.start?.offset;
+		if (offset === undefined) return;
+		const layer = removed.has(offset) ? NAMED_LAYER.exec(importConditions(node))?.[1] : undefined;
+		if (layer) node.replaceWith(postcss.atRule({ name: 'layer', params: layer, source: node.source }));
+		else if (removed.has(offset)) node.remove();
+		else if (toUrl.has(offset)) node.params = toUrlImport(node.params);
 	});
+}
+
+/** Puts `imports` at the top of `root`, after its `@charset`, where an `@import` has to stand. */
+function hoistImports(root: postcss.Root, imports: postcss.AtRule[]): void {
+	if (imports.length === 0) return;
+	const first = root.first;
+	if (first?.type === 'atrule' && first.name.toLowerCase() === 'charset') first.after(imports);
+	else root.prepend(imports);
+}
+
+/**
+ * Reads the stylesheet `postcss-import` inlines.
+ *
+ * @remarks
+ * {@link planImports} has taken out the `@import`s of other files. This also covers the input it cannot plan, CSS
+ * without a file name, so no other file is ever read.
+ */
+async function readImportedStylesheet(file: string): Promise<string> {
+	if (!isImportableStylesheet(fileSystem.realpath(file))) {
+		throw new Error(`[ecopages] An @import names ${file}, which is not a stylesheet.`);
+	}
+	return fileSystem.readFile(file);
 }
 
 /**
  * Creates a postcss-import step that resolves bare package imports from the app root, orders a stylesheet imported
- * twice at its last import as the cascade does, and rebases the relative `url()` references of the files it
- * inlines onto the importing stylesheet.
+ * twice at its last import as the cascade does, leaves the `@import` of a file that is not a stylesheet external with
+ * a warning, and rebases the relative `url()` references of the files it inlines onto the importing stylesheet.
  *
  * @remarks
  * Every run builds its own `postcss-import` instance, since which imports it drops depends on the stylesheet.
@@ -312,27 +447,30 @@ export function createAppAwarePostcssImport(appRoot: string): postcss.AcceptedPl
 		postcssPlugin: 'ecopages-postcss-import',
 		async Once(root, { result }) {
 			const entryFile = root.source?.input.file;
-			const dropped = entryFile
-				? await findEarlierDuplicateImports(root, entryFile, resolve, importOptions)
-				: new Map<string, Set<number>>();
-			const entryDrops = entryFile ? dropped.get(entryFile) : undefined;
-			if (entryDrops) dropImports(root, entryDrops);
+			const plan = entryFile
+				? await planImports(root, entryFile, resolve, importOptions, (message, node) => {
+						result.warn(message, { node });
+					})
+				: undefined;
+			const entryEdits = entryFile ? plan?.edits.get(entryFile) : undefined;
+			if (entryEdits) editImports(root, entryEdits);
 
 			const inner = await postcss([
 				postcssImport({
 					...importOptions,
 					load: async (filename: string) => {
-						const css = await fileSystem.readFile(filename);
-						const offsets = dropped.get(filename);
-						if (!offsets) return css;
+						const css = await readImportedStylesheet(filename);
+						const edits = plan?.edits.get(filename);
+						if (!edits) return css;
 						const partial = postcss.parse(css, { from: filename });
-						dropImports(partial, offsets);
+						editImports(partial, edits);
 						return partial.toString();
 					},
 				}),
 				rebaseInlinedUrls(),
 			]).process(root, { from: entryFile });
 			result.messages.push(...inner.messages);
+			if (plan) hoistImports(root, plan.refused);
 		},
 	};
 }

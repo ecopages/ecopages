@@ -24,13 +24,13 @@
 
 import {
 	activateScriptsInOrder,
-	adoptDocumentNonce,
 	DEV_PAGE_REFETCH_HEADER,
 	getEcoNavigationRuntime,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 	prepareNavigationHead,
 } from '@ecopages/core/client';
+import { adoptDocumentNonce } from '@ecopages/core/internal/client';
 import { getHmrUpdateBatch, reportBuildError } from '@ecopages/core/dev-client';
 import { getPageState, setPageState } from './page-runtime.ts';
 
@@ -137,6 +137,9 @@ function publishServerDocument(serverDocument: Document): void {
 	if (page) setPageState({ ...page, document: serverDocument });
 }
 
+/** An app's own error page can be long; the start of its text names the error. */
+const MAX_CAUSE_LENGTH = 1000;
+
 async function fetchServerDocument(href: string, signal: AbortSignal): Promise<Document> {
 	invalidateNavigationHtml(href);
 	const response = await fetch(href, {
@@ -144,9 +147,15 @@ async function fetchServerDocument(href: string, signal: AbortSignal): Promise<D
 		cache: 'no-store',
 		headers: { accept: 'text/html', [DEV_PAGE_REFETCH_HEADER]: '1' },
 	});
-	if (!response.ok) {
-		throw new Error(`the server answered ${response.status} for ${window.location.pathname}`);
-	}
 	const html = await response.text();
-	return parseNavigationDocument(adoptDocumentNonce(html, response.headers) ?? html, new URL(response.url || href));
+	const url = new URL(response.url || href);
+	if (!response.ok) {
+		const { body } = parseNavigationDocument(html, url);
+		for (const element of body.querySelectorAll('script, style')) element.remove();
+		const cause = body.textContent.trim().slice(0, MAX_CAUSE_LENGTH);
+		throw new Error(
+			`the server answered ${response.status} for ${window.location.pathname}${cause && `: ${cause}`}`,
+		);
+	}
+	return parseNavigationDocument(adoptDocumentNonce(html, response.headers) ?? html, url);
 }

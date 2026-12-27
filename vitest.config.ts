@@ -1,6 +1,7 @@
 /**
- * Root Vitest config: `shared-core` (node), `browser`, and one project per app or template that keeps its own `@` alias:
- * `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and `ecoshop`.
+ * Root Vitest config: `shared-core` (node), `browser`, `solid`, whose tests hold JSX only Solid's compiler reads, and one
+ * project per app or template that keeps its own `@` alias: `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and
+ * `ecoshop`.
  */
 import { defineConfig, configDefaults } from 'vitest/config';
 
@@ -31,12 +32,24 @@ const sharedCoreOptions = {
 	restoreMocks: true,
 } as const;
 
+const STATIC_EXPORT_TEST = 'playground/kitchen-sink/bench/static-build-export.test.ts';
+
+/**
+ * The export conditions without `development`, for the test that runs a production build.
+ *
+ * @remarks
+ * Vitest resolves packages with the `development` condition, while the server modules a build emits import the
+ * production files. A renderer of a package with both, such as Lit or Solid, would then run two copies of it.
+ */
+const nonDevelopmentConditions = ['module', 'node'];
+
 export default defineConfig({
 	test: {
 		silent: 'passed-only',
 		maxWorkers: localMaxWorkers,
 		projects: [
 			configuredProject('browser', '.', './vitest.browser.config.ts'),
+			configuredProject('solid', './packages/integrations/solid'),
 			configuredProject('docs', './apps/docs'),
 			configuredProject('docs-starter', './templates/docs-starter'),
 			configuredProject('llm-wiki', './templates/llm-wiki/app'),
@@ -72,8 +85,20 @@ export default defineConfig({
 						'playground/kitchen-sink/bench/*.test.ts',
 						'playground/kitchen-sink/bench/lib/**/*.test.ts',
 					],
-					exclude: [...configDefaults.exclude, 'packages/**/*.test.node.ts', 'packages/**/*.test.bun.ts'],
+					exclude: [
+						...configDefaults.exclude,
+						'packages/**/*.test.node.ts',
+						'packages/**/*.test.bun.ts',
+						'packages/integrations/solid/**',
+						STATIC_EXPORT_TEST,
+					],
 				},
+			},
+			{
+				ssr: {
+					resolve: { conditions: nonDevelopmentConditions, externalConditions: nonDevelopmentConditions },
+				},
+				test: { name: 'static-export', ...sharedCoreOptions, include: [STATIC_EXPORT_TEST] },
 			},
 		],
 	},

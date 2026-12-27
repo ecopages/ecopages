@@ -1,4 +1,4 @@
-import { getEcopagesEnv } from '../../../env.ts';
+import { getEcopagesEnv } from '../../../environment.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 
 export type DevStaticRoutePrewarmOptions = {

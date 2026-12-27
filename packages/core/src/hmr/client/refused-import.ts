@@ -32,9 +32,9 @@ export async function findCurrentUrl(url: string): Promise<string | undefined> {
 
 /** The server's `409` for an outdated `url`, or `undefined` for one it serves or when it does not answer. */
 async function askWhetherOutdated(url: string): Promise<Response | undefined> {
-	const parsed = URL.parse(url, location.href);
-	if (parsed === null || !parsed.searchParams.has(GRAPH_VERSION_PARAM)) return undefined;
 	try {
+		const parsed = new URL(url, location.href);
+		if (!parsed.searchParams.has(GRAPH_VERSION_PARAM)) return undefined;
 		const asked = `${DEV_BUILD_VERSION_URL}?${DEV_BUILD_URL_PARAM}=${encodeURIComponent(parsed.href)}`;
 		const response = await fetch(asked, { cache: 'no-store' });
 		await response.text();

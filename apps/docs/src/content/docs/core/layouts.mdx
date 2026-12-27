@@ -1,64 +1,14 @@
 ---
 title: "Layouts"
 description: "Wrap pages with shared chrome using layout functions and nested layout composition."
-order: 8
+order: 4
 ---
 
 # Creating Layouts in Ecopages
 
-Layouts wrap page content with shared chrome — navigation, sidebars, providers, and other structure that repeats across routes. This guide covers document includes, declared layout components, single and nested layout stacks, and how layouts interact with SPA routing.
+A Layout wraps page content with markup that repeats across routes, such as navigation, sidebars and providers. It renders inside the document shell, `src/includes/html.*`, and does not replace it: see [Includes](/docs/core/includes) for the `<html>`, `<head>` and `<body>` of the page.
 
-## Includes Files
-
-Includes files define the outer document shell. They live under `src/includes` (for example `html.tsx` and `head.tsx` with Ecopages JSX), and every Page except an HTML Page needs the `html` template there. [HTML Pages](/docs/core/pages#html-pages) are the exception: they use a built-in HTML template when no `src/includes/html.*` exists. They cannot declare a layout, so use an `eco.page()` Page for a route that needs one.
-
-### html.tsx
-
-Defines the overall HTML envelope:
-
-```tsx
-import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
-import { Head } from './head';
-
-export default eco.html<JsxRenderable>({
-	dependencies: {
-		stylesheets: ['./html.css'],
-	},
-	render: ({ children, metadata, language = 'en' }) => (
-		<html lang={language}>
-			<Head metadata={metadata} />
-			<body>{children}</body>
-		</html>
-	),
-});
-```
-
-### head.tsx
-
-A component the HTML template renders for `<head>` content — title, meta, icons:
-
-```tsx
-import { eco, type PageHeadProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
-
-export const Head = eco.component({
-	render: ({ metadata, children }: PageHeadProps<JsxRenderable>) => (
-	<head>
-		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>{metadata.title}</title>
-		<meta name="description" content={metadata.description} />
-		<link rel="icon" href="/favicon.ico" />
-		{children}
-	</head>
-	),
-});
-```
-
-Ecopages applies the HTML template automatically. Pages and route layouts render **inside** this shell — they do not replace it.
-
-A React Page that [hydrates](/docs/integrations/react#hydration) needs `<body>` in the HTML template: a layout of such a Page that renders `<body>` or `<html>` is an error.
+[HTML Pages](/docs/core/pages#html-pages) cannot declare a layout, so use an `eco.page()` Page for a route that needs one. A React Page that [hydrates](/docs/integrations/react#hydration) needs `<body>` in the HTML template: a layout of such a Page that renders `<body>` or `<html>` is an error.
 
 ## Layout components
 
@@ -66,13 +16,15 @@ A layout is a plain function typed with `LayoutProps`, or an `eco.layout()` resu
 
 ```tsx
 import type { LayoutProps } from '@ecopages/core';
-import type { ReactNode } from 'react';
+import type { JsxRenderable } from '@ecopages/jsx';
 import './base-layout.css';
 
-export function BaseLayout({ children }: LayoutProps<ReactNode>) {
+export function BaseLayout({ children }: LayoutProps<JsxRenderable>) {
 	return <main>{children}</main>;
 }
 ```
+
+The type argument is what the Integration renders: `JsxRenderable` for Ecopages JSX, `ReactNode` for React.
 
 Use `eco.layout()` when the layout declares browser `scripts`, stylesheet attributes, or an `integration` override. Reserve `eco.html()` for the document shell in `src/includes`.
 
@@ -80,7 +32,7 @@ A layout must render `children`. TypeScript accepts a function that ignores them
 
 ## Single layout on a page
 
-Assign the layout on `eco.page()`. EcoPages wraps `render` output automatically — do not manually nest the layout inside `render` unless you have an exceptional one-off case.
+Assign the layout on `eco.page()`. Ecopages wraps what `render` returns in it, so do not render the layout inside `render` as well.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -115,11 +67,6 @@ export default eco.page({
 	render: () => <h1>Documentation</h1>,
 });
 ```
-
-EcoPages normalizes the stack to:
-
-- `config.layouts` — component references per tier
-- `config.layoutEntries` — components plus optional per-tier `props` factories
 
 ### Per-tier layout props
 

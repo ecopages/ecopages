@@ -6,6 +6,8 @@ import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { GENERATED_BASE_PATHS } from '../constants.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
+import type { JsonValue } from '../types/generated-file.ts';
+import { extensionsOfCapability } from './app-assets.ts';
 import type { AppTypes, AppTypesContext } from './app-types.ts';
 
 export type {
@@ -93,7 +95,8 @@ export interface ProcessorAssetCapability {
 	filter?: RegExp;
 	/**
 	 * Supported patterns:
-	 * - `*` (all extensions)
+	 * - `*`, as with none listed: `.css` for a `stylesheet` capability, the common image formats for an `image` one, and
+	 *   nothing for a `script` one; a list without `*` takes only what it names
 	 * - `.css` or `css`
 	 * - `*.css`
 	 * - `*.{css,scss,sass}`
@@ -273,6 +276,23 @@ export abstract class Processor<TOptions = unknown> {
 	transformStylesheet?(css: string, file: string): Promise<StylesheetTransformResult>;
 
 	/**
+	 * Loads a file a module of the app imports, as in `import plant from './plant.jpg'`, and returns the default export
+	 * the importer receives.
+	 *
+	 * @remarks
+	 * Core calls it for the files the Processor's `image` capability matches, in server and browser builds alike, and
+	 * may call it for the same file many times and at once, so the Processor shares work between calls. It can run
+	 * before {@link setup}, or without it, so it must prepare what it needs itself. Declare the type of the default
+	 * export in {@link AppTypes.fileTypes}.
+	 *
+	 * A rejection fails the build; core adds the file and its importer to the message. In development the file is an
+	 * input of every module that imports it, so an edit loads it again.
+	 *
+	 * @param file - Absolute path of the imported file.
+	 */
+	loadAsset?(file: string): Promise<JsonValue>;
+
+	/**
 	 * Names the stylesheets a change to other files makes stale, such as the stylesheets Tailwind generates from the
 	 * class names it scans in templates.
 	 *
@@ -324,69 +344,14 @@ export abstract class Processor<TOptions = unknown> {
 		return this.capabilities;
 	}
 
+	/** Whether a capability of `kind` takes `filepath` by its extensions and `filter`, or exists when no path is given. */
 	canProcessAsset(kind: ProcessorAssetKind, filepath?: string): boolean {
-		const capabilities = this.getAssetCapabilities();
-		if (capabilities.length === 0) {
-			return false;
-		}
-
-		const matchingKind = capabilities.filter((capability) => capability.kind === kind);
-		if (matchingKind.length === 0) {
-			return false;
-		}
-
-		if (!filepath) {
-			return true;
-		}
-
-		return matchingKind.some(
-			(capability) =>
-				(!capability.filter || capability.filter.test(filepath)) &&
-				this.matchesCapabilityExtensions(filepath, capability.extensions),
-		);
-	}
-
-	private matchesCapabilityExtensions(filepath: string, extensions?: ProcessorExtensionPattern[]): boolean {
-		if (!extensions || extensions.length === 0) {
-			return true;
-		}
-
-		const normalizedExt = path.extname(filepath).toLowerCase();
-
-		return extensions.some((rawPattern) => {
-			const pattern = this.normalizeExtensionPattern(rawPattern);
-			if (!pattern) {
-				return false;
-			}
-
-			if (pattern === '*') {
-				return true;
-			}
-
-			const groupedMatch = pattern.match(/^\*\.\{(.+)\}$/);
-			if (groupedMatch) {
-				const groupItems = groupedMatch[1]
-					.split(',')
-					.map((item) => this.normalizeExtensionPattern(item))
-					.filter(Boolean);
-
-				return groupItems.some((item) => normalizedExt === item || normalizedExt === `.${item}`);
-			}
-
-			if (pattern.startsWith('*')) {
-				const suffix = pattern.slice(1);
-				return normalizedExt.endsWith(suffix);
-			}
-
-			if (pattern.startsWith('.')) {
-				return normalizedExt === pattern;
-			}
-
-			return normalizedExt === `.${pattern}`;
+		const capabilities = this.getAssetCapabilities().filter((capability) => capability.kind === kind);
+		if (!filepath) return capabilities.length > 0;
+		const lowerCased = filepath.toLowerCase();
+		return capabilities.some((capability) => {
+			if (capability.filter && !capability.filter.test(filepath)) return false;
+			return extensionsOfCapability(capability).some((extension) => lowerCased.endsWith(extension));
 		});
-	}
-
-	private normalizeExtensionPattern(rawPattern: string): string {
-		return rawPattern.trim().toLowerCase();
 	}
 }

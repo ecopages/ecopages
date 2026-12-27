@@ -9,7 +9,11 @@ import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
+import { getBuildReach } from '../../build/rolldown/build-reach.ts';
 import { contentHash } from '../../utils/content-hash.ts';
+import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
+import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
+import { createForeignModuleReader } from '../../build/browser-graph/foreign-module.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer, type DevTransformServerOptions } from './dev-transform-server.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -219,6 +223,20 @@ describe('DevTransformServer', () => {
 			expect(response?.status).toBe(200);
 			expect(await response?.text()).toBe(server.getVendorGraphVersion());
 			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+		});
+
+		it('asks again what a linked package reaches once a file changes', async () => {
+			const { rootDir, server } = await createServer();
+			const panel = path.join(path.fromNative(fs.realpathSync(rootDir)), 'panel.js');
+			const reaches = getBuildReach(['node'], ['.css']).reaches;
+			fileSystem.write(panel, 'export const label = 1;');
+			expect(reaches(panel)).toBe(false);
+
+			fileSystem.write(panel, "import './panel.css';\nexport const label = 1;");
+			fileSystem.write(path.join(rootDir, 'panel.css'), '');
+			server.invalidateSource(panel);
+
+			expect(reaches(panel)).toBe(true);
 		});
 
 		it('says whether a URL names an outdated graph or module version', async () => {
@@ -605,6 +623,47 @@ describe('DevTransformServer', () => {
 		for (const modulePath of index.resolveKeys('entrypoint', inlinedPath)) server.invalidateSource(modulePath);
 
 		expect(await request()).toContain('"after"');
+	});
+
+	it('serves the foreign boundaries of a shared module again after an edit to the foreign file they come from', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-variant-inputs')));
+		const barrel = path.join(rootDir, 'src', 'cards.ts');
+		const card = path.join(rootDir, 'src', 'card.other.tsx');
+		const component =
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => '' });\n";
+		fileSystem.write(barrel, "export * from './card.other.tsx';\n");
+		fileSystem.write(card, component);
+		const integrationOf = (file: string) => (file.endsWith('.other.tsx') ? 'other' : undefined);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const index = new BuildInputDependencyIndex();
+		const server = new DevTransformServer({
+			appConfig: config,
+			contributors: [
+				{
+					ownsModule: (_file, variant) => variant === foreignBoundaryVariant('zest'),
+					getModulePlugins: async () => [
+						createForeignBoundaryPlugin({
+							boundary: { integration: 'zest', module: '@ecopages/core/client' },
+							projectRoot: rootDir,
+							isForeignFile: (file) => integrationOf(file) !== undefined,
+							foreignModuleOf: createForeignModuleReader({ rootDir, integrationOf }),
+							graphOf: () => ({ owns: () => false, shares: () => true }),
+						}),
+					],
+				},
+			],
+			onModuleDependencies: (modulePath, dependencies) =>
+				index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+		});
+		const url = `${server.registerModule(barrel)}?eco-variant=${foreignBoundaryVariant('zest')}`;
+		const request = async () => (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text();
+
+		expect(await request()).not.toContain('Badge');
+		fileSystem.write(card, `${component}export const Badge = eco.component({ render: () => '' });\n`);
+		expect(index.resolveKeys('entrypoint', card)).toContain(barrel);
+		for (const modulePath of index.resolveKeys('entrypoint', card)) server.invalidateSource(modulePath);
+
+		expect(await request()).toContain('Badge');
 	});
 
 	it("serves a module with a Processor's new data once the plugin that resolved a module it inlined is marked stale", async () => {
@@ -1767,9 +1826,56 @@ describe('DevTransformServer', () => {
 		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
 		const leak = await server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/leak.ts`));
 
-		expect(response?.status).toBe(200);
+		expect(response?.status).toBe(500);
+		expect(await response!.text()).toContain('src/page.script.ts imports src/leak.ts, which leads to ');
 		expect(leak?.status ?? 404).toBe(404);
 		expect(opened).toEqual([]);
+	});
+
+	it('serves a module again once the denied link it imports is an ordinary file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-recovers')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { srcDir } = config.absolutePaths;
+		const settings = path.join(srcDir, 'settings.json');
+		fileSystem.write(path.join(srcDir, '.env.json'), '{"title":"secret"}');
+		fs.symlinkSync('.env.json', settings);
+		fileSystem.write(path.join(srcDir, 'page.script.ts'), "export { title } from './settings.json';\n");
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const server = new DevTransformServer({ appConfig: config });
+		const get = (file: string) =>
+			server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/${file}`));
+		expect((await get('page.script.ts'))?.status).toBe(500);
+
+		fs.rmSync(settings);
+		fileSystem.write(settings, '{"title":"public"}');
+		server.invalidateSource(settings);
+
+		expect((await get('page.script.ts'))?.status).toBe(200);
+		expect((await get('settings.json'))?.status).toBe(200);
+	});
+
+	it('serves a module that declares its own require, or requires a package or an ordinary file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-own-require')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { srcDir } = config.absolutePaths;
+		fileSystem.write(path.join(srcDir, '.env.json'), '{"title":"secret"}');
+		fileSystem.write(path.join(srcDir, 'open.json'), '{"title":"public"}');
+		fileSystem.write(
+			path.join(srcDir, 'page.script.ts'),
+			[
+				"export const load = (require: (id: string) => unknown) => require('./.env.json');",
+				"export const later = () => [require('some-package'), require('./open.json')];",
+			].join('\n'),
+		);
+		const server = new DevTransformServer({ appConfig: config });
+
+		const response = await server.tryHandleRequest(
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/page.script.ts`),
+		);
+
+		expect(response?.status).toBe(200);
 	});
 
 	it('never opens a barrel the deny list names that a tsconfig alias names, to resolve it or to discover its Components', async () => {
@@ -1810,7 +1916,7 @@ describe('DevTransformServer', () => {
 		}
 
 		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(card)}`));
-		expect(await response?.text()).toContain(`${outside}/lib/index.ts`);
+		expect(await response?.text()).toContain('src/card.kita.tsx imports .git/lib/index.ts');
 
 		expect(opened).toEqual([]);
 	});
@@ -1923,13 +2029,14 @@ describe('DevTransformServer', () => {
 			{ name: 'a relative import, with a tsconfig', tsconfig: true, code: "import env from '../.env.json';" },
 			{ name: 'a tsconfig alias', tsconfig: true, code: "import env from '@/.env.json';" },
 			{ name: 'a package import', tsconfig: false, code: "import env from '#env';" },
+			{ name: 'a require call', tsconfig: false, code: "const env = require('../.env.json');" },
 			{
 				name: 'a Worker URL, with a tsconfig',
 				tsconfig: true,
 				code: "const env = new Worker(new URL('../.env.ts', import.meta.url), { type: 'module' });",
 			},
 		])(
-			'serves no file a denied link leads to, before or after $name of it is served',
+			'serves no file a denied link leads to, before or after a module with $name of it is requested',
 			async ({ tsconfig, code }) => {
 				const { get, config } = await rootSourceApp();
 				const { rootDir } = config;
@@ -1944,14 +2051,18 @@ describe('DevTransformServer', () => {
 				fs.symlinkSync('node_modules/env/production.json', path.join(rootDir, '.env.json'));
 				fs.symlinkSync('node_modules/env/production.ts', path.join(rootDir, '.env.ts'));
 				fs.symlinkSync('node_modules/env/public.json', path.join(rootDir, 'public.json'));
-				write('pages/leak.ts', `import open from '../public.json';\n${code}\nexport { env, open };\n`);
+				write('pages/leak.ts', `${code}\nexport { env };\n`);
+				write('pages/open.ts', "export { default } from '../public.json';\n");
 				const denied = [urlOf('node_modules/env/production.json'), urlOf('node_modules/env/production.ts')];
 
 				for (const url of denied) expect(await get(url)).toBeNull();
 				const page = await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/leak.ts`);
 
-				expect(page?.status).toBe(200);
-				expect(await page!.text()).not.toContain('linked-secret');
+				expect(page?.status).toBe(500);
+				const text = await page!.text();
+				expect(text).toMatch(/pages\/leak\.ts imports \.env\.(?:json|ts)\n/u);
+				expect(text).not.toContain('linked-secret');
+				expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/open.ts`))?.status).toBe(200);
 				for (const url of denied) expect(await get(url)).toBeNull();
 				expect((await get(urlOf('node_modules/env/public.json')))?.status).toBe(200);
 			},
@@ -2001,6 +2112,20 @@ describe('DevTransformServer', () => {
 			).toBeNull();
 		});
 
+		it('serves it as the app is served when a module names its file by path', async () => {
+			const { server, island, uiDir } = await linkedPackageApp({ workspaceMarker: false });
+			const entry = path.join(uiDir, 'entry.ts');
+			fileSystem.write(entry, `import { island } from '${island}';\nexport const entry = island;\n`);
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(entry)}`),
+			);
+
+			const code = await response!.text();
+			expect(code).toContain(`${DEV_TRANSFORM_URL_PREFIX}/@fs/`);
+			expect(code).not.toContain('/assets/vendors/');
+		});
+
 		it('registers and serves its module when a workspace marker above both holds it', async () => {
 			const { server, island } = await linkedPackageApp({ workspaceMarker: true });
 
@@ -2010,6 +2135,43 @@ describe('DevTransformServer', () => {
 
 			expect(response?.status).toBe(200);
 		});
+	});
+
+	it('gives one instance of an installed package to an import of its name and to one of its file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-package-by-path')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		const kit = path.join(rootDir, 'node_modules/@acme/kit');
+		fileSystem.write(
+			path.join(kit, 'package.json'),
+			JSON.stringify({ name: '@acme/kit', version: '1.0.0', type: 'module', exports: './index.js' }),
+		);
+		fileSystem.write(path.join(kit, 'index.js'), "export { context } from './context.js';\n");
+		fileSystem.write(path.join(kit, 'context.js'), "export const context = { marker: 'one-context' };\n");
+		const script = path.join(rootDir, 'src/app.script.ts');
+		fileSystem.write(
+			script,
+			[
+				"import { context as byName } from '@acme/kit';",
+				`import { context as byFile } from '${path.join(kit, 'index.js')}';`,
+				`import { context as inner } from '${path.join(kit, 'context.js')}';`,
+				'export const contexts = [byName, byFile, inner];',
+			].join('\n'),
+		);
+		const server = new DevTransformServer({
+			appConfig: await finalizeEcoPagesConfig({ rootDir, integrations: [] }),
+		});
+		const read = async (url: string) =>
+			(await server.tryHandleRequest(new Request(`http://localhost${url}`)))!.text();
+
+		const code = await read(server.registerModule(script));
+
+		const [byName, byFile, inner] = [...code.matchAll(/from\s*["']([^"']+)["']/gu)].map((match) => match[1]!);
+		expect(byName).toMatch(/^\/assets\/vendors\/acme-kit\./);
+		expect(byFile).toBe(byName);
+		expect(inner).toMatch(/^\/assets\/vendors\/acme-kit-context\.js\./);
+		const definition = 'one-context';
+		expect((await read(inner!)).includes(definition)).toBe(true);
+		expect((await read(byName!)).includes(definition)).toBe(false);
 	});
 
 	describe('a module of an installed package', () => {

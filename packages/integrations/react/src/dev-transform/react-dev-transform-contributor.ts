@@ -8,6 +8,8 @@ import type { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 
 export type ReactDevTransformContributorOptions = {
 	strategy: ReactHmrStrategy;
+	/** Browser plugins that must also change the linked packages a vendor build bundles. */
+	vendorPlugins?: () => readonly EcoBuildPlugin[];
 };
 
 /**
@@ -15,9 +17,11 @@ export type ReactDevTransformContributorOptions = {
  */
 export class ReactDevTransformContributor implements DevTransformBundleContributor {
 	private readonly strategy: ReactHmrStrategy;
+	private readonly vendorPlugins: () => readonly EcoBuildPlugin[];
 
 	constructor(options: ReactDevTransformContributorOptions) {
 		this.strategy = options.strategy;
+		this.vendorPlugins = options.vendorPlugins ?? (() => []);
 	}
 
 	ownsModule(sourcePath: string, variant?: string): boolean {
@@ -37,6 +41,6 @@ export class ReactDevTransformContributor implements DevTransformBundleContribut
 	}
 
 	async getVendorBundlePlugins(access: DevTransformFileAccess): Promise<readonly EcoBuildPlugin[]> {
-		return this.strategy.getVendorBundlePlugins(access);
+		return [...(await this.strategy.getVendorBundlePlugins(access)), ...this.vendorPlugins()];
 	}
 }

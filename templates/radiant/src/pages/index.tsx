@@ -1,6 +1,6 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { logoOnGhDarkPng } from 'ecopages:images';
+import logo from '../images/logo-on-gh-dark.png';
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -63,12 +63,7 @@ export default eco.page({
 								</div>
 							) : card.demo === 'image' ? (
 								<div class="image-demo">
-									<EcoImage
-										{...logoOnGhDarkPng}
-										alt="Logo on GitHub dark"
-										width={120}
-										class="rounded"
-									/>
+									<EcoImage src={logo} alt="Logo on GitHub dark" width={120} class="rounded" />
 								</div>
 							) : null}
 						</div>

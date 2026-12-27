@@ -3,6 +3,7 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
 import type { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator.ts';
+import type { ServerRequirement } from '../../../build/server-requirements.ts';
 import { ServerStaticBuilder } from './server-static-builder.ts';
 
 const events: string[] = [];
@@ -37,16 +38,23 @@ type BuildStep = {
 	): Promise<void>;
 };
 
-function createBuilder(serverRoutes: string[] = [], output: 'auto' | 'static' = 'auto'): ServerStaticBuilder {
+function createBuilder(
+	serverRoutes: string[] = [],
+	output: 'auto' | 'static' = 'auto',
+	declared: ServerRequirement[] = [],
+): ServerStaticBuilder {
 	const appConfig = {
 		rootDir: '/app',
 		distDir: 'dist',
-		integrations: [],
+		integrations: [{ name: 'orders', listServerRequirements: () => declared }],
 		build: { standalone: false, output },
 	} as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
 		run: vi.fn(async () => {
 			events.push('generate');
+		}),
+		writeDefaults: vi.fn(() => {
+			events.push('defaults');
 		}),
 	} as unknown as StaticSiteGenerator;
 	const builder = new ServerStaticBuilder({
@@ -111,13 +119,13 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 	it('emits the server graph and files once, and writes its deploy manifest last when a Page needs a server', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'manifest']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'defaults', 'manifest']);
 	});
 
 	it('leaves a static build alone: no deploy manifest and no second emit', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'static' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'defaults']);
 	});
 
 	it('writes no deploy manifest when a Generated File fails', async () => {
@@ -144,6 +152,18 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 		expect(events).not.toContain('generate');
 	});
 
+	it('needs a server for a static site when an Integration names what the app declares for one', async () => {
+		const page = () => Object.assign(() => '', { cache: 'static' });
+		const declared = [{ source: 'src/orders.ts', reason: 'declares cancelOrder, which the browser calls' }];
+
+		await build(createBuilder([], 'auto', declared), page);
+		expect(events.at(-1)).toBe('manifest');
+
+		await expect(build(createBuilder([], 'static', declared), page)).rejects.toThrow(
+			`- src/orders.ts declares cancelOrder, which the browser calls (Integration "orders")\n`,
+		);
+	});
+
 	it('writes the deploy manifest for an app whose only request-time route is a dynamic app.static() view', async () => {
 		const liveView = Object.assign(() => '', { cache: 'dynamic' as const });
 		await (createBuilder() as unknown as BuildStep).buildPreparedExport(
@@ -161,7 +181,7 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 			true,
 		);
 
-		expect(events).toEqual(['emit', 'files', 'generate', 'generated files', 'manifest']);
+		expect(events).toEqual(['emit', 'files', 'generate', 'generated files', 'defaults', 'manifest']);
 	});
 
 	it.each([[[]], [['GET /api/health']]])(

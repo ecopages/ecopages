@@ -8,7 +8,7 @@
  */
 
 import { getProcessRuntime } from '../utils/runtime.ts';
-import { isEcopagesEnvEnabled } from '../env.ts';
+import { isEcopagesEnvEnabled } from '../environment.ts';
 
 export type PageModuleLoadOutcome = 'host-loader' | 'unified-graph';
 

@@ -1,6 +1,6 @@
 # Ecopages Lit JSX template
 
-A KitaJS and Lit Integration template for [Ecopages](https://ecopages.app). Pages compile with `@kitajs/html`; interactive islands are Lit custom elements.
+A KitaJS and Lit Integration template for [Ecopages](https://ecopages.app). The home Page is a Lit Page (`.lit.tsx`), the Layout, the card and the error Pages are KitaJS (`.kita.tsx`), and the counter is a Lit custom element.
 
 ## Getting started
 
@@ -18,8 +18,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Structure
 
-- `src/pages` — KitaJS Filesystem Routes and the card-based showcase
-- `src/components` — Lit custom elements and theme controls
+- `src/pages` — Filesystem Routes: the Lit home Page, MDX Pages and KitaJS error Pages
+- `src/components` — the Lit counter, the KitaJS card and logo, and the theme toggle
 - `src/lib` — shared utilities such as `cx`
 - `src/layouts` — Layout shell and navigation
 - `.agents/skills` — agent skill packs for this app

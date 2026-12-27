@@ -17,6 +17,7 @@ import type { AnyProcessor, StylesheetInvalidation } from '../../plugins/process
 import {
 	findStylesheetProcessor,
 	getStylesheetKinds,
+	isImportableStylesheet,
 	PLAIN_CSS_KINDS,
 	type StylesheetKinds,
 } from '../../plugins/stylesheet-kinds.ts';
@@ -133,7 +134,7 @@ export class DevelopmentStylesheetService {
 	 * A changed file rebuilds every stylesheet whose transform read it, and itself when it is a stylesheet. One that
 	 * another rebuilt stylesheet reads in turn is no exception: a Page can link both, as with a Tailwind entry that the
 	 * stylesheets with `@apply` read for its theme. Which failures show is up to {@link recordFailures}. A created
-	 * stylesheet also retries every stylesheet that failed, partials on their own included, since one may have failed
+	 * stylesheet, a `.pcss` partial included, also retries every stylesheet that failed, partials on their own included, since one may have failed
 	 * on the missing import the new file satisfies, and a failed transform reports no dependencies. The changed files
 	 * that are not stylesheets go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make
 	 * stale. The processed stylesheet cache is emptied first, and again after the hook, so every path of this edit
@@ -183,7 +184,7 @@ export class DevelopmentStylesheetService {
 		for (const file of [...created, ...changed]) {
 			if (this.owns(scope, file)) affected.add(file);
 		}
-		if (created.some((file) => this.owns(scope, file))) {
+		if (created.some((file) => this.owns(scope, file) || isImportableStylesheet(file))) {
 			for (const file of [...this.failed.keys(), ...this.failedPartials]) affected.add(file);
 		}
 		return affected;
@@ -339,11 +340,11 @@ export class DevelopmentStylesheetService {
 	 * only referencing it.
 	 *
 	 * @remarks
-	 * A Processor reports both as dependencies, so the `@import`s of the source decide. Another syntax than CSS counts
-	 * as importing, since only its Processor can read it.
+	 * A Processor reports both as dependencies, so the `@import`s of the source decide. A stylesheet in another
+	 * language, such as Sass, counts as importing, since only its Processor can read it.
 	 */
 	private imports(reader: string, file: string): boolean {
-		if (path.extname(reader).toLowerCase() !== '.css' || !fileSystem.exists(reader)) return true;
+		if (!isImportableStylesheet(reader) || !fileSystem.exists(reader)) return true;
 		const source = fileSystem.readFileSync(reader);
 		return listImportedStylesheets(this.appConfig.rootDir, source, reader, 'imports').includes(file);
 	}

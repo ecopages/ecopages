@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { Server as NodeHttpServer } from 'node:http';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
+import { anyone, composeMiddleware, createGuard, createMiddleware } from '../middleware/create-middleware.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { eco } from '../eco/eco.ts';
@@ -16,6 +17,8 @@ import type { RuntimeHost } from './node/runtime-host.ts';
 import { parseCliArgs } from '../utils/parse-cli-args.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
 import { createDevHost } from '../dev.ts';
+import { appLogger } from '../global/app-logger.ts';
+import type { Middleware } from '../types/contracts.ts';
 import { MemoryCacheStore } from '../page-cache/memory-cache-store.ts';
 
 describe('createApp', () => {
@@ -23,6 +26,32 @@ describe('createApp', () => {
 		await using app = await createApp({ appConfig: {} as never });
 		expect(app).toBeInstanceOf(EcopagesApp);
 		expect(typeof app.fetch).toBe('function');
+	});
+
+	it('serves the routes of a group at /, in both forms', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-root-group-')));
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.group('/', (routes) =>
+				routes.get('/', () => new Response('home')).get('/about', () => new Response('about')),
+			);
+			app.group({
+				prefix: '/',
+				routes: [
+					{ path: '/', method: 'QUERY', handler: () => new Response('search home') },
+					{ path: '/about', method: 'QUERY', handler: () => new Response('search about') },
+				],
+			});
+			const request = async (method: string, pathname: string) =>
+				(await app.fetch(new Request(`http://localhost:3000${pathname}`, { method }))).text();
+
+			expect(await request('GET', '/')).toBe('home');
+			expect(await request('GET', '/about')).toBe('about');
+			expect(await request('QUERY', '/')).toBe('search home');
+			expect(await request('QUERY', '/about')).toBe('search about');
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
 	});
 
 	it.each([
@@ -43,6 +72,85 @@ describe('createApp', () => {
 			expect(await response.json()).toEqual({ ok: true });
 		} finally {
 			process.argv = previousArgv;
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it("runs a group's middleware for a path that a longer pattern with only params also matches", async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-guarded-group-')));
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/:org/:project/:issue', ({ params }) => new Response(`issue ${params.issue}`));
+			app.group('/admin', (routes) => routes.get('/*', () => new Response('admin file')), {
+				middleware: [
+					async ({ request }, next) =>
+						request.headers.has('authorization') ? await next() : new Response('refused', { status: 401 }),
+				],
+			});
+			const get = (pathname: string, headers?: HeadersInit) =>
+				app.fetch(new Request(`http://localhost:3000${pathname}`, { headers }));
+
+			const refused = await get('/admin/files/7');
+			expect(refused.status).toBe(401);
+			expect(await refused.text()).toBe('refused');
+			expect(await (await get('/admin/files/7', { authorization: 'token' })).text()).toBe('admin file');
+			expect(await (await get('/acme/site/7')).text()).toBe('issue 7');
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('warns once when a route without middleware takes a URL from a guarded wildcard', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-lost-guard-')));
+		const guard: Middleware = async () => new Response('refused', { status: 401 });
+		const open = () => new Response('open');
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/admin', open);
+			app.post('/admin', open);
+			app.group('/admin', (routes) => routes.get('/*', open), { middleware: [guard] });
+			app.get('/account', open, { middleware: [guard] }).get('/account/*', open, { middleware: [guard] });
+			app.get('/files', open).get('/files/*', open);
+			app.get('/help', open, { middleware: [] }).get('/help/*', open, { middleware: [guard] });
+			app.group('/reports', (routes) =>
+				routes.get('/', open, { middleware: [anyone] }).get('/[...path]', open, { middleware: [guard] }),
+			);
+
+			expect(await (await app.fetch(new Request('http://localhost:3000/admin'))).text()).toBe('open');
+			await app.fetch(new Request('http://localhost:3000/admin'));
+
+			expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+				expect.stringMatching(/GET \/admin has no middleware.*GET \/admin\/\*.*`anyone`/u),
+				expect.stringMatching(/GET \/help has no middleware.*GET \/help\/\*.*`anyone`/u),
+			]);
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('warns when a route with middleware but no guard takes a URL from a guarded wildcard', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-lost-guard-')));
+		const guard = createGuard(() => new Response('refused', { status: 401 }));
+		const log = createMiddleware((_context, next) => next());
+		const open = () => new Response('open');
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/admin', open, { middleware: [log] }).get('/admin/*', open, {
+				middleware: [composeMiddleware(log, guard)],
+			});
+			app.get('/account', open, { middleware: [log, guard] }).get('/account/*', open, { middleware: [guard] });
+			app.get('/help', open, { middleware: [log, anyone] }).get('/help/*', open, { middleware: [guard] });
+			app.get('/docs', open).get('/docs/*', open, { middleware: [anyone] });
+			app.get('/files', open, { middleware: [log] }).get('/files/*', open, { middleware: [log] });
+
+			expect(await (await app.fetch(new Request('http://localhost:3000/admin'))).text()).toBe('open');
+
+			expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+				expect.stringMatching(/GET \/admin has middleware but no guard.*guard of GET \/admin\/\*.*`anyone`/u),
+			]);
+		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
 	});
@@ -228,10 +336,7 @@ describe('createApp', () => {
 				if (Number(serveOptions.port) === 3000) {
 					throw collision;
 				}
-				return {
-					on: vi.fn(),
-					off: vi.fn(),
-				} as unknown as NodeHttpServer;
+				return createServer();
 			}),
 			stop: vi.fn(async () => {}),
 			getOrigin: vi.fn((_server, serveOptions) => {

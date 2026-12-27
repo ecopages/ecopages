@@ -1,7 +1,7 @@
 ---
 title: 'Authoring an Integration'
 description: 'Create a minimal Ecopages Integration that renders trusted HTML strings.'
-order: 7
+order: 8
 ---
 
 # Authoring an Integration
@@ -60,9 +60,11 @@ export const acmeStringPlugin = defineIntegration({
 
 ## Register it
 
+The production server loads the serve entry by its specifier, `acme-string/serve`, so ship the Integration as a package, a workspace package included, whose `exports` name both entries.
+
 ```ts
 import { defineConfig } from '@ecopages/core/config';
-import { acmeStringPlugin } from './acme-string-integration';
+import { acmeStringPlugin } from 'acme-string';
 
 export default defineConfig({
 	integrations: [acmeStringPlugin()],

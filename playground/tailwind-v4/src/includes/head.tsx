@@ -2,7 +2,7 @@ import type { PageHeadProps } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { Seo } from '@/includes/seo';
 
-export function Head({ metadata, children }: PageHeadProps): ReactNode {
+export function Head({ metadata, children }: PageHeadProps<ReactNode>): ReactNode {
 	return (
 		<head>
 			<meta charSet="UTF-8" />

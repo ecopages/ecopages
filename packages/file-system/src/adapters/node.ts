@@ -95,11 +95,10 @@ export class NodeFileSystem extends BaseFileSystem implements FileSystem {
 
 	async readFile(filePath: string): Promise<string> {
 		try {
-			this.verifyFileExists(filePath);
 			return await readFileAsync(filePath, 'utf-8');
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`Error reading file: ${filePath}, ${message}`);
+			throw new Error(`Error reading file: ${filePath}, ${message}`, { cause: error });
 		}
 	}
 
@@ -128,13 +127,7 @@ export class NodeFileSystem extends BaseFileSystem implements FileSystem {
 	}
 
 	hash(filePath: string): string {
-		try {
-			const buffer = this.readFileAsBuffer(filePath);
-			return crypto.createHash('sha256').update(buffer).digest('hex');
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`Error hashing file: ${filePath}. Cause: ${message}`);
-		}
+		return crypto.createHash('sha256').update(this.readFileAsBuffer(filePath)).digest('hex');
 	}
 }
 

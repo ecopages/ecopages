@@ -47,13 +47,15 @@ export type PreparedComponentGraphCollection = {
 };
 
 /**
- * Marks nodes that belong to another Integration or contain such a descendant.
+ * Marks nodes that belong to another Integration, declare themselves an Island, or contain such a descendant.
  */
 export function computeForeignDescendantMap(
 	nodes: ReadonlyArray<PreparedComponentGraphNode>,
 	integrationName: string,
 ): Map<PreparedComponentGraphNode, boolean> {
-	const foreignByNode = new Map(nodes.map((node) => [node, node.integrationName !== integrationName]));
+	const foreignByNode = new Map(
+		nodes.map((node) => [node, node.integrationName !== integrationName || Boolean(node.component.config?.island)]),
+	);
 	const parentsByChild = new Map<PreparedComponentGraphNode, PreparedComponentGraphNode[]>();
 	const queue = nodes.filter((node) => foreignByNode.get(node));
 	for (const node of nodes) {

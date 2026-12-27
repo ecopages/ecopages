@@ -87,23 +87,28 @@ function createGroupedIntegration(name: string, bundleId: string) {
 			}
 			return dependencies;
 		},
+		browserBuilt: () => undefined,
 	};
 }
 
 function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
-	return createPartialAppConfig(rootDir, {
-		integrations: [
-			createGroupedIntegration('ecopages-jsx', 'jsx-page'),
-			createGroupedIntegration('lit', 'lit-page'),
-		],
-		absolutePaths: {
-			rootDir,
-			srcDir: path.join(rootDir, 'src'),
-			pagesDir: path.join(rootDir, 'pages'),
-			distDir: path.join(rootDir, 'dist', 'client'),
-			workDir: path.join(rootDir, '.eco'),
+	return createPartialAppConfig(
+		rootDir,
+		{
+			integrations: [
+				createGroupedIntegration('ecopages-jsx', 'jsx-page'),
+				createGroupedIntegration('lit', 'lit-page'),
+			],
+			absolutePaths: {
+				rootDir,
+				srcDir: path.join(rootDir, 'src'),
+				pagesDir: path.join(rootDir, 'pages'),
+				distDir: path.join(rootDir, 'dist', 'client'),
+				workDir: path.join(rootDir, '.eco'),
+			},
 		},
-	});
+		{ undeliverableStylesheets: new Map() },
+	);
 }
 
 type PlannedRoute = {
@@ -302,6 +307,31 @@ for (const form of ['node-module', 'file'] as const) {
 	});
 }
 
+test('buildAppBrowserClient tells each Integration once which browser files were written', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const browserBuilt = vi.spyOn(required(appConfig.integrations[0]), 'browserBuilt');
+
+	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]);
+
+	assert.equal(browserBuilt.mock.calls.length, 1);
+	const outputs = required(browserBuilt.mock.calls[0])[0].map((file) => path.basename(file));
+	assert.ok(outputs.includes('shared-chunk.js'));
+	assert.ok(outputs.length > 1);
+});
+
+test('buildAppBrowserClient fails when an Integration cannot finish what it does with the browser files', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	vi.spyOn(required(appConfig.integrations[0]), 'browserBuilt').mockImplementation(async () => {
+		await Promise.resolve();
+		throw new Error('no list written');
+	});
+
+	await assert.rejects(
+		buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]),
+		/no list written/,
+	);
+});
+
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
 	const card = path.join(rootDir, 'src', 'card.module.css');
@@ -315,6 +345,25 @@ test('buildAppBrowserClient passes the stylesheets every planned Page delivers t
 
 	const [, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.deepEqual([...(options.deliveredStylesheets ?? [])].sort(), [button, card].sort());
+});
+
+test('buildAppBrowserClient fails on CSS the server graph imports that no planned Page lists', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const listed = path.join(rootDir, 'src', 'listed.css');
+	const lost = path.join(rootDir, 'src', 'lost.css');
+	const { undeliverableStylesheets } = requireAppRuntime(appConfig);
+	const record = (stylesheet: string) =>
+		undeliverableStylesheets.set(stylesheet, {
+			error: new Error(`lost ${path.basename(stylesheet)}`),
+			stylesheet: { importer: path.join(rootDir, 'kit.js'), stylesheet, reachesPage: () => false },
+		});
+	const plans = [{ ...createPlan(appConfig, 'lit', [{}]), deliveredStylesheets: [listed] }];
+
+	record(listed);
+	await buildAppBrowserClient(appConfig, plans);
+	record(lost);
+
+	await assert.rejects(buildAppBrowserClient(appConfig, plans), /lost lost\.css/u);
 });
 
 test('buildAppBrowserClient passes each script the stylesheets that every plan bundling it delivers', async () => {
@@ -491,6 +540,7 @@ test('buildAppBrowserClient builds entries with different bundle profiles togeth
 	appConfig.integrations.push({
 		name: 'react',
 		bundleProfiles,
+		browserBuilt: () => undefined,
 	} as unknown as EcoPagesAppConfig['integrations'][number]);
 	const plan = createPlan(appConfig, 'react', [
 		{

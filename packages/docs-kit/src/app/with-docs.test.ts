@@ -51,6 +51,16 @@ describe('withDocs', () => {
 		]);
 	});
 
+	it('accepts a collection named after an inherited object property', () => {
+		expect(() =>
+			withDocs(
+				defineDocs(base),
+				{ rootDir },
+				{ collections: { constructor: { contentDir: 'content/api', schema: docsFrontmatterSchema } } },
+			),
+		).not.toThrow();
+	});
+
 	it('merges the sitemap, the default metadata and the watch paths over the kit ones', () => {
 		const config = withDocs(
 			defineDocs(base),

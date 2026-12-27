@@ -1,3 +1,2 @@
-export * from './image-processor.ts';
-export * from './plugin.ts';
-export * from './types.ts';
+export type { ImageSource } from './attributes.ts';
+export { ImageProcessorPlugin, imageProcessorPlugin, type ImageProcessorOptions } from './plugin.ts';

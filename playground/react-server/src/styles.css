@@ -1,0 +1,18 @@
+body {
+	font-family: system-ui, sans-serif;
+	margin: 2rem auto;
+	max-width: 48rem;
+	padding: 0 1rem;
+}
+
+nav a {
+	margin-right: 1rem;
+}
+
+.look {
+	background: #eef4ff;
+	border-radius: 0.5rem;
+	color: #123;
+	font-weight: 600;
+	padding: 0.75rem 1rem;
+}

@@ -4,6 +4,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { contentHash } from '@ecopages/core/serve';
 import { APP_BROWSER_CLIENT_BUNDLE_ID } from '@ecopages/core/integration';
+import { EARLY_CLICK_RECORDER } from '@ecopages/core/internal/server';
 import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration/build';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
@@ -267,13 +268,13 @@ describe('HydrationAssetService island assets', () => {
 		]);
 
 		const dependencies = entries.map(({ dependency }) => dependency);
-		expect(dependencies).toHaveLength(3);
-		expect(dependencies[0]).toMatchObject({
+		expect(dependencies).toHaveLength(4);
+		expect(dependencies[1]).toMatchObject({
 			source: 'node-module',
 			importPath: '@ecopages/react/island-bootstrap',
 			attributes: { 'data-eco-script-id': 'ecopages-react-island-bootstrap', type: 'module' },
 		});
-		expect(dependencies.slice(1)).toEqual([
+		expect(dependencies.slice(2)).toEqual([
 			expect.objectContaining({
 				source: 'file',
 				filepath: islandA,
@@ -287,8 +288,8 @@ describe('HydrationAssetService island assets', () => {
 				groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName: islandBundleName(islandB) },
 			}),
 		]);
-		expect(dependencies.some((dependency) => dependency.source === 'content')).toBe(false);
-		expect(dependencies[1]).toMatchObject({
+		expect(dependencies.slice(1).some((dependency) => dependency.source === 'content')).toBe(false);
+		expect(dependencies[2]).toMatchObject({
 			bundleOptions: {
 				naming: `${islandBundleName(islandA)}.[ext]`,
 				profile: {
@@ -300,6 +301,37 @@ describe('HydrationAssetService island assets', () => {
 					},
 				},
 			},
+		});
+	});
+
+	it('links each island bootstrap only where a host of its kind is, so one in place loads no React', async () => {
+		const entries = await createService().collectAppBrowserClientBuildEntries([
+			{ file: islandA, config: { ...config('Counter', islandA), island: { 'on:visible': true } } },
+			{ file: islandB, config: { ...config('Cart', islandB), island: true } },
+		]);
+
+		expect(entries.slice(1, 3).map(({ dependency }) => dependency)).toEqual([
+			expect.objectContaining({
+				importPath: '@ecopages/react/island-bootstrap',
+				requiredElementAttribute: 'data-eco-island-module',
+			}),
+			expect.objectContaining({
+				importPath: '@ecopages/react/late-island-bootstrap',
+				requiredElementAttribute: 'data-eco-late-island-module',
+			}),
+		]);
+	});
+
+	it('links the inline click recorder only where a host has its clicks recorded', async () => {
+		const [recorder] = await createService().collectAppBrowserClientBuildEntries([{ file: islandA }]);
+
+		expect(recorder!.dependency).toMatchObject({
+			kind: 'script',
+			source: 'content',
+			inline: true,
+			position: 'head',
+			content: EARLY_CLICK_RECORDER,
+			requiredElementAttribute: 'data-eco-early-clicks',
 		});
 	});
 
@@ -326,6 +358,7 @@ describe('HydrationAssetService island assets', () => {
 		expect(processDependencies).toHaveBeenCalledTimes(1);
 		expect(processDependencies).toHaveBeenCalledWith(
 			[
+				expect.objectContaining({ content: EARLY_CLICK_RECORDER }),
 				expect.objectContaining({ importPath: '@ecopages/react/island-bootstrap' }),
 				expect.objectContaining({ filepath: islandA }),
 				lazyEntry,
@@ -375,20 +408,20 @@ describe('HydrationAssetService island assets', () => {
 
 		expect(registerEntrypoints).toHaveBeenCalledOnce();
 		expect(registerEntrypoints).toHaveBeenCalledWith([islandA, islandB]);
-		expect(entries[0]?.dependency).toMatchObject({
+		expect(entries[1]?.dependency).toMatchObject({
 			source: 'node-module',
 			importPath: '@ecopages/react/refresh-setup',
 		});
-		expect(entries[1]?.dependency).toMatchObject({
+		expect(entries[2]?.dependency).toMatchObject({
 			source: 'node-module',
 			importPath: '@ecopages/react/island-hmr-setup',
 		});
-		expect(entries[2]?.dependency).toMatchObject({
+		expect(entries[3]?.dependency).toMatchObject({
 			source: 'node-module',
 			importPath: '@ecopages/react/island-bootstrap',
 		});
-		expect(entries[3]?.dependency).toMatchObject({ source: 'file', filepath: islandA, hmrRole: 'page' });
-		expect(entries[3]?.dependency).not.toHaveProperty('groupedBundle');
+		expect(entries[4]?.dependency).toMatchObject({ source: 'file', filepath: islandA, hmrRole: 'page' });
+		expect(entries[4]?.dependency).not.toHaveProperty('groupedBundle');
 	});
 
 	it('resolves the module URL of an island file by the dev transform URL in development', async () => {

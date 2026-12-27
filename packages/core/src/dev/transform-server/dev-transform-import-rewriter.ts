@@ -14,9 +14,12 @@ import {
 	VENDOR_URL_PREFIX,
 	withGraphVersion,
 } from '../../hmr/hmr-asset-paths.ts';
+import { toInstalledModuleSpecifier } from '../../plugins/package-specifier.ts';
+import { readModuleVariant } from '../../build/module-variant.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
+import { describeDeniedFile, displayAppFile, formatDeniedBrowserFiles } from '../../utils/denied-browser-files.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { canonicalPath, canonicalPathOnceDeleted } from './dev-state.ts';
 import {
@@ -129,6 +132,35 @@ export function collectImportSites(program: unknown): readonly ImportSite[] {
 
 	walk(program);
 	return sites;
+}
+
+/**
+ * The name Rolldown gives the global `require` in a module compiled for the browser, which has none. A `require` the
+ * module declares itself keeps its name.
+ */
+const RUNTIME_REQUIRE = '__require';
+
+/** The literal specifiers a compiled module passes to the global `require`. */
+function collectRequiredSpecifiers(program: unknown): string[] {
+	const specifiers: string[] = [];
+	const walk = (node: unknown): void => {
+		if (!isRecord(node)) return;
+		if (
+			node.type === 'CallExpression' &&
+			isRecord(node.callee) &&
+			node.callee.name === RUNTIME_REQUIRE &&
+			Array.isArray(node.arguments)
+		) {
+			const literal = readStringLiteral(node.arguments[0]);
+			if (literal) specifiers.push(literal.value);
+		}
+		for (const value of Object.values(node)) {
+			if (Array.isArray(value)) value.forEach(walk);
+			else walk(value);
+		}
+	};
+	walk(program);
+	return specifiers;
 }
 
 /** A dynamic `import()` whose URL is computed at run time: the call and its URL argument. */
@@ -284,7 +316,7 @@ export type BrowserWorker = { url: WorkerUrl; path: string };
 export type BrowserImports = {
 	imports: readonly BrowserImport[];
 	workers: readonly BrowserWorker[];
-	/** Why the module cannot be served: a project import or Worker URL of it that resolves to no file. */
+	/** Why the module cannot be served: a project import or Worker URL of it leads to no file, or to a denied one. */
 	unresolved?: string;
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
@@ -309,6 +341,8 @@ export type BrowserImports = {
  * This is the one reading of a module's imports: the rewriter turns its result into URLs, and the browser graph
  * crawl follows it, so the two agree on every module by construction. It covers static imports and re-exports,
  * literal dynamic `import()` calls, and relative module Worker URLs (`new Worker(new URL('./w.ts', import.meta.url))`).
+ * A `require()` of a project file fails in the browser and is left as written, but one of a denied file is reported as
+ * an import of it is.
  * A type-only site carries no runtime import and is left out. A Node builtin, a classic worker and a Worker URL with a
  * query throw, as serving the module would. A relative, alias or `#` import or a Worker URL that resolves to no file is
  * `unresolved`, as it fails a build, and is returned with the files whose creation resolves it.
@@ -341,7 +375,50 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 			links.push(...found.links);
 		}
 	}
+	const required = readRequiredFiles(parseResult.program, code, normalizedSource, projectRoot);
+	resolutionInputs.push(...required.resolutionInputs);
+	links.push(...required.links);
+	const files = [
+		...imports.flatMap(({ target }) => (target?.kind === 'module' ? [target.path] : [])),
+		...workers.map((worker) => worker.path),
+		...required.files,
+	];
+	unresolved = describeDeniedImports(files, normalizedSource, projectRoot) ?? unresolved;
 	return { imports, workers, unresolved, unbundledWorkers, resolutionInputs, links, computedImports };
+}
+
+/** The project files a compiled module passes to `require()`; see {@link readBrowserImports}. */
+function readRequiredFiles(
+	program: unknown,
+	code: string,
+	sourcePath: string,
+	projectRoot: string,
+): { files: string[]; resolutionInputs: string[]; links: string[] } {
+	const files: string[] = [];
+	const resolutionInputs: string[] = [];
+	const links: string[] = [];
+	if (!code.includes(RUNTIME_REQUIRE)) return { files, resolutionInputs, links };
+	for (const specifier of collectRequiredSpecifiers(program)) {
+		if (isUrlSpecifier(specifier) || isBarePackageImportSpecifier(specifier, projectRoot)) continue;
+		const { path: file, read } = resolveProjectModule(projectRoot, sourcePath, specifier, { followBarrel: false });
+		if (file) files.push(file);
+		const found = resolutionInputsOf(projectRoot, sourcePath, specifier, file, read);
+		resolutionInputs.push(...found.inputs);
+		links.push(...found.links);
+	}
+	return { files, resolutionInputs, links };
+}
+
+/**
+ * The error of a module when `files`, which it imports, requires or starts as a Worker, hold denied ones, as
+ * `ecopages build` gives it.
+ */
+function describeDeniedImports(files: readonly string[], sourcePath: string, projectRoot: string): string | undefined {
+	const uses = [...new Set(files)].flatMap((file) => {
+		const denied = describeDeniedFile(projectRoot, file);
+		return denied === undefined ? [] : [`${displayAppFile(projectRoot, sourcePath)} imports ${denied}`];
+	});
+	return uses.length === 0 ? undefined : `[dev-transform] ${formatDeniedBrowserFiles(uses.toSorted())}`;
 }
 
 /** The module Worker URLs of a compiled module; see {@link readBrowserImports}. */
@@ -444,9 +521,12 @@ function resolveImportTarget(
 	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
 		return { target: { kind: 'vendor', specifier }, read: [] };
 	}
-	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
+	const variant = readModuleVariant(specifier);
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
 	const absolute = resolveAbsoluteModulePath(withoutQuery);
+	if (absolute && !variant && isInstalledScript(absolute)) {
+		return { target: { kind: 'vendor', specifier: absolute }, read: [] };
+	}
 	const { path: resolvedPath, read } = absolute
 		? { path: absolute, read: [] }
 		: resolveProjectModule(projectRoot, sourcePath, withoutQuery, { followBarrel: false });
@@ -570,6 +650,17 @@ function rewriteSite(
  */
 function resolveAbsoluteModulePath(specifier: string): string | undefined {
 	return path.isAbsolute(specifier) && fileSystem.exists(specifier) ? path.resolve(specifier) : undefined;
+}
+
+/**
+ * Whether `file` is a script of an installed package, which the browser gets from the vendor graph.
+ *
+ * @remarks
+ * A module that names such a file by its path, as the code Ecopages generates does, must get the instance a bare import
+ * of the package gives. A workspace package linked into `node_modules` is served as the app's own modules are.
+ */
+function isInstalledScript(file: string): boolean {
+	return /\.[cm]?[jt]sx?$/u.test(file) && toInstalledModuleSpecifier(canonicalPath(file)) !== undefined;
 }
 
 const IDENTIFIER_NAME = /^[$A-Z_a-z][$\w]*$/u;

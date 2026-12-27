@@ -1,6 +1,6 @@
 ---
 title: 'Overview'
-description: 'Ecopages JSX is the default Integration. Register React, Lit, MDX, or KitaJS when those runtimes should own routes.'
+description: 'Ecopages JSX is the default Integration. Register React, Solid, Lit, MDX, or KitaJS when those runtimes should own routes.'
 order: 1
 ---
 
@@ -17,6 +17,7 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 | **[Ecopages JSX](/docs/integrations/ecopages-jsx)** | JSX + Radiant  | Default: `.tsx` Pages, MDX, Radiant | Full        | [`<Loading>`](/docs/integrations/ecopages-jsx#streaming)           |
 | **[KitaJS](/docs/integrations/kitajs)**             | `@kitajs/html` | `.kita.tsx` Pages                  | Full        | [`<AutoSuspense>`](/docs/integrations/kitajs#streaming)            |
 | **[React 19](/docs/integrations/react)**            | React          | Dashboards, React ecosystem        | Full        | [`<Suspense>`](/docs/integrations/react#streaming)                 |
+| **[Solid 2](/docs/integrations/solid)**             | Solid          | Interactive Pages, small updates   | Full        | [`<Loading>`](/docs/integrations/solid#streaming)                  |
 | **[Lit](/docs/integrations/lit)**                   | Web Components | Portable UI, micro-frontends       | Full        | [No](/docs/integrations/lit#streaming)                             |
 | **[MDX](/docs/integrations/mdx)**                   | Markdown + JSX | Long-form content with embedded UI | Full        | [When a streamed Page imports it](/docs/integrations/mdx#streaming) |
 
@@ -44,6 +45,13 @@ Register `reactPlugin()` when:
 - You need the React ecosystem.
 - React should own Pages or islands in a mixed-renderer app.
 
+### Solid
+
+Register `solidPlugin()` when:
+
+- Pages are interactive and you want fine-grained updates with a small runtime.
+- Slow content should stream and work without a second request for its data.
+
 ### Lit
 
 Register the Lit Integration when:
@@ -63,7 +71,7 @@ Register MDX (on the owning JSX runtime) when:
 
 ## Mixing Integrations
 
-You can combine Integrations in `eco.config.ts`. Keep Ecopages JSX for `.tsx` Pages, use MDX for long-form content, and add React or Lit on routes that need those runtimes.
+You can combine Integrations in `eco.config.ts`. Keep Ecopages JSX for `.tsx` Pages, use MDX for long-form content, and add React, Solid or Lit on routes that need those runtimes.
 
 Hydratable components across integrations share the [Island Hosts](/docs/core/island-hosts) contract so devtools can discover them without integration-specific selectors.
 

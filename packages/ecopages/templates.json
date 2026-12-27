@@ -72,6 +72,16 @@
 			"integrations": ["react"]
 		},
 		{
+			"id": "solid",
+			"displayName": "Solid",
+			"description": "A minimal Ecopages Solid 2 application with a streamed Page and Tailwind v4 on Lightning CSS.",
+			"category": "integration",
+			"order": 27,
+			"source": "solid",
+			"packageDirectory": ".",
+			"integrations": ["solid"]
+		},
+		{
 			"id": "lit-jsx",
 			"displayName": "Lit JSX",
 			"description": "A KitaJS and Lit Ecopages application.",
@@ -112,6 +122,17 @@
 			"buildOutputs": ["dist/client/index.html", "dist/client/rss.xml"],
 			"packageDirectory": ".",
 			"integrations": ["react", "mdx"]
+		},
+		{
+			"id": "blog-solid",
+			"displayName": "Blog Solid",
+			"description": "A content-driven blog rendered with Solid 2, with comments that stream in.",
+			"category": "application",
+			"order": 55,
+			"source": "blog-solid",
+			"buildOutputs": ["dist/client/index.html", "dist/client/rss.xml"],
+			"packageDirectory": ".",
+			"integrations": ["solid", "ecopages-jsx", "mdx"]
 		},
 		{
 			"id": "docs-starter",

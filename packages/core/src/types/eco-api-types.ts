@@ -4,6 +4,7 @@
  */
 
 import type {
+	ComponentIsland,
 	DependencyLazyTrigger,
 	EcoComponent,
 	EcoComponentDependencies,
@@ -115,6 +116,26 @@ export interface ComponentOptions<P, E = EcoPagesElement> {
 	render: (props: P) => E | Promise<E>;
 }
 
+/** Options for `eco.component()`. */
+export interface EcoComponentOptions<P, E = EcoPagesElement> extends ComponentOptions<P, E> {
+	/**
+	 * Runs the Component in the browser also where its surroundings do not: on a React Page that does not hydrate.
+	 *
+	 * @remarks
+	 * `true` hydrates it with the page. A trigger waits, with its code, until the browser is idle (`on:idle`), the
+	 * Component is near the viewport (`on:visible`) or the visitor uses it (`on:interaction`, one or more event names).
+	 * The HTML is the same either way. A click that comes too early is kept and replayed, with or without a trigger.
+	 * Solid keeps a submit too; React does so only for a Component with a trigger, once the script that binds the
+	 * trigger has run.
+	 *
+	 * On a Page that hydrates as a whole the option changes nothing, since the Component hydrates with the Page. Its
+	 * props travel as JSON, so they hold no functions, and it takes no children and renders one root element.
+	 *
+	 * Only React and Solid Components have it; one of another Integration that sets it fails to render.
+	 */
+	island?: ComponentIsland;
+}
+
 export type HtmlOptions<E = EcoPagesElement> = ComponentOptions<HtmlTemplateProps<E>, E>;
 
 /**
@@ -123,8 +144,14 @@ export type HtmlOptions<E = EcoPagesElement> = ComponentOptions<HtmlTemplateProp
  * @remarks
  * `P` adds props to `LayoutProps`. Extra props must be optional for the layout to be accepted by
  * `eco.page({ layout })`, which passes only `LayoutProps` and the entry's props factory output.
+ *
+ * A Layout that wraps Pages of several Integrations types its `children` more widely than its own element type, as
+ * `LayoutProps<unknown>` does.
  */
-export type LayoutOptions<E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>> = ComponentOptions<P, E>;
+export type LayoutOptions<E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>> = ComponentOptions<
+	P,
+	E
+>;
 
 /**
  * Base options shared by all page variants
@@ -282,7 +309,7 @@ export interface Eco {
 	 * @template P - Props type
 	 * @template E - Element/return type (EcoPagesElement for Kita, ReactNode for React)
 	 */
-	component: <P = {}, E = EcoPagesElement>(options: ComponentOptions<P, E>) => EcoComponent<P, E>;
+	component: <P = {}, E = EcoPagesElement>(options: EcoComponentOptions<P, E>) => EcoComponent<P, E>;
 
 	/**
 	 * Render a component explicitly, with an optional `children` argument.
@@ -310,7 +337,7 @@ export interface Eco {
 	/**
 	 * Create a route layout component.
 	 */
-	layout: <E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>>(
+	layout: <E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>>(
 		options: LayoutOptions<E, P>,
 	) => EcoComponent<P, E>;
 

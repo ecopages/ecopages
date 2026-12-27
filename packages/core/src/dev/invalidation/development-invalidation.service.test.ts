@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
-import { Processor } from '../../plugins/processor.js';
+import { Processor, type ProcessorAssetCapability } from '../../plugins/processor.js';
 import {
 	DevelopmentInvalidationService,
 	getDevelopmentInvalidationService,
@@ -35,6 +35,18 @@ class StylesheetProcessor extends Processor {
 	}
 
 	override async setup(): Promise<void> {}
+}
+
+class ImageProcessor extends Processor {
+	constructor() {
+		super({ name: 'image', capabilities: [{ kind: 'image', extensions: ['.jpg'] }] });
+	}
+
+	override async setup(): Promise<void> {}
+
+	override async loadAsset(file: string) {
+		return { src: file };
+	}
 }
 
 class ContentCollectionProcessor extends Processor {
@@ -356,6 +368,91 @@ describe('DevelopmentInvalidationService', () => {
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 
+		describe('that a hydrated Page reads', () => {
+			const missed = { ...inPlace, updatesPage: () => false };
+
+			it('reloads when the update misses the Page and the Page showed a Component of its Integration as static HTML', async () => {
+				const { service, renders, inputIndex } = await createService([islandPage]);
+				inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage, island]);
+				renders.record(islandPage, [kitaPage]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
+
+				renders.record(islandPage, [staticReact(panel)]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+				expect(service.planFileChange(island, { ...inPlace, updatesPage: () => true }).reloadBrowser).toBe(
+					false,
+				);
+			});
+
+			it('reloads when a handler file reads it through a view that rendered it as static HTML', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.kita.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.unregister({ consumer: 'entrypoint', key: island });
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
+
+				renders.record(view, [staticReact(panel)]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+			});
+
+			it('reloads when a handler file reads it for data and its hydrated view does not', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				inputIndex.register({ consumer: 'entrypoint', key: view }, [view]);
+				renders.record(view, []);
+				const context = { appliesInPlaceOnForeignPages: () => false, updatesPage: () => true };
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(true);
+			});
+
+			it('reloads when a handler file that renders a view of its own reads it through another view', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.kita.tsx');
+				const view = path.resolve('/test/project/src/views/report.kita.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				renders.record(handler, []);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
+
+				renders.record(view, [staticReact(panel)]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+			});
+
+			it('stays when it is a Component of the hydrated view of a handler file', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				inputIndex.register({ consumer: 'entrypoint', key: view }, [view, island]);
+				renders.record(view, []);
+
+				expect(service.planFileChange(island, { ...inPlace, updatesPage: () => true }).reloadBrowser).toBe(
+					false,
+				);
+			});
+
+			it('reloads when the update misses the Page and does not apply in place, also for a file no browser module reads', async () => {
+				const { service, renders, inputIndex } = await createService([islandPage]);
+				inputIndex.unregister({ consumer: 'entrypoint', key: island });
+				inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage]);
+				const context = { appliesInPlaceOnForeignPages: () => false, updatesPage: () => false };
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(false);
+
+				renders.record(islandPage, []);
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(true);
+			});
+		});
+
 		it('reloads when a route that reads it rendered in another thread, whose Components are unknown', async () => {
 			const { service, renders } = await createService();
 			renders.record(islandPage, null);
@@ -670,6 +767,43 @@ describe('DevelopmentInvalidationService', () => {
 		});
 	});
 
+	it('reloads the browser for an image, which its importers hold as a value', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		appConfig.processors.set('image', new ImageProcessor());
+		const service = new DevelopmentInvalidationService(appConfig);
+		const image = path.join(appConfig.absolutePaths.srcDir, 'pages/plant.JPG');
+		requireBuildRuntime(appConfig).buildInputIndex.register(
+			{ consumer: 'server-route-module', key: path.resolve('/test/project/page.tsx') },
+			[image],
+		);
+
+		expect(service.planFileChange(image)).toMatchObject({
+			category: 'processor-owned-asset',
+			invalidateServerModules: true,
+			reloadBrowser: true,
+		});
+	});
+
+	it.each([
+		{ kind: 'image' },
+		{ kind: 'image', extensions: ['*'], filter: /plant/ },
+		{ kind: 'stylesheet', extensions: ['*'] },
+		{ kind: 'script' },
+	] as const)('leaves a source file to its own category for a capability of %o', async (capability) => {
+		class EveryFileProcessor extends ImageProcessor {
+			override getAssetCapabilities(): ProcessorAssetCapability[] {
+				return [capability as unknown as ProcessorAssetCapability];
+			}
+		}
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		appConfig.processors.set('every-file', new EveryFileProcessor());
+		const service = new DevelopmentInvalidationService(appConfig);
+		const { srcDir, pagesDir } = appConfig.absolutePaths;
+
+		expect(service.planFileChange(path.join(pagesDir, 'plant.tsx'))).toMatchObject({ category: 'route-source' });
+		expect(service.planFileChange(path.join(srcDir, 'components/plant.tsx'))).toMatchObject({ category: 'source' });
+	});
+
 	it('invalidates server modules for a public file or processor-owned asset a route module read', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		appConfig.processors.set('css', new StylesheetProcessor());
@@ -899,6 +1033,31 @@ describe('DevelopmentInvalidationService', () => {
 		expect(clearHtml).not.toHaveBeenCalled();
 		expect(affectedRenders).toBe(2);
 		expect(unrelatedRenders).toBe(1);
+		runtime.pageCache = null;
+	});
+
+	it('evicts the cached HTML of a page whose modules read a changed public file', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const runtime = requireAppRuntime(appConfig);
+		const pageCache = new PageCacheService({ dependencyIndex: runtime.build!.buildInputIndex });
+		runtime.pageCache = pageCache;
+		const service = new DevelopmentInvalidationService(appConfig);
+		const publicImage = path.join(appConfig.absolutePaths.publicDir, 'plant.jpg');
+		runtime.build!.buildInputIndex.register(
+			{ consumer: 'server-route-module', key: path.resolve('/test/project/page.tsx') },
+			[publicImage],
+		);
+		const render = vi.fn(async () => ({
+			html: '<img>',
+			strategy: 'static' as const,
+			sourceDependencyPaths: [publicImage],
+		}));
+
+		await pageCache.getOrCreate('/', render);
+		await service.applyDevFileChanges({ changed: [publicImage], created: [], deleted: [] });
+		await pageCache.getOrCreate('/', render);
+
+		expect(render).toHaveBeenCalledTimes(2);
 		runtime.pageCache = null;
 	});
 

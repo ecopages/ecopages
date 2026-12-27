@@ -35,11 +35,7 @@ export default defineConfig({
 
 Disable per project with `devToolbar({ enabled: false })`, or per process with `ECOPAGES_DEV_TOOLBAR=false`.
 
-## Optional dependency
-
-You do not need `@ecopages/dev-toolbar` unless you opt in with `devToolbar.package`. Core ships the dev manifest contract; the reference toolbar package is only required when you install and enable it.
-
-Restart the dev server after toolbar client changes.
+Without the `devToolbar` option, nothing is injected and the package is not needed.
 
 ## Built-in apps
 
@@ -52,7 +48,7 @@ Restart the dev server after toolbar client changes.
 | **Build errors** | Current development build errors, with a badge showing distinct messages |
 | **Settings** | Dock placement, stealth mode, and documentation link |
 
-A build error opens the Build errors app automatically and reveals the toolbar in stealth mode. The next non-error HMR update clears its messages and badge. When the toolbar is disabled or no client handles the error, core displays an in-page fallback.
+A build error opens the Build errors app automatically and reveals the toolbar in stealth mode. It stays open when an edit reloads the page, on back and forward, and when code navigates. A click outside the toolbar, also on a link, closes it. The next non-error HMR update clears its messages and badge. When the toolbar is disabled or no client handles the error, core displays an in-page fallback.
 
 ## Dev manifest
 

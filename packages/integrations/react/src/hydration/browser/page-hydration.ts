@@ -31,8 +31,10 @@ export type PageReactRuntime = {
 
 export type { PageData };
 
+import { liftLazyTriggers } from './lazy-triggers.ts';
 import { copyFieldValues } from './field-values.ts';
 import { createElement, useEffect, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
 import type { recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
@@ -176,6 +178,8 @@ export type PageHmr = {
 	markRootFailed: () => void;
 	/** Clears that record, once the Page root renders a tree or is released. */
 	clearRootFailure: () => void;
+	/** Reports the lazy triggers whose element hydration replaced. */
+	reportReplacedLazyTriggers: (triggerIds: string[]) => void;
 };
 
 /**
@@ -259,11 +263,20 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
 /**
  * @remarks The Page tree's effects run first, so its router can register before the marker is visible.
  */
-function PageCommit({ target, children }: { target: HTMLElement; children?: ReactNode }): ReactNode {
+function PageCommit({
+	target,
+	restoreTriggers,
+	children,
+}: {
+	target: HTMLElement;
+	restoreTriggers: () => void;
+	children?: ReactNode;
+}): ReactNode {
 	useEffect(() => {
+		restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		return () => target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
-	}, [target]);
+	}, [target, restoreTriggers]);
 	return children;
 }
 
@@ -271,9 +284,14 @@ function PageCommit({ target, children }: { target: HTMLElement; children?: Reac
  * Hydrates the page, or re-renders it when a root already exists.
  *
  * @remarks
- * Starting is synchronous, so rerun scripts and DOM-ready callbacks that arrive
+ * The root is recorded at once, so rerun scripts and DOM-ready callbacks that arrive
  * together cannot call `hydrateRoot` twice for document.body: the second sees
- * the root the first created.
+ * the root of the first.
+ *
+ * The first render is a synchronous one. `hydrateRoot` alone leaves it to a later task, and `unmount()` does not
+ * cancel it: a navigation that releases the Page before then would have its new body cleared by that render.
+ * `flushSync` runs it in this task, and `unmount()` itself finishes one that waits for data. It runs in a microtask,
+ * after the one in which the script injector lets go of the elements whose triggers were lifted.
  *
  * React tears the root down after any uncaught error, such as a `React.lazy`
  * chunk that never loads with no Page-level error boundary, and would leave the
@@ -332,32 +350,43 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target }, children);
-	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
-		identifierPrefix: takePageRootId(),
-		onRecoverableError: (error) => {
-			if (!released) console.warn('[ecopages] Hydration error:', error);
-		},
-		onUncaughtError: (error, errorInfo) => {
-			reportError(error);
-			logUncaughtError(error, errorInfo.componentStack);
-			queueMicrotask(restoreServerHtml);
-		},
-	});
+	const restoreTriggers = liftLazyTriggers(target, getPageHmr()?.reportReplacedLazyTriggers);
+	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target, restoreTriggers }, children);
+	const identifierPrefix = takePageRootId();
+	let tree = options.createTree(options.Page, pageData);
+	let root: ReturnType<typeof options.runtime.hydrateRoot> | undefined;
 
 	setPageRoot({
-		render: (tree) => {
+		render: (nextTree) => {
 			allowRestore = false;
 			getPageHmr()?.clearRootFailure();
-			root.render(withCommitMarker(tree));
+			tree = nextTree;
+			root?.render(withCommitMarker(tree));
 		},
 		unmount: () => {
 			allowRestore = false;
 			released = true;
-			unmountPageRoot(root);
+			if (root) unmountPageRoot(root);
 		},
 	});
-	recordHydrationTiming();
+
+	queueMicrotask(() => {
+		if (released) return;
+		flushSync(() => {
+			root = options.runtime.hydrateRoot(target, withCommitMarker(tree), {
+				identifierPrefix,
+				onRecoverableError: (error) => {
+					if (!released) console.warn('[ecopages] Hydration error:', error);
+				},
+				onUncaughtError: (error, errorInfo) => {
+					reportError(error);
+					logUncaughtError(error, errorInfo.componentStack);
+					queueMicrotask(restoreServerHtml);
+				},
+			});
+		});
+		recordHydrationTiming();
+	});
 }
 
 /**
@@ -374,18 +403,21 @@ export function startPageHydration<TRouter>(options: PageHydrationOptions<TRoute
  * Reads the page data of the live document and imports the Page module it names.
  *
  * @remarks
- * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
+ * A navigation keeps the bootstrap tag, so the bootstrap can run once the visitor is on a page React does not hydrate.
+ * That page has no page data. Page data without `moduleUrl` is a defect.
  *
- * @returns `undefined` when a navigation replaced the Page while its module loaded: hydrating it then would put it
- * over the Page the visitor is on, and recovering from a refused module would reload that Page.
+ * @returns `undefined` when the document has no page data, or when a navigation replaced the Page while its module
+ * loaded: hydrating it then would put it over the Page the visitor is on, and recovering from a refused module would
+ * reload that Page.
  */
 async function loadPage<TRouter>(
 	options: PageBootstrapOptions<TRouter>,
 ): Promise<PageHydrationOptions<TRouter> | undefined> {
+	if (!document.getElementById('__ECO_PAGE_DATA__')) return undefined;
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
-			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing removes or replaces it.',
+			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing replaces it.',
 		);
 	}
 

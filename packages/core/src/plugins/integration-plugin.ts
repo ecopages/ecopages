@@ -1,7 +1,8 @@
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
+import type { ServerRequirement } from '../build/server-requirements.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { EcoPageFile, EcoPagesElement } from '../types/contracts.ts';
+import type { ApiHandler, EcoPageFile, EcoPagesElement } from '../types/contracts.ts';
 import type {
 	IntegrationRenderer,
 	IntegrationRendererOptions,
@@ -19,6 +20,7 @@ import type { AppTypes, AppTypesContext } from './app-types.ts';
 import { installConfiguredServerDom, type ServerDomInstaller } from './server-dom.ts';
 import type { SsrScriptPreload } from '../route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 
+export type { ServerRequirement } from '../build/server-requirements.ts';
 export type { ServerDomInstaller, ServerDomSurfaceKind } from './server-dom.ts';
 
 export type {
@@ -108,6 +110,28 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	acceptsParams: boolean;
 	/** Global assets added to every Page this Integration takes part in. */
 	integrationDependencies: AssetDefinition[];
+	/**
+	 * Returns the routes this Integration answers itself.
+	 *
+	 * @remarks
+	 * Core calls it once, while it creates the server and before {@link setup}, so read what `setup` prepares inside
+	 * the handler: core waits for `setup` before the route's middleware and handler run.
+	 *
+	 * Each route goes through the pipeline of the app's own, cross-site policy included, but only the middleware on the
+	 * route itself runs. All of them come before Pages, `app.static()` views and endpoint files. A `path` has no Base
+	 * Path, so browser code that requests it adds it.
+	 *
+	 * Start the path with a literal segment of your own, such as `/_orders/:id` or `/_orders/*`. Routes are compared
+	 * from left to right and a literal comes before a param, so the app's `/:org/:project/:issue` does not answer in
+	 * their place. An app route with the same method and pattern does, with a warning, and two Integrations with one
+	 * are an error.
+	 *
+	 * Core limits the size of a body only where `schema.body` reads it. A handler that reads `request` itself sets its
+	 * own limit.
+	 *
+	 * A route does not make the app need a server by itself; `IntegrationPlugin.listServerRequirements()` does.
+	 */
+	routes?(context: IntegrationRuntimeContext): ApiHandler[];
 	/** Runs after core's own Integration setup, once per app runtime activation. */
 	setup?(context: IntegrationRuntimeContext): Promise<void> | void;
 	/** Releases what {@link setup} started, when the app stops or restarts. */
@@ -220,6 +244,40 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	}
 
 	/**
+	 * Source files this Integration needs in the production server graph besides its routes.
+	 *
+	 * @remarks
+	 * Core includes them in the unified graph after {@link setup}, so a production start imports the emitted modules.
+	 * Development never reads this list.
+	 */
+	listProductionServerModuleEntries(): string[] {
+		return [];
+	}
+
+	/**
+	 * Runs once in a production build, when the app's browser scripts are written and before any Page renders.
+	 *
+	 * @remarks
+	 * Core waits for it, and an error fails the build.
+	 *
+	 * @param _outputs - The path of each file the browser build wrote.
+	 */
+	browserBuilt(_outputs: readonly string[]): Promise<void> | void {}
+
+	/**
+	 * Lists what the app declares that only a route of this Integration can answer, so the app needs a server.
+	 *
+	 * @remarks
+	 * A production build asks once, after {@link browserBuilt} and the static export, so the answer can go by what the
+	 * browser scripts call. While the list is empty, an app of static Pages stays static, whatever
+	 * {@link ServeIntegration.routes} returns. With `build.output: 'static'`, the build fails and prints each entry with
+	 * the name of the Integration.
+	 */
+	listServerRequirements(_app: EcoPagesAppConfig): ServerRequirement[] {
+		return [];
+	}
+
+	/**
 	 * Returns the build plugins of a bundle profile that this Integration's scripts name in `bundleOptions.profile`.
 	 *
 	 * @remarks
@@ -268,6 +326,18 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * reads does not invalidate it.
 	 */
 	compilePageModule?(filePath: string, appConfig: EcoPagesAppConfig): EcoPageFile | Promise<EcoPageFile>;
+
+	/**
+	 * The query the build loads the imports of `file` under. `query` is the one `file` itself is loaded under: return it
+	 * to change nothing, another to give the imports a variant this Integration builds, or an empty string to leave one.
+	 *
+	 * @remarks
+	 * A Page names the Components its plain modules import, to collect their Dependencies. Those must be the ones that
+	 * render, and a variant is a module of its own.
+	 */
+	importQuery(_file: string, _source: string, query: string): string {
+		return query;
+	}
 
 	/**
 	 * Records a {@link compilePageModule} result so production can import it without compiling: the serve half

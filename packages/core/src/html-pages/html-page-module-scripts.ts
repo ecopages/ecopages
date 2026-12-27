@@ -171,7 +171,15 @@ function deliversPackageStylesheet(
 	importer: string,
 	specifier: string,
 ): boolean {
-	const entry = { source: specifier, start: 0, end: 0, bindings: [], sideEffectOnly: true, attributed: false };
+	const entry = {
+		source: specifier,
+		start: 0,
+		end: 0,
+		bindings: [],
+		namespace: false,
+		sideEffectOnly: true,
+		attributed: false,
+	};
 	try {
 		return isDeliveredStylesheetImport(
 			entry,

@@ -129,6 +129,26 @@ test.describe('A source change while a page is not connected @hmr', () => {
 		await expect(page.locator('[data-react-counter]').first()).toContainText('MISSED', { timeout });
 	});
 
+	/**
+	 * @remarks
+	 * A server that restarts right after it sends a document refuses every request the document makes. The first
+	 * document and its first question for the version are answered so here, and the server is back afterwards.
+	 */
+	test('reloads a page whose every request was refused as its server restarted', async ({ app, page }) => {
+		editorOf(app.dir, cases[2]);
+		let refusing = true;
+		await page.route('**/assets/**', async (route) => {
+			if (!refusing) return route.continue();
+			if (route.request().url().endsWith('/@build')) refusing = false;
+			await route.abort('connectionrefused');
+		});
+		const connected = waitForHmrConnected(page);
+
+		await page.goto(cases[2].url);
+
+		await connected;
+	});
+
 	test('does not reload a page that connects again and missed nothing', async ({ app, page }) => {
 		const edit = editorOf(app.dir, cases[2]);
 		const connection = await controlHmrConnection(page);
@@ -148,7 +168,11 @@ test.describe('A source change while a page is not connected @hmr', () => {
 		await expectSameDocument();
 	});
 
-	/** @remarks The recovery script blocks the document, so an edit made while it is held comes before the connection. */
+	/**
+	 * @remarks
+	 * The HMR client blocks rendering and opens the connection, so an edit made while it is held comes before the
+	 * connection.
+	 */
 	test('stops reloading a page that misses a change at every load', async ({ app, page }) => {
 		const edit = editorOf(app.dir, cases[0]);
 		const stopped = page.waitForEvent('console', {
@@ -156,7 +180,7 @@ test.describe('A source change while a page is not connected @hmr', () => {
 			timeout,
 		});
 		let documents = 0;
-		await page.route('**/@recover.js*', async (route) => {
+		await page.route('**/*hmr-runtime.*.js*', async (route) => {
 			documents += 1;
 			await edit(`LOAD ${documents}`);
 			await route.continue();

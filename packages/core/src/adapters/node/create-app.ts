@@ -1,3 +1,4 @@
+import { MAX_WEBSOCKET_MESSAGE_SIZE } from '../../constants.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
@@ -15,7 +16,6 @@ import type {
 	RouteHandlerContext,
 	StaticRoute,
 	ErrorPageLoaders,
-	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesWebSocketHandler,
 	WebSocketDefinition,
@@ -31,12 +31,12 @@ import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { runsAsMainModule, warnWhenBuildStaysOpen } from '../shared/runtime/app-process.ts';
+import { waitForWebSocketHooks } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import {
 	AppStop,
 	DEV_RESTART_STOP_LIMITS,
-	describeStopFailure,
 	SERVER_STOP_LIMITS,
 	type OnStopCallback,
 	type StopLimits,
@@ -45,8 +45,13 @@ import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
 import { stopOnSignals } from './stop-signals.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
 import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
+import { formatErrorChain } from '../../utils/format-error-chain.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
+import {
+	resolveStaticView,
+	type ErrorPageViewInput,
+	type StaticViewInput,
+} from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { setProcessBaseUrl } from '../../utils/base-path.ts';
 import type { AppHost, DevHost } from '../app-host.ts';
@@ -102,10 +107,24 @@ type AppSession = {
 };
 
 type AppLifecycle =
-	| { phase: 'idle' | 'stopped' }
+	/** `failed`: the startup failed and its session is released, but no `stop()` has run the `onStop` callbacks yet. */
+	| { phase: 'idle' | 'failed' | 'stopped' }
 	| { phase: 'starting'; ready: Promise<AppSession>; session?: AppSession }
 	| { phase: 'ready'; session: AppSession }
 	| { phase: 'stopping'; stopped: Promise<void>; finished: Promise<void> };
+
+/**
+ * The path of a route in a group: `users` and `/users` in `/api` or `/api//` are `/api/users`, and `/` is `/api`.
+ *
+ * @throws When the route has no path, as a handler written for an endpoint file.
+ */
+function joinGroupPath(prefix: string, method: ApiHandler['method'], routePath: string): string {
+	invariant(
+		routePath !== '',
+		`The ${method} handler in group "${prefix}" has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` ("/" for the group root) to register it with app.group().`,
+	);
+	return `${prefix}/${routePath}`.replace(/\/{2,}/gu, '/').replace(/(?<=.)\/$/u, '');
+}
 
 export class EcopagesApp implements AsyncDisposable {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -243,7 +262,6 @@ export class EcopagesApp implements AsyncDisposable {
 			return this.registerGroup(prefixOrGroup);
 		}
 
-		const normalizedPrefix = prefixOrGroup.endsWith('/') ? prefixOrGroup.slice(0, -1) : prefixOrGroup;
 		const groupMiddleware = options?.middleware ?? [];
 
 		const createHandler =
@@ -257,7 +275,7 @@ export class EcopagesApp implements AsyncDisposable {
 			> =>
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
-				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
+				const fullPath = joinGroupPath(prefixOrGroup, method, path);
 				this.addRouteHandler(fullPath, method, handler, {
 					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
 					schema: routeOptions?.schema,
@@ -283,16 +301,10 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private registerGroup(group: RouteGroupDefinition<Request, unknown>): this {
-		const normalizedPrefix = group.prefix.endsWith('/') ? group.prefix.slice(0, -1) : group.prefix;
 		const groupMiddleware = group.middleware ?? [];
 
 		for (const route of group.routes) {
-			invariant(
-				route.path !== '',
-				`The ${route.method} handler in group "${group.prefix}" has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` ("/" for the group root) to register it with app.group().`,
-			);
-			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
-			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
+			const fullPath = joinGroupPath(group.prefix, route.method, route.path);
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
 			this.addRouteHandler(fullPath, route.method, route.handler, {
 				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
@@ -329,39 +341,39 @@ export class EcopagesApp implements AsyncDisposable {
 	 * Registers a semantic HTML error page used when no filesystem `pages/{status}.*`
 	 * file exists.
 	 */
-	errorPage(status: HttpErrorPageStatus, view: StaticViewInput<ErrorPageTemplateProps>): this {
+	errorPage(status: HttpErrorPageStatus, view: ErrorPageViewInput): this {
 		const kind = ERROR_PAGE_KIND_BY_STATUS[status];
 		this.errorPageLoaders = { ...this.errorPageLoaders, [kind]: resolveStaticView(this.appConfig, view) };
 		return this;
 	}
 
-	badRequest(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	badRequest(view: ErrorPageViewInput): this {
 		return this.errorPage(400, view);
 	}
 
-	unauthorized(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	unauthorized(view: ErrorPageViewInput): this {
 		return this.errorPage(401, view);
 	}
 
-	forbidden(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	forbidden(view: ErrorPageViewInput): this {
 		return this.errorPage(403, view);
 	}
 
 	/**
 	 * Registers the not-found page used when no filesystem `pages/404.*` file exists.
 	 */
-	notFound(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	notFound(view: ErrorPageViewInput): this {
 		return this.errorPage(404, view);
 	}
 
-	conflict(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	conflict(view: ErrorPageViewInput): this {
 		return this.errorPage(409, view);
 	}
 
 	/**
 	 * Registers the server-error page used when no filesystem `pages/500.*` file exists.
 	 */
-	serverError(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	serverError(view: ErrorPageViewInput): this {
 		return this.errorPage(500, view);
 	}
 
@@ -437,6 +449,14 @@ export class EcopagesApp implements AsyncDisposable {
 		}
 
 		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		const { maxMessageSize } = handler;
+		invariant(
+			maxMessageSize === undefined ||
+				(Number.isInteger(maxMessageSize) &&
+					maxMessageSize >= 1 &&
+					maxMessageSize <= MAX_WEBSOCKET_MESSAGE_SIZE),
+			`Invalid "maxMessageSize" of app.websocket("${path}"): ${typeof maxMessageSize === 'string' ? `"${maxMessageSize}"` : maxMessageSize}. Use a whole number of bytes from 1 to ${MAX_WEBSOCKET_MESSAGE_SIZE}.`,
+		);
 		this.websocketHandlers.set(path, handler);
 		return this;
 	}
@@ -468,9 +488,10 @@ export class EcopagesApp implements AsyncDisposable {
 	 * Adds work that ends with the app, such as closing a database or flushing a queue.
 	 *
 	 * @remarks
-	 * The callbacks run once per stop: on SIGTERM or SIGINT, for `app.stop()` and before `ecopages dev` restarts the
-	 * server. They run one after another, in the order they were added, once no response is open and no page is being
-	 * rebuilt, and before the Integrations are torn down. One that throws is reported, and the others still run.
+	 * The callbacks run once per stop: on SIGTERM or SIGINT when a build runs in production, for `app.stop()`, also
+	 * after a start that failed, and before `ecopages dev` restarts the server. They run one after another, in the
+	 * order they were added, once no response is open and no WebSocket hook or page render runs, and before the
+	 * Integrations are torn down. One that throws is reported, and the others still run.
 	 *
 	 * The whole stop has 9 seconds, 3 in a development restart, and a callback that is still running then is cut off
 	 * when the process ends. Do not wait for `app.stop()` in one: it waits for the callback.
@@ -554,9 +575,18 @@ export class EcopagesApp implements AsyncDisposable {
 		if (onAppStart) {
 			this.onAppStartCallback = onAppStart;
 		}
+		const current = this.lifecycle;
+		if (current.phase === 'stopping' && !(await this.finishesAlone(current))) return;
 		if (this.stopsOnSignals) this.releaseStopSignals ??= stopOnSignals(() => this.stopSession(SERVER_STOP_LIMITS));
 
 		return await this.bootServer();
+	}
+
+	/** Waits for the stop `running`, and tells whether no other `stop()` was called in that wait. */
+	private async finishesAlone(running: Extract<AppLifecycle, { phase: 'stopping' }>): Promise<boolean> {
+		const { stopCount } = this;
+		await running.finished;
+		return this.stopCount === stopCount;
 	}
 
 	/** Whether the process runs the app as its main module, so nothing else keeps it running. */
@@ -581,7 +611,10 @@ export class EcopagesApp implements AsyncDisposable {
 			await ready;
 			if (this.lifecycle === starting) this.lifecycle = { phase: 'ready', session };
 		} catch (error) {
-			if (this.lifecycle === starting) this.lifecycle = { phase: 'ready', session };
+			if (this.lifecycle === starting) {
+				this.lifecycle = { phase: 'ready', session };
+				if (!session.server) this.giveSignalsBack();
+			}
 			throw error;
 		}
 		return this.isActive(session) ? session.server : undefined;
@@ -608,10 +641,7 @@ export class EcopagesApp implements AsyncDisposable {
 			return this.isActive(session) ? session : undefined;
 		}
 		if (current.phase === 'stopping') {
-			const stopCount = this.stopCount;
-			await current.finished;
-			if (this.stopCount !== stopCount) return undefined;
-			return await this.getReadySession();
+			return (await this.finishesAlone(current)) ? await this.getReadySession() : undefined;
 		}
 
 		const ready = this.initializeSession();
@@ -624,7 +654,7 @@ export class EcopagesApp implements AsyncDisposable {
 			this.serverAdapter = session.adapter;
 			return session;
 		} catch (error) {
-			if (this.lifecycle === starting) this.lifecycle = { phase: 'stopped' };
+			if (this.lifecycle === starting) this.endFailedStartup();
 			throw error;
 		}
 	}
@@ -698,9 +728,20 @@ export class EcopagesApp implements AsyncDisposable {
 			errors.push(disposeError);
 		}
 		if (this.serverAdapter === session.adapter) this.serverAdapter = undefined;
-		if (this.lifecycle.phase === 'starting') this.lifecycle = { phase: 'stopped' };
+		if (this.lifecycle.phase === 'starting') this.endFailedStartup();
 		if (errors.length > 1) throw new AggregateError(errors, 'Server startup and cleanup failed');
 		throw error;
+	}
+
+	/** Gives the stop signals back to a program that goes on without the app, once the failed session is released. */
+	private endFailedStartup(): void {
+		this.lifecycle = { phase: 'failed' };
+		this.giveSignalsBack();
+	}
+
+	private giveSignalsBack(): void {
+		this.releaseStopSignals?.();
+		this.releaseStopSignals = undefined;
 	}
 
 	private logServerStarted(origin: string): void {
@@ -758,7 +799,7 @@ export class EcopagesApp implements AsyncDisposable {
 	 *
 	 * @remarks
 	 * It closes every open connection at once. With `force` set to `false`, open requests may first finish for up to 6
-	 * seconds, as they may on a stop signal. Page rebuilds get as long either way.
+	 * seconds, as they may on a stop signal. WebSocket hooks and page renders get as long either way.
 	 * During startup it waits for the step in flight, which then stops, and releases whatever that step created.
 	 *
 	 * It rejects when a step failed, or when the stop takes longer than 9 seconds. Whatever did not end by then goes on,
@@ -773,7 +814,6 @@ export class EcopagesApp implements AsyncDisposable {
 		const current = this.lifecycle;
 		if (current.phase === 'idle' || current.phase === 'stopped') return Promise.resolve();
 		if (current.phase === 'stopping') return current.stopped;
-		if (current.phase !== 'ready' && current.phase !== 'starting') return Promise.resolve();
 
 		const stop = new AppStop(limits);
 		const finished = Promise.resolve().then(() =>
@@ -785,28 +825,28 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private async disposeSession(
-		current: Extract<AppLifecycle, { phase: 'ready' | 'starting' }>,
+		current: Exclude<AppLifecycle, { phase: 'stopping' }>,
 		stop: AppStop,
 		drainResponsesForMs: number,
 	): Promise<void> {
-		const session =
-			current.phase === 'starting' ? await current.ready.catch(() => current.session) : current.session;
+		const claimed = 'session' in current ? current.session : undefined;
+		const session = current.phase === 'starting' ? await current.ready.catch(() => claimed) : claimed;
 
 		const server = session?.server;
 		if (server) {
 			session.server = undefined;
 			await stop.step('an open request', () => this.runtimeHost.stop(server, { drainResponsesForMs }));
+			await stop.waitForOpenWork('a WebSocket hook', waitForWebSocketHooks(server), stop.limits.hooksMs);
 		}
 		const { pageCache } = requireAppRuntime(this.appConfig);
-		await stop.waitForOpenWork('a page rebuild', pageCache?.waitForInFlightRegenerations());
+		await stop.waitForOpenWork('a page render', pageCache?.waitForRenders());
 		await stop.runCallbacks(this.stopCallbacks);
 		if (session) {
 			await stop.step('the teardown of the Integrations', () => session.adapter.dispose());
 			if (this.serverAdapter === session.adapter) this.serverAdapter = undefined;
 		}
 		this.lifecycle = { phase: 'stopped' };
-		this.releaseStopSignals?.();
-		this.releaseStopSignals = undefined;
+		this.giveSignalsBack();
 		stop.finish();
 	}
 
@@ -846,7 +886,7 @@ export class EcopagesApp implements AsyncDisposable {
 		try {
 			await this.stopSession(DEV_RESTART_STOP_LIMITS);
 		} catch (error) {
-			appLogger.error(`Failed to stop the development server before restart: ${describeStopFailure(error)}`);
+			appLogger.error(`Failed to stop the development server before restart: ${formatErrorChain(error)}`);
 		}
 		dev.exitForRestart();
 	}

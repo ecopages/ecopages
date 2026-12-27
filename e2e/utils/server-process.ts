@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readServedOrigin } from '../../packages/core/__fixtures__/served-origin.ts';
 
@@ -23,22 +23,65 @@ export const anyPortEnv = {
 } as const;
 
 /**
- * Returns a port on 127.0.0.1 that was free a moment ago, for a server whose port must be known before it starts, such
- * as `ecopages dev`, which restarts on the same port. Any other server takes {@link anyPortEnv}.
+ * The ports {@link reservePort} picks from.
  *
  * @remarks
- * Another process can take the port before the server binds it. The server then exits, but until it does the other
+ * They lie below the ports the OS gives to outgoing connections and to listeners on port 0 (from 32768 on Linux, from
+ * 49152 on macOS and Windows), so no connection of another process takes one between the check and the bind.
+ */
+const RESERVED_PORTS = { first: 20_000, end: 32_000 } as const;
+/** How many of {@link RESERVED_PORTS} belong to one test worker. */
+const PORTS_PER_WORKER = 200;
+
+let nextPortOffset = Math.floor(Math.random() * PORTS_PER_WORKER);
+
+/** The first port of this worker's block, by the number Playwright or Vitest gives each worker that runs at once. */
+function firstPortOfWorker(): number {
+	const worker = Number(process.env.TEST_PARALLEL_INDEX ?? process.env.VITEST_POOL_ID ?? 0);
+	const blocks = (RESERVED_PORTS.end - RESERVED_PORTS.first) / PORTS_PER_WORKER;
+	return RESERVED_PORTS.first + (worker % blocks) * PORTS_PER_WORKER;
+}
+
+/** Whether a server can listen on `port` of `address`; a host without that address has nothing that takes it. */
+function canListen(port: number, address: string): Promise<boolean> {
+	return new Promise((resolve, reject) => {
+		const probe = createServer();
+		probe.once('error', (error: NodeJS.ErrnoException) => {
+			if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(false);
+			else if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') resolve(true);
+			else reject(error);
+		});
+		probe.listen({ port, host: address, ipv6Only: true }, () => probe.close(() => resolve(true)));
+	});
+}
+
+/**
+ * Whether `port` is free on both loopback addresses.
+ *
+ * @remarks
+ * A server on `localhost` binds whichever of the two the host name resolves to first.
+ */
+export async function isPortFree(port: number): Promise<boolean> {
+	return (await canListen(port, '127.0.0.1')) && (await canListen(port, '::1'));
+}
+
+/**
+ * Returns a port that was free on `127.0.0.1` and `::1` a moment ago, for a server whose port must be known before it
+ * starts, such as `ecopages dev`, which restarts on the same port. Any other server takes {@link anyPortEnv}.
+ *
+ * @remarks
+ * Workers of one run pick from separate blocks, and a worker gets each port of its block once before any of them again.
+ * Another process can still take the port before the server binds it. The server then exits, but until it does the other
  * process answers, so wait with {@link waitForServedOrigin} before the first request.
  */
 export async function reservePort(): Promise<number> {
-	const probe = createServer();
-	await new Promise<void>((resolve, reject) => {
-		probe.once('error', reject);
-		probe.listen(0, '127.0.0.1', resolve);
-	});
-	const { port } = probe.address() as AddressInfo;
-	await new Promise<void>((resolve) => probe.close(() => resolve()));
-	return port;
+	const first = firstPortOfWorker();
+	for (let attempt = 0; attempt < PORTS_PER_WORKER; attempt += 1) {
+		const port = first + nextPortOffset;
+		nextPortOffset = (nextPortOffset + 1) % PORTS_PER_WORKER;
+		if (await isPortFree(port)) return port;
+	}
+	throw new Error(`No port from ${first} to ${first + PORTS_PER_WORKER - 1} is free.`);
 }
 
 /** A spawned server process and everything it printed so far. */
@@ -119,13 +162,27 @@ export async function waitUntil<T>(
 	}
 }
 
+/** What `ecopages dev` logs when the server it runs failed; it then stays alive and waits for a file change. */
+const FAILED_DEV_START = /The development server exited with code \d+/u;
+
 /**
  * Waits until the server logs the origin it listens on, and returns that origin.
  *
- * @throws When `server` ends first, or the deadline passes, with the server's output.
+ * @throws When `server` ends first, `ecopages dev` reports a failed start, or the deadline passes, with the server's
+ * output.
  */
 export function waitForServedOrigin(server: ServerProcess, options?: WaitOptions): Promise<string> {
-	return waitUntil(server, 'the server to log its origin', () => readServedOrigin(server.output()), options);
+	return waitUntil(
+		server,
+		'the server to log its origin',
+		async () => {
+			const origin = readServedOrigin(server.output());
+			if (origin !== undefined || !FAILED_DEV_START.test(server.output())) return origin;
+			await Promise.race([server.ended, sleep(EXIT_FLUSH_MS)]);
+			throw new Error(`The development server failed to start.\n${server.output()}`);
+		},
+		options,
+	);
 }
 
 export type WaitForResponseOptions = WaitOptions & {

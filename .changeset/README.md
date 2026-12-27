@@ -27,7 +27,7 @@ These files must name the same production line. Editing only this README does no
 | [`config.json`](./config.json) `baseBranch`                                            | Branch Changesets diffs against when assembling a release.                                           |
 | [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) `on.push.branches` | Pushes that run versioning and publish. Production is `main`; canaries are dispatched by hand.       |
 | `pnpm run changeset:version`                                                           | Version Packages command: `changeset version`, then sync root `package.json` to the CLI version.     |
-| [`pre.json`](./pre.json)                                                               | Present in pre mode (`mode: pre`) or while exiting it (`mode: exit`). Delete after a stable version. |
+| `pre.json`                                                                             | Present in pre mode (`mode: pre`) or while exiting it (`mode: exit`). Delete after a stable version. |
 
 ## Canary builds
 

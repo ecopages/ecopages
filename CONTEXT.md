@@ -28,7 +28,7 @@ The outermost document shell component that wraps the entire page (the `<html>` 
 _Avoid_: Root, app shell
 
 **Integration**:
-A plugin that owns rendering for a file type (e.g., React, KitaJS, Lit, MDX). Each Integration declares a file extension, provides a renderer, and owns its hydration strategy.
+A plugin that owns rendering for a file type (e.g., React, Solid, KitaJS, Lit, MDX). Each Integration declares a file extension, provides a renderer, and owns its hydration strategy.
 _Avoid_: Plugin, adapter, template language
 
 **Processor**:
@@ -64,7 +64,7 @@ A Page authored as a plain `.html` file under `src/pages/`, rendered inside the 
 _Avoid_: Static HTML file, HTML template
 
 **Filesystem Route**:
-A route automatically discovered by scanning the pages directory. Files follow conventions (e.g., `pages/about.tsx` becomes `/about`, `pages/blog/[slug].tsx` becomes `/blog/[slug]`). Its role is `page` for a Page file, `endpoint` for an Endpoint and `file` for a Generated File. A **Role Suffix** (`.server`, `.script`) or a **Private File** is not a Filesystem Route.
+A route automatically discovered by scanning the pages directory. Files follow conventions (e.g., `pages/about.tsx` becomes `/about/`, `pages/blog/[slug].tsx` becomes `/blog/[slug]/`); a Page's URL ends in a slash, an Endpoint's and a Generated File's do not. Its role is `page` for a Page file, `endpoint` for an Endpoint and `file` for a Generated File. A **Role Suffix** (`.server`, `.script`) or a **Private File** is not a Filesystem Route.
 _Avoid_: Automatic route, file-based route
 
 **Endpoint**:
@@ -108,7 +108,7 @@ The canonical route pattern declared by a Page, Endpoint or Generated File, befo
 _Avoid_: Route path, abstract route
 
 **Static Path Expansion**:
-One concrete URL path derived from a dynamic Template Route via the Page's `paths` hook. For example, `/blog/hello-world` is a Static Path Expansion of `/blog/[slug]`.
+One concrete URL path derived from a dynamic Template Route via the `paths` hook of a Page or a Generated File. For example, `/blog/hello-world` is a Static Path Expansion of `/blog/[slug]`.
 _Avoid_: Concrete route, generated route
 
 **Params**:
@@ -137,6 +137,10 @@ _Avoid_: Boundary, cross-integration child
 **Foreign Subtree**:
 The rendered result of a Foreign Child and any of its descendants that must be resolved by the owning Integration before control returns to the current Integration.
 _Avoid_: Cross-integration boundary
+
+**Foreign Boundary**:
+What an Integration that hydrates renders in the browser where the server placed a Foreign Subtree: an element that keeps the server HTML, since the Integration cannot render the Foreign Child itself.
+_Avoid_: Placeholder, foreign stub (the build module that makes boundaries)
 
 **Page Browser Graph**:
 The browser-reachable module graph derived from one Page and its lazy browser entries. It determines which browser code, chunks, and shared runtime code are emitted for that Page.
@@ -195,7 +199,7 @@ _Avoid_: base URL (the origin), mount path
 - **Explicit Routes** may also register non-page handlers such as `app.get()` handlers
 - An imported view becomes a **View Reference**: `ctx.render`, `ctx.renderPartial`, `app.static`, and error pages resolve it at render time
 - **Filesystem Routes** are classified as exact, dynamic, or catch-all based on file naming conventions, and carry the role `page`, `endpoint` or `file`; one route belongs to one file, whatever the roles and parameter names
-- Only `page` **Filesystem Routes** are rendered at **Build-Time Rendering**, produce **Static Path Expansions**, or appear in the **Sitemap**
+- Only `page` **Filesystem Routes** are rendered at **Build-Time Rendering** or appear in the **Sitemap**; `page` and `file` routes can produce **Static Path Expansions**
 - A **Route Registry** owns the canonical set of **Filesystem Routes** for one application and supports reload during development
 - Each **Filesystem Route** is stored as one **Template Route**; dynamic routes may also produce **Static Path Expansions** for build-time rendering
 - Every **Page** has a **Cache Strategy** (default: `'static'`)
@@ -216,7 +220,7 @@ _Avoid_: base URL (the origin), mount path
 
 ## Flagged ambiguities
 
-- "static" historically refers to "no server needed," but in ecopages it means "cached forever at build time." A **Static Page** may run on a server during **Request-Time Rendering** of other pages; it just uses pre-computed HTML. Resolved: use "Static Page" (cache strategy) not "static site" (deployment model) to avoid confusion.
+- "static" historically refers to "no server needed," but in Ecopages it means "rendered at build time and reused until the next deploy." A **Static Page** may run on a server during **Request-Time Rendering** of other pages; it just uses pre-computed HTML. Resolved: use "Static Page" (cache strategy) not "static site" (deployment model) to avoid confusion.
 - "rendering" can mean the act of converting a Component to HTML, or the runtime service that does it. Resolved: "rendering" is the act; "renderer" or "rendering service" is the service.
 - Component, Layout, Page, Html all have the same underlying type shape. Resolved: they are four distinct **component roles**, not four different types. The role determines what semantic contract the component fulfills (e.g., a Layout receives `children` and context; a Component does not).
 

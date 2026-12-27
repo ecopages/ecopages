@@ -13,7 +13,7 @@ import type {
 export function assertNoRemovedModules(file: string, dependencies: object | undefined): void {
 	if (dependencies && 'modules' in dependencies) {
 		throw new Error(
-			`[ecopages] ${file}: \`dependencies.modules\` was removed. Load a package in the browser from a Browser Script (\`scripts: ['./name.script.ts']\` that imports it), and set \`explicitGraph\` or configure a router for React Page hydration.`,
+			`[ecopages] ${file}: \`dependencies.modules\` was removed. Load a package in the browser from a Browser Script (\`scripts: ['./name.script.ts']\` that imports it), and set \`hydratePages: true\` or a \`router\` on \`reactPlugin()\` for React Page hydration.`,
 		);
 	}
 }

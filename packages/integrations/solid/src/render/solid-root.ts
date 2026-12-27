@@ -1,0 +1,142 @@
+import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
+import {
+	type ComponentRenderInput,
+	findLostInJson,
+	type IntegrationRuntimeContext,
+	isDevelopmentRuntime,
+} from '@ecopages/core/integration';
+import { createComponent, NoHydration } from '@solidjs/web';
+import { renderPart } from '../compose-view.ts';
+import { isRootOfDocument, resolveRootModuleUrl } from '../root/root-assets.ts';
+import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
+import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
+
+type AppConfig = IntegrationRuntimeContext['appConfig'];
+
+/** A Page the renderer composed with its Layouts: the root names the Page, not the composition around it. */
+export type ComposedPageRoot = { page: EcoComponent; payload: RootPayload };
+
+/** A view to render, and the markup around it: the root element of a view the browser hydrates. */
+export type PreparedView = {
+	view: () => unknown;
+	open: string;
+	close: string;
+	hydrates: boolean;
+	/** Whether the root element is an Island Host. */
+	isIsland?: true;
+};
+
+/**
+ * Fails a root whose props the browser would not get as the server had them: a declared Island always, another root in
+ * development.
+ *
+ * @remarks
+ * Production does not look through the props of every request: it hydrates with what JSON keeps of them.
+ */
+function assertPropsReachBrowser(component: EcoComponent, { props, layouts = [] }: RootPayload): void {
+	if (!component.config?.island && !isDevelopmentRuntime()) return;
+	const { identity, layouts: layoutComponents = [] } = component.config ?? {};
+	const parts = [
+		{ props, file: identity?.file },
+		...layouts.map((layoutProps, index) => ({
+			props: layoutProps,
+			file: layoutComponents[index]?.config?.identity?.file,
+		})),
+	];
+	for (const part of parts) {
+		const lost = findLostInJson(part.props, 'props');
+		if (!lost) continue;
+		throw new Error(
+			`[ecopages] ${part.file ?? 'A Solid component'} got ${lost.what} as ${lost.path}, which JSON does not keep, so the browser would hydrate with other props than the server rendered. Pass strings, finite numbers, booleans, null, and plain objects or arrays of them.`,
+		);
+	}
+}
+
+/** Children another Integration rendered, or none. */
+function readServerChildren({ props, children }: ComponentRenderInput): string | undefined {
+	const value = children ?? props.children;
+	return value === undefined || value === null ? undefined : String(value);
+}
+
+/** A view the browser never renders. */
+function prepareStatic(input: ComponentRenderInput): PreparedView {
+	const children = readServerChildren(input);
+	const part = { component: input.component, props: input.props };
+	const view = () =>
+		createComponent(NoHydration, {
+			get children() {
+				return renderPart(part, children === undefined ? undefined : () => markup(children)) as never;
+			},
+		});
+	return { view, open: '', close: '', hydrates: false };
+}
+
+/** A Component another Integration rendered around: its children come as HTML, and the browser keeps them. */
+function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'payload'>): PreparedView {
+	const { children: _, ...props } = input.props;
+	const children = readServerChildren(input);
+	const hasChildren = children !== undefined;
+	const readChildren = hasChildren ? () => foreignSubtree(children) : undefined;
+	const payload: RootPayload = { props, ...(hasChildren && { hasChildren }) };
+	const { island } = input.component.config ?? {};
+	return {
+		isIsland: true,
+		hydrates: true,
+		view: () => renderPart({ component: input.component, props }, readChildren),
+		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
+	};
+}
+
+/**
+ * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
+ *
+ * @remarks
+ * The production build has no module for a Component that no document of the app shows as an island, such as one only
+ * `ctx.renderPartial` renders. The dev server has one for every file, so there such a Component gets a root, but takes
+ * any prop, as in production.
+ */
+async function prepareComponent(
+	app: AppConfig,
+	input: ComponentRenderInput,
+	{ file, id: componentId }: ComponentIdentity,
+	renderId: string,
+): Promise<PreparedView> {
+	const { component } = input;
+	const { children: _, ...props } = input.props;
+	const moduleUrl = await resolveRootModuleUrl(app, file);
+	if (component.config?.island || isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
+	return moduleUrl ? prepareIsland(input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
+}
+
+/**
+ * Prepares what one render of the document needs.
+ *
+ * @remarks
+ * A Layout or Html template that is not in one render with the Page is static.
+ *
+ * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
+ * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
+ * see {@link assertPropsReachBrowser}.
+ */
+export async function prepareView(
+	app: AppConfig,
+	input: ComponentRenderInput,
+	renderId: string,
+	{ composed, hydratePages }: { composed?: ComposedPageRoot; hydratePages: boolean },
+): Promise<PreparedView> {
+	const component = composed?.page ?? input.component;
+	const identity = component.config?.identity;
+	if (!identity) return prepareStatic(input);
+	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
+	if (input.documentPart !== 'page' || !hydratePages) return prepareStatic(input);
+	const { file, id: componentId } = identity;
+	const moduleUrl = await resolveRootModuleUrl(app, file);
+	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);
+	const payload = composed?.payload ?? { props: input.props };
+	assertPropsReachBrowser(component, payload);
+	return {
+		hydrates: true,
+		view: () => renderPart({ component: input.component, props: input.props }),
+		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }),
+	};
+}

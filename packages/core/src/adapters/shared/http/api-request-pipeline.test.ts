@@ -7,7 +7,8 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
 import { NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
 import { defineGet } from './define-api-handler.ts';
-import { createMiddleware } from '../../../middleware/create-middleware.ts';
+import { createGuard, createMiddleware } from '../../../middleware/create-middleware.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import { ApiRequestPipeline, compileApiRoutes } from './api-request-pipeline.ts';
 import { createRequestPath } from '../../../router/server/request-path.ts';
 
@@ -181,6 +182,24 @@ describe('ApiRequestPipeline', () => {
 		expect(handled).toBe(0);
 	});
 
+	it.each([401, 403])('answers with the %i of a guard and does not run the handler', async (status) => {
+		const handler = vi.fn(() => new Response('secret'));
+		const guard = createGuard((_ctx, next) => {
+			if (status === 401) throw HttpError.Unauthorized();
+			if (status === 403) return new Response(null, { status });
+			return next();
+		});
+		const response = await tryHandle(
+			createPipeline(),
+			new Request('http://localhost/api/secret'),
+			compileApiRoutes([{ path: '/api/secret', method: 'GET', middleware: [guard], handler }]),
+			undefined,
+		);
+
+		expect(response!.status).toBe(status);
+		expect(handler).not.toHaveBeenCalled();
+	});
+
 	it('selects the more specific literal route when dynamic and literal routes overlap', async () => {
 		const response = await tryHandle(
 			createPipeline(),
@@ -194,6 +213,21 @@ describe('ApiRequestPipeline', () => {
 
 		expect(response?.status).toBe(200);
 		expect(await response?.text()).toBe('literal');
+	});
+
+	it('keeps registration order for routes of the same shape', async () => {
+		const response = await tryHandle(
+			createPipeline(),
+			new Request('http://localhost/files/a/b'),
+			compileApiRoutes([
+				{ path: '/:org/*', method: 'GET', handler: () => new Response('looser') },
+				{ path: '/files/*', method: 'GET', handler: () => new Response('first') },
+				{ path: '/files/[...path]', method: 'GET', handler: () => new Response('second') },
+			]),
+			undefined,
+		);
+
+		expect(await response?.text()).toBe('first');
 	});
 
 	it('runs a route with a suffixed param only for its suffix, before the bare param route', async () => {

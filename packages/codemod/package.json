@@ -13,6 +13,10 @@
 			"import": "./src/transforms/migrate-data-hooks.ts",
 			"types": "./src/transforms/migrate-data-hooks.ts"
 		},
+		"./migrate-image-imports": {
+			"import": "./src/transforms/migrate-image-imports.ts",
+			"types": "./src/transforms/migrate-image-imports.ts"
+		},
 		"./migrate-middleware-locals": {
 			"import": "./src/transforms/migrate-middleware-locals.ts",
 			"types": "./src/transforms/migrate-middleware-locals.ts"

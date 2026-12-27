@@ -38,7 +38,7 @@ import {
 	type WorkspaceDependencyManifest,
 } from './package-utils.ts';
 
-type PackageManifest = WorkspaceDependencyManifest & {
+export type PackageManifest = WorkspaceDependencyManifest & {
 	private?: boolean;
 	files?: string[];
 	main?: string;
@@ -94,13 +94,23 @@ function collectManifestPaths(value: unknown, output: Set<string>): void {
 	}
 }
 
+/** Whether `fixture` or `fixtures` is a word of a path, such as `host.fixture.ts`, `nav.fixture.css` or `fixtures/`. */
+function isFixture(relativePath: string): boolean {
+	return /(^|[./_-])fixtures?([./_-]|$)/i.test(relativePath);
+}
+
+export function findFixtureFiles(files: readonly string[]): string[] {
+	return files.filter(isFixture);
+}
+
 /**
  * Matches test-only paths that must never reach `dist`.
  *
  * @remarks
  * A file is test-only when `test` or `spec` is a dot-separated name segment, optionally with a
  * `-suffix`, such as `.test.ts`, `.test.browser.ts`, `.test-helpers.ts` or `.test-fixtures.ts`. These
- * files import `vitest`, which is not a dependency of any published package.
+ * files import `vitest`, which is not a dependency of any published package. A fixture is test-only
+ * too ({@link isFixture}).
  */
 function isTestLike(relativePath: string): boolean {
 	return (
@@ -108,6 +118,7 @@ function isTestLike(relativePath: string): boolean {
 		relativePath.includes('/__screenshots__/') ||
 		relativePath.includes('/test/') ||
 		relativePath.includes('/__tests__/') ||
+		isFixture(relativePath) ||
 		/\.(test|spec)(-[^./]+)?\.[^/]+$/i.test(relativePath)
 	);
 }
@@ -173,9 +184,9 @@ function collectPackageRoots(packageDir: string, manifest: PackageManifest): str
  * specifiers, and everything else is treated as a static asset. Test-like paths are
  * excluded even if they sit under an exported directory.
  */
-function scanPackageFiles(
+export function scanPackageFiles(
 	packageDir: string,
-	roots: string[],
+	manifest: PackageManifest,
 ): {
 	codeFiles: string[];
 	declarationFiles: string[];
@@ -216,7 +227,7 @@ function scanPackageFiles(
 		assetFiles.add(absolutePath);
 	};
 
-	for (const root of roots) {
+	for (const root of collectPackageRoots(packageDir, manifest)) {
 		visit(root);
 	}
 
@@ -617,16 +628,19 @@ function validatePackedFiles(distDir: string): void {
 }
 
 /**
- * Collects statically named module dependencies from emitted JavaScript.
+ * Collects statically named module dependencies of a source or of emitted JavaScript.
  *
  * @remarks
  * Parsing with TypeScript ignores import-like text inside comments and generated source strings. It
  * collects static imports and exports plus dynamic imports with string literal targets. Computed
  * dynamic imports cannot be resolved at build time.
  */
-function collectModuleSpecifiers(file: string, source: string): string[] {
+export function collectModuleSpecifiers(file: string, source: string): string[] {
 	const specifiers = new Set<string>();
-	using parsed = compiler.createSourceFile(file, source, { scriptKind: ScriptKind.JS });
+	const extension = path.extname(file);
+	const scriptKind =
+		extension === '.tsx' ? ScriptKind.TSX : tsSourceExtensions.has(extension) ? ScriptKind.TS : ScriptKind.JS;
+	using parsed = compiler.createSourceFile(file, source, { scriptKind });
 	const collectSpecifiers = (node: Node): void => {
 		if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier) {
 			if (isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
@@ -651,10 +665,39 @@ export function findUnresolvedRelativeImports(file: string, source: string, pack
 	return [...unresolved];
 }
 
+/**
+ * Fails the build when a fixture reached `dist`, as one that published code imports would.
+ */
+function validateNoFixtures(distDir: string): void {
+	const offenders = findFixtureFiles(readdirSync(distDir, { recursive: true, encoding: 'utf8' }).map(toPosix));
+	if (offenders.length > 0) {
+		throw new Error(
+			`${toPosix(path.relative(repoRoot, distDir))} would publish fixtures: ${offenders.join(', ')}.`,
+		);
+	}
+}
+
 export function findTestRunnerImports(file: string, source: string): string[] {
 	return collectModuleSpecifiers(file, source).filter(
 		(specifier) => specifier === 'vitest' || specifier.startsWith('vitest/'),
 	);
+}
+
+/**
+ * Lists the handwritten `.d.ts` files whose published name a TypeScript source needs for its own declarations.
+ *
+ * @remarks
+ * `env.ts` emits `env.d.ts`, so a handwritten `env.d.ts` beside it replaces those declarations. TypeScript shows no
+ * error in an app with `skipLibCheck`: every type that comes from the source is `any`. A handwritten file beside a
+ * JavaScript source is no clash, since that source emits none.
+ */
+export function findDeclarationClashes(codeFiles: readonly string[], declarationFiles: readonly string[]): string[] {
+	const emitted = new Set(
+		codeFiles
+			.filter((file) => tsSourceExtensions.has(path.extname(file)))
+			.map((file) => file.replace(/\.tsx?$/u, '.d.ts')),
+	);
+	return declarationFiles.filter((file) => emitted.has(file));
 }
 
 /**
@@ -851,19 +894,8 @@ function transpileJavaScriptSource(sourceFile: string, source: string, compilerO
  * through the changesets `fixed` group, so the consuming package version is the
  * dependency version.
  */
-/**
- * Drops `./internal/*` subpaths, which only workspace packages and tests may import.
- */
-function omitInternalExports(exportsField: unknown): unknown {
-	if (!isRecord(exportsField) || isConditionalExportObject(exportsField)) {
-		return exportsField;
-	}
-
-	return Object.fromEntries(Object.entries(exportsField).filter(([key]) => !key.startsWith('./internal/')));
-}
-
 export function createDistManifest(manifest: PackageManifest, version: string): PackageManifest {
-	const rewrittenExports = normalizeExportTarget(rewriteExportMap(omitInternalExports(manifest.exports)));
+	const rewrittenExports = normalizeExportTarget(rewriteExportMap(manifest.exports));
 	const distManifest: PackageManifest = {
 		...manifest,
 		version,
@@ -979,8 +1011,13 @@ async function buildPackage(packageDir: string): Promise<void> {
 		execFileSync('pnpm', ['run', 'build'], { cwd: packageDir, stdio: 'inherit' });
 	}
 
-	const roots = collectPackageRoots(packageDir, manifest);
-	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, roots);
+	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, manifest);
+	const clashes = findDeclarationClashes(codeFiles, declarationFiles).map((file) => path.relative(packageDir, file));
+	if (clashes.length > 0) {
+		throw new Error(
+			`${manifest.name} would publish ${clashes.join(', ')} in place of the declarations of the source beside it. Rename one of the two.`,
+		);
+	}
 	const distDir = path.join(packageDir, 'dist');
 
 	console.log(`Building ${manifest.name} (${codeFiles.length} files)...`);
@@ -1006,6 +1043,7 @@ async function buildPackage(packageDir: string): Promise<void> {
 	writeTextFile(path.join(distDir, 'package.json'), `${JSON.stringify(distManifest, null, 2)}\n`);
 	validatePackedFiles(distDir);
 	validateNoTestRunnerImports(distDir);
+	validateNoFixtures(distDir);
 
 	console.log(`Built ${manifest.name} -> ${toPosix(path.relative(repoRoot, distDir))}`);
 }

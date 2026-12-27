@@ -3,11 +3,11 @@ import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
 export type NavigationLifecycleEvent =
 	(typeof ECO_NAVIGATION_LIFECYCLE_EVENTS)[keyof typeof ECO_NAVIGATION_LIFECYCLE_EVENTS];
 
-type NavigationListener = () => void;
+type NavigationListener = (event: Event) => void;
 
 type EventSubscription = {
 	listeners: Set<NavigationListener>;
-	dispatch: () => void;
+	dispatch: (event: Event) => void;
 };
 
 const subscriptionsByDocument = new WeakMap<Document, Map<NavigationLifecycleEvent, EventSubscription>>();
@@ -33,9 +33,9 @@ export function subscribeToNavigationEvents(
 		let subscription = subscriptions.get(event);
 		if (!subscription) {
 			const listeners = new Set<NavigationListener>();
-			const dispatch = () => {
+			const dispatch = (event: Event) => {
 				for (const subscriber of [...listeners]) {
-					subscriber();
+					subscriber(event);
 				}
 			};
 			subscription = { listeners, dispatch };

@@ -2,6 +2,7 @@
  * Unit tests for PageCacheService
  */
 
+import { HttpError } from '../errors/http-error.ts';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { appLogger } from '../global/app-logger.ts';
@@ -99,7 +100,7 @@ describe('PageCacheService', () => {
 			});
 
 			const result = await service.getOrCreate('/product', renderFn);
-			await service.waitForInFlightRegenerations();
+			await service.waitForRenders();
 
 			expect(result.status).toBe('stale');
 			expect(await service.invalidateByTags(['product:old'])).toBe(0);
@@ -156,7 +157,46 @@ describe('PageCacheService', () => {
 			expect(await store.get('/dedup-page')).toMatchObject({ html: '<html>v1</html>' });
 		});
 
-		test('waitForInFlightRegenerations settles when a regeneration fails', async () => {
+		test.each([
+			['a redirect', () => new Response(null, { status: 307 }), false],
+			['a 404', () => HttpError.NotFound(), false],
+			['a failure', () => new Error('database down'), true],
+		])('after %s, a stale page answers as it should', async (_what, createThrown, keeps) => {
+			const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			await store.set('/order', {
+				html: '<html>stale</html>',
+				createdAt: Date.now() - 120000,
+				revalidateAfter: Date.now() - 60000,
+				tags: [],
+				strategy: { revalidate: 60 },
+			});
+			const thrown = createThrown();
+			const render = () => Promise.reject(thrown);
+
+			expect((await service.getOrCreate('/order', render)).html).toBe('<html>stale</html>');
+			await service.waitForRenders();
+			if (keeps) expect((await service.getOrCreate('/order', render)).status).toBe('stale');
+			else await expect(service.getOrCreate('/order', render)).rejects.toBe(thrown);
+			await service.waitForRenders();
+			expect(errorSpy).toHaveBeenCalledTimes(keeps ? 2 : 0);
+			errorSpy.mockRestore();
+		});
+
+		test('waitForRenders waits for a render that visitors share, also when it fails', async () => {
+			const rendered = Promise.withResolvers<{ html: string; strategy: 'static' }>();
+			const visitors = [1, 2].map(() => service.getOrCreate('/shared', () => rendered.promise));
+			const settled = vi.fn();
+
+			const waiting = service.waitForRenders().then(settled);
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(settled).not.toHaveBeenCalled();
+
+			rendered.reject(new Error('render failed'));
+			await waiting;
+			for (const visitor of visitors) await expect(visitor).rejects.toThrow('render failed');
+		});
+
+		test('waitForRenders settles when a regeneration fails', async () => {
 			const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 			const revalidateStrategy = { revalidate: 60 };
 			await store.set('/failing-regen', {
@@ -174,7 +214,7 @@ describe('PageCacheService', () => {
 			const stale = await service.getOrCreate('/failing-regen', () => renderResult);
 			expect(stale.status).toBe('stale');
 
-			const waiting = service.waitForInFlightRegenerations();
+			const waiting = service.waitForRenders();
 			failRender(new Error('regenerate failed'));
 			await expect(waiting).resolves.toBeUndefined();
 

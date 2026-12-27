@@ -17,7 +17,7 @@ import { addToCartTool, selectVariantTool } from '@/lib/webmcp/definitions';
  * @remarks
  * The header count moves by the added quantity at once and then takes the server's total; a refused or failed
  * request takes the change back and a toast says why. A shopper's addition opens the drawer, whose Review order
- * button leads to the order page. An agent's addition, or one made before the drawer's lazy script has loaded,
+ * button leads to the order page. An agent's addition, or one made on a page whose drawer script did not load,
  * shows a toast instead. The agent tools reach the same `add` and
  * `selectVariant` methods the form uses, and return only once the page shows the change.
  */

@@ -3,7 +3,6 @@ import { RuiFeed, RuiFeedArticle } from '@ecopages/radiant-ui/feed';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { entries } from 'ecopages:content/posts';
-import { resolvePostImage } from '@/content/post-image';
 import { BaseLayout } from '@/layouts/base-layout';
 import './index.css';
 
@@ -30,13 +29,7 @@ export default eco.page({
 					>
 						<a href={withBasePath(`/posts/${encodeURIComponent(post.slug)}/`)} class="post-card-link">
 							<div class="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
-								<EcoImage
-									{...resolvePostImage(post.image)}
-									alt={post.title}
-									width={200}
-									height={140}
-									unstyled
-								/>
+								<EcoImage src={post.image} alt={post.title} width={200} height={140} />
 							</div>
 							<div class="post-card-content">
 								<h2>{post.title}</h2>

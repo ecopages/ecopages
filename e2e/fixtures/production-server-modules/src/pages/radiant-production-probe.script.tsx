@@ -10,9 +10,9 @@ if (HelloSsrDefault !== HelloSsr) {
 }
 
 const layoutEvaluations = countEvaluations('lit-layout');
-if (LitPage.config.layouts?.[0] !== LitLayout || layoutEvaluations > 1) {
+if (LitPage.config?.layouts?.[0] !== LitLayout || layoutEvaluations > 1) {
 	throw new Error(
-		`The SSR script did not reuse the collected Lit Page and layout module instances (layout match: ${LitPage.config.layouts?.[0] === LitLayout}, layout evaluations: ${layoutEvaluations}).`,
+		`The SSR script did not reuse the collected Lit Page and layout module instances (layout match: ${LitPage.config?.layouts?.[0] === LitLayout}, layout evaluations: ${layoutEvaluations}).`,
 	);
 }
 

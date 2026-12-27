@@ -308,10 +308,15 @@ export class NodeHttpRequestBridge {
 	 * A body can fail with the same codes as a lost client, as when its upstream resets the connection. The response
 	 * tells them apart: it is destroyed before the body when the client left, and after it when the body failed.
 	 *
+	 * `Response.error()` has status 0, which Node refuses with an error the caller can answer and Bun with one that
+	 * stops the process, so it is refused before it reaches either.
+	 *
 	 * An error response sent before Node has received the complete upload closes
 	 * the connection. A client can then send its next request on a fresh socket.
 	 */
 	public async sendNodeResponse(res: ServerResponse, response: Response): Promise<void> {
+		if (response.status === 0)
+			throw new TypeError('A handler returned Response.error(), which has no HTTP status.');
 		res.statusCode = response.status;
 
 		response.headers.forEach((value, key) => {

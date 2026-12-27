@@ -1,0 +1,87 @@
+import { eco } from '@ecopages/core';
+import { EcoImage } from '@ecopages/image-processor/component/html';
+import { kitaKamakuraPng } from 'ecopages:images';
+import { BaseLayout } from '@/layouts/base-layout';
+import { getPageTestId } from '@/data/primary-links';
+
+export default eco.page({
+	layout: BaseLayout,
+	metadata: () => ({
+		title: 'Image Processor Lab',
+		description: 'Responsive image variants, layout modes, and view transitions in the kitchen sink.',
+	}),
+	render: () => (
+		<div class="page" data-testid={getPageTestId('/images')}>
+			<header class="page-header">
+				<h1 class="page-title">Images</h1>
+				<p class="page-lead">
+					The image processor renders one source file, <span class="font-mono">kita-kamakura.png</span>, as
+					static variants and as constrained and full-width layouts.
+				</p>
+			</header>
+
+			<section class="grid gap-6 lg:grid-cols-3">
+				<div class="card space-y-3">
+					<p class="label">Static variant sm</p>
+					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura small variant" staticVariant="sm" />
+				</div>
+				<div class="card space-y-3">
+					<p class="label">Static variant md</p>
+					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura medium variant" staticVariant="md" />
+				</div>
+				<div class="card space-y-3">
+					<p class="label">Static variant lg</p>
+					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura large variant" staticVariant="lg" />
+				</div>
+			</section>
+
+			<section class="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
+				<div class="card space-y-3">
+					<p class="label">Constrained layout</p>
+					<EcoImage
+						{...kitaKamakuraPng}
+						alt="Kita Kamakura constrained"
+						layout="constrained"
+						width={420}
+						class="rounded-md"
+					/>
+				</div>
+				<div class="card space-y-3">
+					<p class="label">Full-width layout</p>
+					<EcoImage
+						{...kitaKamakuraPng}
+						alt="Kita Kamakura full width"
+						layout="full-width"
+						height={420}
+						data-view-transition="kitchen-sink-kamakura"
+					/>
+					<p class="page-lead">
+						This image carries a stable <span class="font-mono">data-view-transition</span> key so the
+						browser router can animate it between routes when another page reuses the same asset.
+					</p>
+				</div>
+			</section>
+
+			<section class="page-section">
+				<h2 class="section-title">Render notes</h2>
+				<ul class="max-w-2xl space-y-2 text-sm leading-6 text-muted">
+					<li>
+						Imports from <span class="font-mono">ecopages:images</span> resolve in each module that imports
+						them.
+					</li>
+					<li>
+						The same source asset can be rendered in Kita pages and React routes through the matching
+						EcoImage component.
+					</li>
+					<li>
+						Open the{' '}
+						<a class="text-link" href="/transitions/">
+							transition lab
+						</a>{' '}
+						to see this image animate between a compact card and a wide hero layout.
+					</li>
+				</ul>
+			</section>
+		</div>
+	),
+});

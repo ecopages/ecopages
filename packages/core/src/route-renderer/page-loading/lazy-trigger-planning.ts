@@ -19,15 +19,15 @@ export type ResolvedLazyGroup = {
  * Creates a stable grouping key for a lazy trigger declaration.
  */
 export function getLazyTriggerKey(lazy: DependencyLazyTrigger): string {
-	if ('on:idle' in lazy) {
+	if (lazy['on:idle'] !== undefined) {
 		return 'on:idle';
 	}
 
-	if ('on:interaction' in lazy) {
+	if (lazy['on:interaction'] !== undefined) {
 		return `on:interaction:${lazy['on:interaction']}`;
 	}
 
-	if ('on:visible' in lazy) {
+	if (lazy['on:visible'] !== undefined) {
 		const value = lazy['on:visible'];
 		return `on:visible:${value === true ? 'true' : value}`;
 	}
@@ -57,13 +57,13 @@ export function buildResolvedLazyTriggers(
 	const rules: LazyTriggerRule[] = groups.map((group) => {
 		const { scripts, lazy } = group;
 
-		if ('on:idle' in lazy) {
+		if (lazy['on:idle'] !== undefined) {
 			return { 'on:idle': { scripts } };
 		}
-		if ('on:interaction' in lazy) {
+		if (lazy['on:interaction'] !== undefined) {
 			return { 'on:interaction': { value: lazy['on:interaction'], scripts } };
 		}
-		if ('on:visible' in lazy) {
+		if (lazy['on:visible'] !== undefined) {
 			const visibleSelector = lazy['on:visible'];
 			if (visibleSelector === true) return { 'on:visible': { scripts } };
 			return { 'on:visible': { value: String(visibleSelector), scripts } };

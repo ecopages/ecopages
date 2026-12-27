@@ -3,6 +3,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { isExternalReference, scanCss, splitReference, wrapInConditions, type CssImport } from './css-scanner.ts';
 import { ImportOrder } from './import-order.ts';
+import { formatRefusedImport, isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
 import { warnStylesheetOnce } from './stylesheet-warnings.ts';
 
 /** The real path of `file`, or `file` itself when it does not exist (yet). */
@@ -36,6 +37,29 @@ export function rebaseStylesheetReferences(css: string, sourceFile: string, entr
 	return scanCss(css, { reference: (reference) => rebaseReference(reference, sourceDir, entryDir) });
 }
 
+/**
+ * Writes an `@import` of `sourceFile` that is not inlined as `entryFile` has to, to name the same file once its CSS is
+ * there.
+ *
+ * @remarks
+ * A specifier that is no path from `sourceFile`, such as a package name, stays as written. Both ends are the paths as
+ * written, symlinks included, since an `@import` resolves from them.
+ */
+export function rebaseImport(
+	{ statement, specifier, conditions }: CssImport,
+	sourceFile: string,
+	entryFile: string,
+): string {
+	const sourceDir = path.dirname(sourceFile);
+	const entryDir = path.dirname(entryFile);
+	if (sourceDir === entryDir || isExternalReference(specifier)) return statement;
+	const { decoded } = splitReference(specifier);
+	if (!decoded.startsWith('.') && !fileSystem.exists(path.resolve(sourceDir, decoded))) return statement;
+	const rebased = rebaseReference(specifier, sourceDir, entryDir);
+	const reference = rebased.startsWith('.') || path.isAbsolute(rebased) ? rebased : `./${rebased}`;
+	return `@import ${JSON.stringify(reference)}${conditions && ` ${conditions}`};`;
+}
+
 /** The state of inlining the `@import`s of one app stylesheet. */
 type InlineContext = {
 	stylesheet: string;
@@ -47,7 +71,7 @@ type InlineContext = {
 	/** The inlined partials, ordered so a partial imported twice keeps its last instance. */
 	order: ImportOrder;
 	charset?: string;
-	/** The partials inlined, and the `.css` files an `@import` named that do not exist yet. */
+	/** The partials inlined, and the stylesheets an `@import` named that do not exist yet. */
 	dependencies: Set<string>;
 };
 
@@ -57,34 +81,32 @@ function warn(context: InlineContext, message: string): void {
 	);
 }
 
-/** Inlines the partial an `@import` of `importer` names. Returns `undefined` to leave the `@import` as written. */
-function inlineImport(statement: CssImport, importer: string, context: InlineContext): string | undefined {
+/** Inlines the partial an `@import` of `importer` names, or returns the `@import` for the stylesheet to keep. */
+function inlineImport(statement: CssImport, importer: string, context: InlineContext): string {
 	if (isExternalReference(statement.specifier)) {
 		return context.order.hoist(statement.statement);
 	}
+	const kept = rebaseImport(statement, importer, context.stylesheet);
 	const { decoded } = splitReference(statement.specifier);
 	const partial = path.resolve(path.dirname(importer), decoded);
 	if (!fileSystem.exists(partial)) {
-		if (!decoded.startsWith('.')) return undefined;
-		if (path.extname(partial).toLowerCase() === '.css') context.dependencies.add(partial);
+		if (!decoded.startsWith('.')) return kept;
+		if (isImportableStylesheet(partial)) context.dependencies.add(partial);
 		warn(
 			context,
-			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is left as written.`,
+			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is not inlined.`,
 		);
-		return undefined;
+		return kept;
 	}
 	const real = fileSystem.realpath(partial);
-	if (path.extname(real).toLowerCase() !== '.css' || path.basename(real).startsWith('.')) {
-		warn(
-			context,
-			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${real}, which is not a stylesheet, so it is left as written.`,
-		);
-		return undefined;
+	if (!isImportableStylesheet(real)) {
+		warn(context, formatRefusedImport(statement.specifier, importer, real));
+		return kept;
 	}
 	if (context.ancestors.includes(real)) return '';
 	if (statement.conditions && wrapInConditions('', statement.conditions) === undefined) {
-		warn(context, `cannot read the conditions of ${statement.statement} in ${importer}, so it is left as written.`);
-		return undefined;
+		warn(context, `cannot read the conditions of ${statement.statement} in ${importer}, so it is not inlined.`);
+		return kept;
 	}
 	context.dependencies.add(partial);
 	context.ancestors.push(real);
@@ -121,9 +143,9 @@ export type InlinedStylesheet = {
  * Runs on the output of the Processor, which has usually inlined them already (`postcss-import`, Lightning CSS), and
  * then finds nothing to do. A partial's references are rebased onto the stylesheet, so
  * `emitStylesheetReferences` finds the files they name. Its `layer`, `supports()` and media conditions wrap its
- * CSS, a partial imported more than once keeps only its last instance, as the cascade and Lightning CSS order it, and remote and root-relative `@import`s and the first `@charset` move to the top. Only a `.css` file is
- * inlined, never a dotfile. An `@import` that names no file is left as written with a warning; a bare specifier that
- * names no sibling, such as a package, is left for the Processor. The returned dependencies include a missing `.css`
+ * CSS, a partial imported more than once keeps only its last instance, as the cascade and Lightning CSS order it, and remote and root-relative `@import`s and the first `@charset` move to the top. Only a stylesheet
+ * (`isImportableStylesheet`) is inlined. An `@import` that names no file is not inlined, with a warning; a bare specifier that
+ * names no sibling, such as a package, is left for the Processor. The returned dependencies include a missing
  * partial, so creating it rebuilds the stylesheet.
  */
 export function inlineStylesheetImports(css: string, stylesheet: string): InlinedStylesheet {

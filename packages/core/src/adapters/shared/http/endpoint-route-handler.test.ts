@@ -76,8 +76,16 @@ describe('findExplicitRoutesOnEndpoints', () => {
 	])('treats $path as the pathname of $file', ({ path, file }) => {
 		const [warning] = findExplicitRoutesOnEndpoints([{ method: 'POST', path }], routes);
 
-		expect(warning).toContain(`POST ${path}`);
+		expect(warning).toContain(`The app route POST ${path}`);
 		expect(warning).toContain(file);
+	});
+
+	it('names the Integration a route belongs to', () => {
+		const route = { method: 'POST' as const, path: '/docs/*', integration: 'orders' };
+
+		expect(findExplicitRoutesOnEndpoints([route], routes)).toEqual([
+			'The "orders" Integration route POST /docs/* and the endpoint file /app/docs/[...path].api.ts both answer "/docs/[...path]". The "orders" Integration route answers POST; the file answers its other methods.',
+		]);
 	});
 
 	it.each(['/blog/:slug', '/blog/:slug/comments/:id', '/docs/:path', '/about'])('does not warn for %s', (path) => {

@@ -1,0 +1,29 @@
+.comments {
+	@apply mt-12 border-t border-border pt-8;
+}
+
+.comments__list {
+	@apply m-0 flex list-none flex-col gap-4 p-0;
+}
+
+.comments__item {
+	@apply rounded-lg bg-surface-muted p-4;
+
+	p {
+		@apply m-0 text-sm;
+	}
+}
+
+.comments__author {
+	@apply font-bold text-text;
+}
+
+.comments__fallback {
+	@apply animate-pulse text-sm;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.comments__fallback {
+		animation: none;
+	}
+}

@@ -8,12 +8,14 @@ order: 1.5
 
 Ecopages ships TypeScript declarations with its packages. Import public types from the package entry point that owns them; do not import from a package's `src/` directory. Type checking needs TypeScript 7.1 or later.
 
-Virtual modules and file imports, such as `ecopages:images`, `.css` and `.mdx`, are typed by the app's types entry, `.eco/types.d.ts`. See [`ecopages types`](/docs/reference/cli-reference#types).
+Virtual modules and file imports, such as `ecopages:content/*`, `.css`, `.jpg` and `.mdx`, are typed by the app's types entry, `.eco/types.d.ts`. See [`ecopages types`](/docs/reference/cli-reference#types).
 
 | Import path | Types for |
 | --- | --- |
 | `@ecopages/core` | Pages, components, request context, route handlers, schemas, caching, and WebSockets |
 | `@ecopages/core/config` | User configuration and config-loading options |
+| `@ecopages/core/create-app` | The app instance and its options (`EcopagesApp`, `EcopagesAppOptions`, `AppStartInfo`, `OnAppStartCallback`, `OnStopCallback`) |
+| `@ecopages/core/errors` | The error classes `HttpError`, `LocalsAccessError` and `UndeclaredComponentDependencyError`, and `HttpErrorDetails` and `HttpErrorJson` |
 | `@ecopages/core/integration` | Integration hooks, renderers, and streaming (`RenderDelivery`, `StreamedRender`, `LateFrame`, `ComposedPage`) |
 | `@ecopages/core/processor` | Processor lifecycle, capabilities, watch callbacks, and app types (`AppTypes`, `AppTypesContext`) |
 | `@ecopages/file-system` | File operations and filesystem watcher handles |
@@ -22,10 +24,30 @@ The root `@ecopages/core` entry point exports the main app contracts. This table
 
 | Area | Public types |
 | --- | --- |
-| Components | `EcoComponent`, `EcoComponentConfig`, `EcoComponentDependencies`, `EcoPageComponent`, `EcoPageFile`, `EcoPageLayouts`, `EcoPageLayoutSpec`, `EcoPageLayoutEntrySpec`, `EcoPageLayoutEntry`, `LayoutPropsContext`, `LayoutRequestContext`, `LayoutBuildContext`, `EcoHtmlComponent`, `EcoLayoutComponent`, `ComponentOptions`, `HtmlOptions`, `LayoutOptions` |
-| Pages and data | `PageOptions`, `PageOptionsBase`, `PageProps`, `PagePropsFor`, `GetPaths`, `GetProps`, `GetRequestProps`, `GetMetadata`, `GetPageDependencies`, `PageDependenciesInput`, `PageDependenciesResult`, `PagePath`, `PageParams`, `PageQuery`, `CacheStrategy` |
-| Request and routes | `createMiddleware`, `composeMiddleware`, `PageRequestContext`, `PageBuildContext`, `StaticPageContext`, `ApiHandler`, `ApiHandlerContext`, `ApiMiddlewareContext`, `EcoMiddleware`, `Middleware`, `FileRouteMiddleware`, `FileRouteMiddlewareContext`, `RouteOptions`, `RouteSchema`, `RouteHandlerContext`, `RouteMethod`, `RenderOptions`, `ResponseOptions`, `ErrorHandler` |
-| Metadata, validation, and sockets | `PageMetadataProps`, `PageHeadProps`, `PageRobotsMetadata`, `SitemapConfig`, `StandardSchema`, `StandardSchemaV1`, `StandardSchemaResult`, `EcopagesSocket`, `EcopagesRouteInfo`, `IncomingWebSocketMessage`, `OutgoingWebSocketMessage`, `WebSocketCloseInfo` |
+| Components | `EcoChildren`, `EcoPagesElement`, `EcoFunctionComponent`, `DependencyAttributes`, `LazyTrigger`, `HtmlTemplateProps`, `LayoutProps`, `EcoComponent`, `EcoComponentConfig`, `EcoComponentDependencies`, `EcoPageComponent`, `EcoPageFile`, `EcoPageLayouts`, `EcoPageLayoutSpec`, `EcoPageLayoutEntrySpec`, `EcoPageLayoutEntry`, `LayoutPropsContext`, `LayoutRequestContext`, `LayoutBuildContext`, `EcoHtmlComponent`, `EcoLayoutComponent`, `ComponentOptions`, `HtmlOptions`, `LayoutOptions` |
+| Pages and data | `PageOptions`, `PageOptionsBase`, `PageProps`, `PagePropsFor`, `GetPaths`, `GetProps`, `GetRequestProps`, `GetMetadata`, `GetPageDependencies`, `PageDependenciesInput`, `PageDependenciesResult`, `PagePath`, `PageParams`, `PageQuery`, `StaticPageOptions`, `DynamicPageOptions`, `ErrorPageTemplateProps`, `ViewReference` |
+| Caching | `CacheStrategy`, `StaticCacheStrategy`, `GetCacheStrategy`, `GetCacheStrategyContext`, `CacheConfig`, `CacheStore`, `CacheEntry`, `CacheStats` |
+| Request and routes | `PageRequestContext`, `PageBuildContext`, `StaticPageContext`, `ApiHandler`, `ApiHandlerContext`, `ApiMiddlewareContext`, `EcoMiddleware`, `Middleware`, `FileRouteMiddleware`, `FileRouteMiddlewareContext`, `RouteOptions`, `RouteSchema`, `RouteHandlerContext`, `RouteMethod`, `GroupHandler`, `RouteGroupBuilder`, `MiddlewareList`, `WithMiddlewareLocals`, `RenderContext`, `RenderOptions`, `ResponseOptions`, `ErrorHandler`, `InvalidRequestHandler`, `RequestValidationIssue` |
+| Generated Files | `GeneratedFile`, `GeneratedFileContent`, `GeneratedFileContext`, `GeneratedFileOptions` |
+| Metadata, validation, and sockets | `PageMetadataProps`, `PageHeadProps`, `PageRobotsMetadata`, `SitemapConfig`, `StandardSchema`, `StandardSchemaV1`, `StandardSchemaResult`, `EcopagesSocket`, `EcopagesWebSocketHandler`, `WebSocketDefinition`, `WebSocketPathParams`, `EcopagesRouteInfo`, `IncomingWebSocketMessage`, `OutgoingWebSocketMessage`, `WebSocketCloseInfo` |
+
+## Functions
+
+The same entry point exports these functions:
+
+| Function | Use |
+| --- | --- |
+| `eco` | Declares Pages, Layouts, Html shells, Components and Generated Files. See the [Eco namespace](/docs/reference/eco-namespace). |
+| `defineApiHandler`, `defineGroupHandler`, `defineGet`, `definePost`, `definePut`, `defineDelete`, `definePatch`, `defineOptions`, `defineHead`, `defineQuery` | Declare route handlers. See [Define Handlers](/docs/server/define-handlers). |
+| `json`, `html`, `redirect` | Build a `Response` without the handler context. See [Define Handlers](/docs/server/define-handlers#json--html--redirect). |
+| `createMiddleware`, `composeMiddleware` | Make middleware that provides typed Locals. See [Request Locals](/docs/core/request-locals). |
+| `createGuard`, `anyone` | Mark middleware that decides who may open a route, and a route that everyone may open. See [Request Locals](/docs/core/request-locals#guard-a-route). |
+| `defineWebSocket` | Declares a WebSocket route. See [WebSockets](/docs/server/websockets#definewebsocket). |
+| `getBasePath`, `getBaseUrl`, `withBasePath`, `toAbsoluteUrl` | Build URLs from `basePath` and `baseUrl`. See [Configuration](/docs/getting-started/configuration#configuration-api). |
+| `toPagePath` | Returns the canonical path of a Page, with its trailing slash. |
+| `isDevelopmentRuntime`, `isProductionRuntime` | Tell which runtime the server code runs in. |
+
+The entry point also exports the lower-level functions Integration packages use, such as `createViewReference`, `bindComponentIdentity` and `buildIslandHostAttributes`. Apps do not need them.
 
 ## Pages and data
 
@@ -85,16 +107,16 @@ A script entry is either `{ src, attributes?, lazy?, ssr? }`, a file, or `{ cont
 
 `StaticPageContext` contains optional route `params` and query values. `PageProps<T>` combines user props with it. `PageRequestContext<TLocals>` is what a Dynamic Page's `props` hook receives: the request, Params, Query and `locals`. `PageBuildContext` is what a static or revalidating Page's `props` receives, with no request and no `locals`.
 
-A Page's `locals` are exactly what its `middleware` list provides, built with `createMiddleware` and `composeMiddleware`; a Dynamic Page without a list has no locals keys. There is no global locals interface to augment. A non-dynamic Page has no `locals` in its types, and one with middleware throws `LocalsAccessError`.
+A Page's `locals` are exactly what its `middleware` list provides, built with `createMiddleware`, `createGuard` and `composeMiddleware`; a Dynamic Page without a list has no locals keys. There is no global locals interface to augment. A non-dynamic Page has no `locals` in its types, and one with middleware throws `LocalsAccessError`.
 
 A plain middleware function receives `ApiMiddlewareContext` (`FileRouteMiddlewareContext` on a Page), whose `locals` is the request's untyped `Record<string, unknown>` store: it may write any key, and no later stage, Page or handler sees that key in its types.
 
 ## Route handlers
 
-`ApiHandlerContext` is the request context for explicit handlers and endpoint files. `ApiHandler`, `RouteOptions`, `RouteSchema`, and `RouteHandlerContext` describe handlers and validated route input. `EcoMiddleware<TLocals>` is the brand type of what `createMiddleware` and `composeMiddleware` return, and `TLocals` is what the middleware provides to later stages and to the handler or Page. The two functions are exported from `@ecopages/core` as values. See [Server API](/docs/server/server-api), [Define Handlers](/docs/server/define-handlers), and [Endpoint Files](/docs/server/endpoint-files) for their usage.
+`ApiHandlerContext` is the request context for explicit handlers and endpoint files. `ApiHandler`, `RouteOptions`, `RouteSchema`, and `RouteHandlerContext` describe handlers and validated route input. `EcoMiddleware<TLocals>` is the brand type of what `createMiddleware`, `createGuard` and `composeMiddleware` return, and `TLocals` is what the middleware provides to later stages and to the handler or Page. The three functions are exported from `@ecopages/core` as values. See [Server API](/docs/server/server-api), [Define Handlers](/docs/server/define-handlers), and [Endpoint Files](/docs/server/endpoint-files) for their usage.
 
 ## Configuration and extensions
 
-`EcoPagesUserConfig` is the user-authored config type returned by `defineConfig()` from `@ecopages/core/config`. `EcoPagesAppConfig` is the resolved config passed to Integration and Processor hooks; it is not the shape to write in `eco.config.ts`.
+`EcoPagesUserConfig` is the config you write. `defineConfig()` from `@ecopages/core/config` takes it, or a function that returns it (`EcoPagesUserConfigFactory`), and returns what it was given. `EcoPagesAppConfig` is the resolved config passed to Integration and Processor hooks; it is not the shape to write in `eco.config.ts`.
 
 The Integration and Processor subpaths above expose their lifecycle-specific contracts. For examples, see [Custom Integrations](/docs/plugins/custom-integration), [Custom Processors](/docs/plugins/custom-processor), [Caching](/docs/server/caching), [Sitemaps](/docs/core/sitemap), and [WebSockets](/docs/server/websockets).

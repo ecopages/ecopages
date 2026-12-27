@@ -1,8 +1,16 @@
+import type { RecordedEvent } from '@ecopages/core/internal/client';
 import type { IslandComponent, IslandHydrationOptions, IslandRoot } from './island-hydration.ts';
 
 export type IslandRecord = {
 	root: IslandRoot;
 	hydrated: boolean;
+	/** Settles once the root took the events made before its first commit, or its render failed. */
+	ready: Promise<void>;
+	/** The events made before the first commit of the root. */
+	earlyEvents: RecordedEvent[];
+	markReady: () => void;
+	/** Puts the lazy triggers back that hydration took off the server HTML. */
+	restoreTriggers: () => void;
 	/** Runs once, after the first commit of the root. */
 	onHydrated?: () => void;
 };
@@ -18,6 +26,8 @@ export type IslandHmr = {
 		moduleUrl: string,
 		isShown: () => boolean,
 	) => Promise<Record<string, unknown>>;
+	/** Reports the lazy triggers whose element hydration replaced. */
+	reportReplacedLazyTriggers: (triggerIds: string[]) => void;
 };
 
 export type IslandHydrationRuntime = {

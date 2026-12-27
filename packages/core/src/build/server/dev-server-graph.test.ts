@@ -37,6 +37,7 @@ describe('DevServerGraph', () => {
 	let imports: Record<string, string[]>;
 	let viewImporters: Set<string>;
 	let referencedViews: Set<string>;
+	let commonJsModules: Set<string>;
 	let builds = 0;
 	let emittedByBuild: string[][];
 
@@ -92,6 +93,7 @@ describe('DevServerGraph', () => {
 				entryPaths.map((entry) => [requireAppRuntime(appConfig).sourceKeys.key(entry), fileOf(entry)]),
 			),
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
+			commonJsFiles: new Set(emitted.filter((module) => commonJsModules.has(module)).map(fileOf)),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,
 			views: referencedViews,
@@ -125,6 +127,7 @@ describe('DevServerGraph', () => {
 		referencedViews = new Set();
 		for (const file of Object.values(files)) writeFileSync(file, '');
 		appConfig = await finalizeEcoPagesConfig({ rootDir: root });
+		commonJsModules = new Set();
 		builds = 0;
 		emittedByBuild = [];
 		vi.mocked(buildServerGraph).mockReset();
@@ -168,6 +171,25 @@ describe('DevServerGraph', () => {
 		await graph.importModule(module);
 		return importedFile();
 	};
+
+	it('tells the watcher when the build that first read a source of a route began', async () => {
+		const graph = await startGraph();
+		const readSince = new Map<string, number | undefined>();
+		requireBuildRuntime(appConfig).buildInputIndex.subscribeToWatchPaths((file, since) =>
+			readSince.set(file, since),
+		);
+		let buildBegan = 0;
+		vi.mocked(buildServerGraphEntries).mockImplementationOnce(async (_config, { entryPaths, reuseModules }) => {
+			buildBegan = Date.now();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			return graphOf(entryPaths, { reuse: reuseModules });
+		});
+
+		await graph.importModule(files.a);
+
+		expect(readSince.get(files.onlyA)).toBeGreaterThan(0);
+		expect(readSince.get(files.onlyA)).toBeLessThanOrEqual(buildBegan);
+	});
 
 	it('rebuilds a Layout once, with the Page asked for, and each other Page on its own first request', async () => {
 		const graph = await startGraph(files.a, files.b);
@@ -224,6 +246,15 @@ describe('DevServerGraph', () => {
 
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a]]);
 		expect(emittedByBuild[0]).toEqual([files.a, files.layout, files.widget]);
+	});
+
+	it('tells each build which files the ones before it made from CommonJS, those of app.ts included', async () => {
+		commonJsModules = new Set([files.appLib, files.widget]);
+		const graph = await startGraph(files.a);
+
+		await graph.importModule(files.b);
+
+		expect([...rebuilds()[0]!.commonJsFiles]).toEqual(['app-lib.ts-0.mjs', 'widget.ts-1.mjs']);
 	});
 
 	it('serves a module the graph holds from its file when it is imported directly', async () => {

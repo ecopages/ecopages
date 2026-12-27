@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { resolvePackageStylesheetPath } from '../../../../plugins/tsconfig-import-resolver.ts';
-import { isEmittableReferenceFile } from '../../../../plugins/stylesheet-kinds.ts';
+import { isEmittableReferenceFile, isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { ImportOrder } from './import-order.ts';
 import { warnStylesheetOnce } from './stylesheet-warnings.ts';
@@ -90,8 +90,8 @@ function emitAppReference(
 /**
  * @remarks
  * An `@import` specifier is a URL, so `base.css` names a sibling like `./base.css`; a package resolves only when
- * no such file exists. Only a `.css` file is inlined, never a dotfile, so an `@import` cannot publish another file;
- * like a `url()`, it may name a sibling dependency's stylesheet.
+ * no such file exists. Only a stylesheet is inlined (`isImportableStylesheet`), so an `@import` cannot publish another
+ * file; like a `url()`, it may name a sibling dependency's stylesheet.
  */
 function resolveImportedStylesheet(stylesheet: string, specifier: string): string {
 	const sibling = path.resolve(path.dirname(stylesheet), specifier);
@@ -103,7 +103,7 @@ function resolveImportedStylesheet(stylesheet: string, specifier: string): strin
 		throw new Error(`[ecopages] ${stylesheet}: cannot resolve @import ${JSON.stringify(specifier)}.`);
 	}
 	const real = fileSystem.realpath(resolved);
-	if (path.extname(real).toLowerCase() !== '.css' || path.basename(real).startsWith('.')) {
+	if (!isImportableStylesheet(real)) {
 		throw new Error(
 			`[ecopages] ${stylesheet}: @import ${JSON.stringify(specifier)} names ${real}, which is not a stylesheet.`,
 		);

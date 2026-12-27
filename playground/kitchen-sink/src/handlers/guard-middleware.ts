@@ -1,4 +1,4 @@
-import { createMiddleware } from '@ecopages/core';
+import { createGuard } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { guardRedirectHref } from '@/data/guard-cases';
 
@@ -6,7 +6,7 @@ import { guardRedirectHref } from '@/data/guard-cases';
  * Answers each case of the guards demo as a real guard would: an `HttpError` renders the error Page of its status,
  * any other error renders the 500 Page, and a returned `Response` is sent as it is.
  */
-export const guardMiddleware = createMiddleware((ctx, next) => {
+export const guardMiddleware = createGuard((ctx, next) => {
 	switch (new URL(ctx.request.url).searchParams.get('case')) {
 		case 'invalid':
 			throw HttpError.BadRequest('The guard could not read this request.');

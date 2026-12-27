@@ -242,8 +242,35 @@ describe('EcopagesApp route registration', () => {
 		);
 	});
 
+	it.each([
+		['/api', 'users', '/api/users'],
+		['/api', '/users', '/api/users'],
+		['/api//', '/users', '/api/users'],
+		['/api', '*', '/api/*'],
+		['/api/', '/', '/api'],
+		['/', '/', '/'],
+		['/', 'users', '/users'],
+	])('joins the group prefix %s and the route path %s to %s in both forms', async (prefix, routePath, expected) => {
+		const handler = (_context: unknown) => new Response('ok');
+		let receivedHandlers: NodeServerAdapterParams['apiHandlers'];
+		const { app } = createTestApp(async (params) => {
+			receivedHandlers = params.apiHandlers;
+			return createServerAdapter();
+		});
+
+		app.group(prefix, (routes) => routes.get(routePath, handler));
+		app.group({ prefix, routes: [{ path: routePath, method: 'GET', handler }] });
+		await app.fetch(new Request('http://localhost:3000/'));
+
+		expect(receivedHandlers?.map(({ path }) => path)).toEqual([expected, expected]);
+	});
+
 	it('rejects a group route defined without a path', () => {
 		const { app } = createTestApp();
+
+		expect(() => app.group('/admin', (routes) => routes.get('', () => new Response('ok')))).toThrow(
+			'The GET handler in group "/admin" has no path.',
+		);
 
 		expect(() =>
 			app.group({ prefix: '/admin', routes: [defineGet({ handler: () => new Response('ok') })] }),
@@ -409,6 +436,23 @@ describe('EcopagesApp route registration', () => {
 		expect([...(receivedHandlers?.keys() ?? [])]).toEqual(['/ws/inline/:id', '/ws/defined/:id']);
 		expect(receivedHandlers?.get('/ws/inline/:id')).toBe(inline);
 		expect(receivedHandlers?.get('/ws/defined/:id')).toBe(defined);
+	});
+
+	it.each([Number.POSITIVE_INFINITY, 0, -1, 0.5, 1.5, Number.NaN, 536_870_889, 2 ** 32 + 10, '1024', null])(
+		'rejects a WebSocket maxMessageSize of %s, naming the route, the range and the value',
+		(size) => {
+			const { app } = createTestApp();
+
+			expect(() => app.websocket('/ws', { maxMessageSize: size as number })).toThrow(
+				`Invalid "maxMessageSize" of app.websocket("/ws"): ${typeof size === 'string' ? `"${size}"` : size}. Use a whole number of bytes from 1 to 536870888.`,
+			);
+		},
+	);
+
+	it.each([undefined, 1, 536_870_888])('takes a WebSocket maxMessageSize of %s', (size) => {
+		const { app } = createTestApp();
+
+		expect(() => app.websocket('/ws', { maxMessageSize: size })).not.toThrow();
 	});
 
 	it('answers a missing WebSocket path with the path message', () => {

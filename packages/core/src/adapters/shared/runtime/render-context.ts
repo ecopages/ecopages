@@ -7,6 +7,7 @@ import type {
 	IntegrationRenderer,
 } from '../../../route-renderer/orchestration/integration-renderer.ts';
 import type { AnyIntegrationPlugin } from '../../../plugins/integration-plugin.ts';
+import { getCacheControlHeader } from '../../../page-cache/page-cache-service.ts';
 import { invariant } from '../../../utils/invariant.ts';
 import type { SourceKeys } from '../../../utils/source-key.ts';
 import { createBodyResponse } from '../http/create-body-response.ts';
@@ -35,15 +36,21 @@ type HandlerRequestScope = {
 	nonce?: string;
 };
 
+/**
+ * A handler renders a view for one request, whatever the view declares, so no cache may store it, a client router's
+ * included, unless the handler sets `Cache-Control`.
+ */
 function createExplicitViewContext(
 	scope: HandlerRequestScope | undefined,
 	renderOptions: RenderOptions | undefined,
 	partial: boolean,
 ): ExplicitViewRenderContext {
+	const headers = new Headers(renderOptions?.headers);
+	if (!headers.has('Cache-Control')) headers.set('Cache-Control', getCacheControlHeader('dynamic'));
 	return {
 		partial,
 		status: renderOptions?.status,
-		headers: renderOptions?.headers,
+		headers,
 		nonce: renderOptions?.nonce ?? scope?.nonce,
 		request: scope?.request,
 		locals: scope?.locals,

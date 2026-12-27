@@ -4,10 +4,16 @@ import { RuiDialog } from '@ecopages/radiant-ui/dialog';
 import { orderUrl } from '@/lib/storefront/urls';
 import './cart-drawer.css';
 
-/** The cart drawer: a dialog the header cart link opens when JavaScript runs. */
+/**
+ * The cart drawer: a dialog the header cart link opens when JavaScript runs.
+ *
+ * @remarks
+ * Its script is not lazy. The cart link, an added product and the `open_cart` agent tool open the drawer from outside
+ * this element, so no trigger on it could load the script in time for the first of them.
+ */
 export const CartDrawer = eco.component({
 	dependencies: {
-		scripts: [{ src: './cart-drawer.script.ts', lazy: { 'on:idle': true } }],
+		scripts: ['./cart-drawer.script.ts'],
 	},
 	render: () => (
 		<cart-drawer data-eco-persist="cart-drawer">

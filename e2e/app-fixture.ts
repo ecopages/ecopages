@@ -1,6 +1,7 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -16,8 +17,7 @@ import path from 'node:path';
 import { test as base } from './base-test.ts';
 import { copyFixtureApp } from '../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ECOPAGES_CONFIG_FILE_ENV } from '../packages/core/src/config/resolve-eco-config-path.ts';
-import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
-import { reservePort } from './utils/server-process.ts';
+import { reservePort, spawnServer, waitForServedOrigin, type ServerProcess } from './utils/server-process.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const ecopagesCli = path.join(repoRoot, 'packages', 'ecopages', 'bin', 'cli.js');
@@ -61,6 +61,11 @@ export type AppOptions = {
 	 * and links into the copy in their place, so a spec can edit a package that sits outside the workspace.
 	 */
 	linkOutside?: readonly string[];
+	/**
+	 * Packages the app links, by name, that each worker copies into the `node_modules` of its copy, so they are
+	 * installed files, as from a registry, and not modules of a linked workspace package.
+	 */
+	install?: readonly string[];
 };
 
 /** A running server and the private copy of the app it serves. */
@@ -76,33 +81,6 @@ export type App = {
 	/** The folder of each package of {@link AppOptions.linkOutside}, by name. */
 	linkedPackages: Readonly<Record<string, string>>;
 };
-
-function waitForReadyLine(child: ChildProcess, readTail: () => string, timeoutMs: number): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => {
-			cleanup();
-			reject(new Error(`The server did not print its ready line within ${timeoutMs} ms.\n${readTail()}`));
-		}, timeoutMs);
-		const onData = () => {
-			if (readServedOrigin(readTail()) !== undefined) {
-				cleanup();
-				resolve();
-			}
-		};
-		const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-			cleanup();
-			reject(new Error(`The server exited (${signal ?? code}) before it was ready.\n${readTail()}`));
-		};
-		const cleanup = () => {
-			clearTimeout(timer);
-			child.stdout?.off('data', onData);
-			child.off('exit', onExit);
-		};
-
-		child.stdout?.on('data', onData);
-		child.once('exit', onExit);
-	});
-}
 
 async function stopServer(child: ChildProcess): Promise<void> {
 	if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
@@ -168,41 +146,71 @@ function linkEntries(from: string, to: string): void {
 }
 
 /**
- * Copies each package `names` lists to `<workerDir>/linked/<name>` and links the copy into the app at `appDir`.
+ * Makes the app's `node_modules`, a link to the folder every worker shares, a folder of links to the same entries.
+ *
+ * @returns The shared folder.
+ */
+function ownNodeModules(appDir: string): string {
+	const modules = path.join(appDir, 'node_modules');
+	const shared = realpathSync(modules);
+	unlinkSync(modules);
+	linkEntries(shared, modules);
+	return shared;
+}
+
+/** Removes the app's link to the package `name`, with its scope folder made its own, and returns where it was. */
+function unlinkPackage(appDir: string, name: string): string {
+	const modules = path.join(appDir, 'node_modules');
+	const scope = path.join(modules, path.dirname(name));
+	if (scope !== modules && lstatSync(scope).isSymbolicLink()) {
+		const shared = realpathSync(scope);
+		unlinkSync(scope);
+		linkEntries(shared, scope);
+	}
+	const link = path.join(modules, name);
+	unlinkSync(link);
+	return link;
+}
+
+/**
+ * Gives the app at `appDir` its own copy of each package `linkOutside` and `install` list.
  *
  * @remarks
- * The app's `node_modules` is a link to the source app's, which every worker shares, so it becomes a folder of links
- * to the same entries, with the package's scope folder made the same way, and only the package's own link is
- * replaced. The package copy links its own `node_modules` as the app copy does, so its imports resolve to the same
- * installed files as before.
+ * Only the listed packages' own links are replaced. A copy outside the app links its own `node_modules` as the app
+ * copy does, so its imports resolve to the same installed files as before. An installed copy has none, so it finds
+ * its dependencies among the app's, as a flat install lays them out.
+ *
+ * @returns The folder of each `linkOutside` package, by name.
  */
-function linkPackagesOutside(appDir: string, names: readonly string[], workerDir: string): Record<string, string> {
-	if (names.length === 0) return {};
-	const modules = path.join(appDir, 'node_modules');
-	const sourceModules = realpathSync(modules);
-	unlinkSync(modules);
-	linkEntries(sourceModules, modules);
+function placePackages(
+	appDir: string,
+	{ linkOutside = [], install = [] }: AppOptions,
+	workerDir: string,
+): Record<string, string> {
+	if (linkOutside.length + install.length === 0) return {};
+	const shared = ownNodeModules(appDir);
 	const linked: Record<string, string> = {};
-	for (const name of names) {
+	for (const name of linkOutside) {
 		const outsideDir = path.join(workerDir, 'linked', name);
-		copyFixtureApp(realpathSync(path.join(sourceModules, name)), outsideDir);
-		const scope = path.dirname(name);
-		if (scope !== '.' && lstatSync(path.join(modules, scope)).isSymbolicLink()) {
-			unlinkSync(path.join(modules, scope));
-			linkEntries(path.join(sourceModules, scope), path.join(modules, scope));
-		}
-		unlinkSync(path.join(modules, name));
-		symlinkSync(outsideDir, path.join(modules, name), 'dir');
+		copyFixtureApp(realpathSync(path.join(shared, name)), outsideDir);
+		symlinkSync(outsideDir, unlinkPackage(appDir, name), 'dir');
 		linked[name] = realpathSync(outsideDir);
+	}
+	for (const name of install) {
+		const source = realpathSync(path.join(shared, name));
+		cpSync(source, unlinkPackage(appDir, name), {
+			recursive: true,
+			filter: (file) => path.relative(source, file).split(path.sep)[0] !== 'node_modules',
+		});
 	}
 	return linked;
 }
 
-/** Copies the source of `options` to `copyDir`, with its app in `appDir`, and links the packages of {@link AppOptions.linkOutside} into it. */
+/** Copies the source of `options` to `copyDir`, with its app in `appDir`, and gives it its own packages ({@link placePackages}). */
 function copyApp(options: AppOptions, copyDir: string, appDir: string, workerDir: string): Record<string, string> {
 	copyFixtureApp(path.join(repoRoot, options.source), copyDir);
 	if (appDir !== copyDir) copyFixtureApp(path.join(repoRoot, options.source, options.appPath!), appDir);
-	return linkPackagesOutside(appDir, options.linkOutside ?? [], workerDir);
+	return placePackages(appDir, options, workerDir);
 }
 
 /**
@@ -273,39 +281,32 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 			}
 
 			const workerDir = createWorkerDir(`${workerInfo.project.name}-w${workerInfo.workerIndex}`);
-			let child: ChildProcess | undefined;
+			let server: ServerProcess | undefined;
 			try {
 				const { dir, builtDir, env, linkedPackages } = prepareApp(appOptions, workerDir);
 				const port = await reservePort();
 				const command = appOptions.serve === 'moved-start' ? productionCommand(dir) : ['dev'];
-				child = spawn(
+				server = spawnServer(
 					process.execPath,
 					[ecopagesCli, ...command, '--runtime', appOptions.runtime ?? 'node', '--port', String(port)],
 					{
 						cwd: dir,
 						detached: true,
 						env: appOptions.host ? { ...env, ECOPAGES_PORT: String(port) } : env,
-						stdio: ['ignore', 'pipe', 'pipe'],
 					},
 				);
 
-				let tail = '';
-				const collect = (chunk: Buffer) => {
-					tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
-				};
-				child.stdout?.on('data', collect);
-				child.stderr?.on('data', collect);
-
-				await waitForReadyLine(child, () => tail, appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
+				const { output } = server;
+				await waitForServedOrigin(server, { timeoutMs: appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS });
 				await use({
 					dir,
 					builtDir,
 					url: `http://${appOptions.host ?? 'localhost'}:${port}`,
-					getServerOutput: () => tail,
+					getServerOutput: () => output().slice(-OUTPUT_TAIL_CHARS),
 					linkedPackages,
 				});
 			} finally {
-				if (child) await stopServer(child);
+				if (server) await stopServer(server.child);
 				if (process.env.ECOPAGES_KEEP_E2E_TMP !== 'true') {
 					rmSync(workerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 				}

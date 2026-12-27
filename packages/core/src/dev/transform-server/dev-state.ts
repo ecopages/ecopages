@@ -29,8 +29,8 @@ export function canonicalPathOnceDeleted(filePath: string): string {
  * The input a compile records for a plugin that provided one of its modules.
  *
  * @remarks
- * Such a module reads the plugin's data, not only a file the compile records: `ecopages:images` exports a snapshot
- * of the image map, and a content collection resolves to a file the content Processor generates outside the watched
+ * Such a module reads the plugin's data, not only a file the compile records: a virtual module may export a
+ * snapshot of it, and a content collection resolves to a file the content Processor generates outside the watched
  * folders. The `\0` prefix keeps the key apart from every canonical file path.
  */
 export function pluginInput(plugin: string): string {

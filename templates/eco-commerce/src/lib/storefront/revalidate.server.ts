@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { createMiddleware } from '@ecopages/core';
+import { createGuard } from '@ecopages/core';
 import { z } from 'zod';
 
 /** The part of the page cache service that revalidation uses. */
@@ -37,7 +37,7 @@ export function refuseWithoutToken(request: Request, token: string | undefined):
 /**
  * The Endpoint's token stage: it runs before the body is read, so an unauthenticated request is never parsed.
  */
-export const requireRevalidateToken = createMiddleware(
+export const requireRevalidateToken = createGuard(
 	(context, next) => refuseWithoutToken(context.request, process.env.REVALIDATE_TOKEN) ?? next(),
 );
 

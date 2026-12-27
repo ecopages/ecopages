@@ -38,7 +38,7 @@ import {
 	type WorkspaceDependencyManifest,
 } from './package-utils.ts';
 
-type PackageManifest = WorkspaceDependencyManifest & {
+export type PackageManifest = WorkspaceDependencyManifest & {
 	private?: boolean;
 	files?: string[];
 	main?: string;
@@ -184,9 +184,9 @@ function collectPackageRoots(packageDir: string, manifest: PackageManifest): str
  * specifiers, and everything else is treated as a static asset. Test-like paths are
  * excluded even if they sit under an exported directory.
  */
-function scanPackageFiles(
+export function scanPackageFiles(
 	packageDir: string,
-	roots: string[],
+	manifest: PackageManifest,
 ): {
 	codeFiles: string[];
 	declarationFiles: string[];
@@ -227,7 +227,7 @@ function scanPackageFiles(
 		assetFiles.add(absolutePath);
 	};
 
-	for (const root of roots) {
+	for (const root of collectPackageRoots(packageDir, manifest)) {
 		visit(root);
 	}
 
@@ -628,16 +628,18 @@ function validatePackedFiles(distDir: string): void {
 }
 
 /**
- * Collects statically named module dependencies of a source, a declaration file or emitted JavaScript.
+ * Collects statically named module dependencies of a source or of emitted JavaScript.
  *
  * @remarks
  * Parsing with TypeScript ignores import-like text inside comments and generated source strings. It
  * collects static imports and exports plus dynamic imports with string literal targets. Computed
  * dynamic imports cannot be resolved at build time.
  */
-function collectModuleSpecifiers(file: string, source: string): string[] {
+export function collectModuleSpecifiers(file: string, source: string): string[] {
 	const specifiers = new Set<string>();
-	const scriptKind = tsSourceExtensions.has(path.extname(file)) ? ScriptKind.TSX : ScriptKind.JS;
+	const extension = path.extname(file);
+	const scriptKind =
+		extension === '.tsx' ? ScriptKind.TSX : tsSourceExtensions.has(extension) ? ScriptKind.TS : ScriptKind.JS;
 	using parsed = compiler.createSourceFile(file, source, { scriptKind });
 	const collectSpecifiers = (node: Node): void => {
 		if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier) {
@@ -661,57 +663,6 @@ export function findUnresolvedRelativeImports(file: string, source: string, pack
 		if (!packed.has(target)) unresolved.add(target);
 	}
 	return [...unresolved];
-}
-
-/**
- * The specifiers each publishable package exports once it is built, by package name.
- */
-export function readPublishedSpecifiers(): Map<string, ReadonlySet<string>> {
-	return new Map(
-		findPublishablePackageDirs(packagesRoot).map((packageDir) => {
-			const manifest = readJsonFile<PackageManifest>(path.join(packageDir, 'package.json'));
-			const { exports } = createDistManifest(manifest, manifest.version ?? '0.0.0');
-			const subpaths = isRecord(exports) && !isConditionalExportObject(exports) ? Object.keys(exports) : ['.'];
-			return [manifest.name, new Set(subpaths.map((subpath) => path.posix.join(manifest.name, subpath)))];
-		}),
-	);
-}
-
-/**
- * Lists the imports of a published package that its published `exports` do not have.
- *
- * @remarks
- * Inside the repository such an import resolves through the source manifest, so only an install from npm fails.
- */
-export function findUnpublishedImports(
-	file: string,
-	source: string,
-	published: ReadonlyMap<string, ReadonlySet<string>>,
-): string[] {
-	return collectModuleSpecifiers(file, source).filter((specifier) => {
-		const packageName = specifier.split('/', 2).join('/');
-		return published.get(packageName)?.has(specifier) === false;
-	});
-}
-
-/**
- * Fails the build when a packed file imports a subpath that another package does not publish.
- */
-function validatePublishedImports(distDir: string): void {
-	const published = readPublishedSpecifiers();
-	const offenders = readdirSync(distDir, { recursive: true, encoding: 'utf8' })
-		.map(toPosix)
-		.filter((file) => /\.[cm]?js$|\.d\.ts$/.test(file))
-		.flatMap((file) =>
-			findUnpublishedImports(file, readFileSync(path.join(distDir, file), 'utf-8'), published).map(
-				(specifier) => `${file} imports ${specifier}`,
-			),
-		);
-	if (offenders.length > 0) {
-		throw new Error(
-			`${toPosix(path.relative(repoRoot, distDir))} would publish imports its packages do not export: ${offenders.join('; ')}.`,
-		);
-	}
 }
 
 /**
@@ -1060,8 +1011,7 @@ async function buildPackage(packageDir: string): Promise<void> {
 		execFileSync('pnpm', ['run', 'build'], { cwd: packageDir, stdio: 'inherit' });
 	}
 
-	const roots = collectPackageRoots(packageDir, manifest);
-	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, roots);
+	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, manifest);
 	const clashes = findDeclarationClashes(codeFiles, declarationFiles).map((file) => path.relative(packageDir, file));
 	if (clashes.length > 0) {
 		throw new Error(
@@ -1092,7 +1042,6 @@ async function buildPackage(packageDir: string): Promise<void> {
 	validateDistManifest(distManifest, distDir);
 	writeTextFile(path.join(distDir, 'package.json'), `${JSON.stringify(distManifest, null, 2)}\n`);
 	validatePackedFiles(distDir);
-	validatePublishedImports(distDir);
 	validateNoTestRunnerImports(distDir);
 	validateNoFixtures(distDir);
 

@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'vitest';
 import {
+	collectModuleSpecifiers,
 	createDistManifest,
 	findDeclarationClashes,
 	findFixtureFiles,
 	findTestRunnerImports,
-	findUnpublishedImports,
 	findUnresolvedRelativeImports,
-	readPublishedSpecifiers,
+	type PackageManifest,
+	scanPackageFiles,
 } from './build-npm-packages.ts';
-import { findPublishablePackageDirs } from './package-utils.ts';
+import { findPublishablePackageDirs, readJsonFile } from './package-utils.ts';
 
 test('findUnresolvedRelativeImports reports relative targets missing from the tarball', () => {
 	const packed = new Set(['src/a.js', 'src/lib/b.js', 'src/lib/c.js', 'src/data.json']);
@@ -174,42 +175,42 @@ test('createDistManifest rewrites workspace ranges but preserves publish metadat
 	});
 });
 
-test('findUnpublishedImports reports a subpath another package does not publish', () => {
-	const published = new Map([['@ecopages/example', new Set(['@ecopages/example', '@ecopages/example/build'])]]);
-	const source = [
-		`import { a } from '@ecopages/example';`,
-		`import type { B } from '@ecopages/example/build';`,
-		`import type { C } from '@ecopages/example/hidden';`,
-		`const lazy = () => import('@ecopages/example/lazy');`,
-		`import { d } from '@ecopages/private-package/anything';`,
-		"const generated = `import '@ecopages/example/generated';`;",
-	].join('\n');
+test('collectModuleSpecifiers reads past a generic arrow function', () => {
+	const source = [`export const same = <T>(value: T) => value;`, `export { a } from '@ecopages/example';`].join('\n');
 
-	assert.deepEqual(findUnpublishedImports('src/a.ts', source, published), [
-		'@ecopages/example/hidden',
-		'@ecopages/example/lazy',
-	]);
+	assert.deepEqual(collectModuleSpecifiers('src/a.ts', source), ['@ecopages/example']);
 });
 
-test('every import between the published packages is one that the target publishes', () => {
-	const packagesRoot = path.resolve(import.meta.dirname, '../packages');
-	const published = readPublishedSpecifiers();
-	const sources = findPublishablePackageDirs(packagesRoot).flatMap((packageDir) =>
-		globSync('**/*.{ts,tsx,js}', { cwd: packageDir, exclude: ['**/node_modules', 'dist', '**/*.test.*'] }).map(
-			(file) => path.join(packageDir, file),
-		),
+/**
+ * Inside the repository an import resolves through the source manifest, so only an install from npm fails on a subpath
+ * the published manifest lacks.
+ */
+test('every subpath a published package uses of another is one that the other publishes', () => {
+	const packages = findPublishablePackageDirs(path.resolve(import.meta.dirname, '../packages')).map((packageDir) => ({
+		packageDir,
+		manifest: readJsonFile<PackageManifest>(path.join(packageDir, 'package.json')),
+	}));
+	const published = new Map(
+		packages.map(({ manifest }) => [manifest.name, createDistManifest(manifest, '1.2.3').exports]),
 	);
-	const offenders = sources.flatMap((file) => {
-		const source = readFileSync(file, 'utf8');
-		return source.includes('@ecopages/')
-			? findUnpublishedImports(file, source, published).map(
-					(specifier) => `${path.relative(packagesRoot, file)} imports ${specifier}`,
-				)
-			: [];
+	const uses = packages.flatMap(({ packageDir, manifest }) =>
+		scanPackageFiles(packageDir, manifest).codeFiles.flatMap((file) => {
+			const source = readFileSync(file, 'utf8');
+			if (!source.includes('@ecopages/')) return [];
+			const resolved = [...source.matchAll(/\.resolve\(\s*'(@ecopages\/[^']+)'/g)].map((match) => match[1]!);
+			return [...collectModuleSpecifiers(file, source), ...resolved].map((specifier) => ({ file, specifier }));
+		}),
+	);
+	const missing = uses.filter(({ specifier }) => {
+		const [scope, name, ...subpath] = specifier.split('/');
+		const exported = published.get(`${scope}/${name}`);
+		if (subpath.length === 0 || typeof exported !== 'object' || exported === null) return false;
+		return !Object.hasOwn(exported, `./${subpath.join('/')}`);
 	});
 
-	assert.ok(sources.length > 500);
-	assert.deepEqual(offenders, []);
+	assert.ok(uses.some(({ specifier }) => specifier === '@ecopages/core/internal/server'));
+	assert.ok(uses.some(({ specifier }) => specifier === '@ecopages/core/config/write-types'));
+	assert.deepEqual(missing, []);
 });
 
 test('createDistManifest keeps a stylesheet export as a path, with no types', () => {

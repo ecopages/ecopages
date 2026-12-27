@@ -6,7 +6,7 @@ import { findCommentEnd, isWhitespaceCode, readTagName, scanTag } from './html-t
  * Writes the identity of the browser build as the first element of `<head>`.
  *
  * @remarks
- * The routers read the first identity in a document, so this one wins over a copy in Page or Html markup. It is written
+ * The routers read the first identity in a document and merge none, so a copy in Page or Html markup changes nothing. It is written
  * after the Integration has finalized the document, so nothing comes before it. In a document without a `<head>` tag
  * the meta opens an implicit head. Only the markup before the head is read, so the cost does not grow with the Page.
  */

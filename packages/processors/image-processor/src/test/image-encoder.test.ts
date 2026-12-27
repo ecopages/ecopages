@@ -30,7 +30,7 @@ it('reads no image before another one is done, past the limit', async () => {
 
 	expect(readForFirst).toBeGreaterThan(0);
 	expect(readForFirst).toBeLessThanOrEqual(MAX_CONCURRENT_IMAGES + 1);
-	expect(images.map((files) => files.map(({ width }) => width))).toEqual(Array(12).fill([400, 800]));
+	expect(images.map(({ files }) => files.map(({ width }) => width))).toEqual(Array(12).fill([400, 800]));
 });
 
 it('gives every width the pixels and the shape of the image, turned as its EXIF orientation says', async () => {
@@ -43,7 +43,7 @@ it('gives every width the pixels and the shape of the image, turned as its EXIF 
 	const file = path.join(path.dirname(photo), 'turned.png');
 	fs.writeFileSync(file, input);
 
-	const files = await encodeImage(file, { widths: [150, 300, 600], quality: 80, format: 'png' });
+	const { files } = await encodeImage(file, { widths: [150, 300, 600], quality: 80, format: 'png' });
 
 	expect(files.map(({ width, height }) => [width, height])).toEqual([
 		[150, 200],
@@ -68,7 +68,9 @@ it('keeps every colour of an image it writes as png', async () => {
 		.png()
 		.toFile(file);
 
-	const [encoded] = await encodeImage(file, { widths: [width], quality: 80, format: 'png' });
+	const {
+		files: [encoded],
+	} = await encodeImage(file, { widths: [width], quality: 80, format: 'png' });
 
 	expect(await sharp(encoded!.bytes).raw().toBuffer()).toEqual(pixels);
 });
@@ -80,7 +82,7 @@ it('keeps the colour of partly clear pixels in every width', async () => {
 		.png()
 		.toFile(file);
 
-	const files = await encodeImage(file, { widths: [100, 200], quality: 80, format: 'png' });
+	const { files } = await encodeImage(file, { widths: [100, 200], quality: 80, format: 'png' });
 
 	for (const { bytes } of files) {
 		const [red] = await sharp(bytes).raw().toBuffer();
@@ -96,5 +98,5 @@ it('gives the place of an image that fails to the next one', async () => {
 	const failures = await Promise.allSettled(Array.from({ length: 8 }, () => encodeImage(broken, options)));
 
 	expect(failures.every(({ status }) => status === 'rejected')).toBe(true);
-	expect(await encodeImage(photo, options)).toHaveLength(1);
+	expect((await encodeImage(photo, options)).files).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import { contentHash } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import type { OutputInfo, Sharp } from 'sharp';
 
@@ -15,6 +16,14 @@ export interface EncodedImage {
 	bytes: Buffer;
 	width: number;
 	height: number;
+}
+
+/** One image at each of its widths. */
+export interface EncodedWidths {
+	/** The hash of the bytes that were encoded. */
+	imageHash: string;
+	/** From the smallest. */
+	files: EncodedImage[];
 }
 
 /** The input formats that may hold an animation. */
@@ -86,7 +95,7 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * An image takes one of the {@link MAX_CONCURRENT_IMAGES} places from the read to its last width, so the images that wait
  * hold no memory.
  */
-export function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+export function encodeImage(file: string, options: EncodingOptions): Promise<EncodedWidths> {
 	return limited(() => encodeWidths(file, options));
 }
 
@@ -101,7 +110,7 @@ function shapeOf({ width, height, channels }: OutputInfo): Pick<OutputInfo, 'wid
 	return { width, height, channels };
 }
 
-async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedWidths> {
 	const { default: sharp } = await import('sharp');
 	const input = fileSystem.readFileAsBuffer(file);
 	if (isAnimatedPng(input)) {
@@ -132,5 +141,5 @@ async function encodeWidths(file: string, options: EncodingOptions): Promise<Enc
 			.toBuffer({ resolveWithObject: true });
 		return { bytes: data, width: info.width, height: info.pageHeight ?? info.height };
 	};
-	return Promise.all(widths.map(encodeAt));
+	return { imageHash: contentHash(input), files: await Promise.all(widths.map(encodeAt)) };
 }

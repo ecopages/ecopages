@@ -213,8 +213,11 @@ export const Page = () => <Gallery images={[plantJpg.src]} {...gallery} />;
 		expect(migrate(root, file).output).toBe("import plantJpg from '../public/assets/images/plant.jpg';\n");
 	});
 
-	it('leaves and reports a namespace read by a computed name', () => {
-		const source = `import * as images from 'ecopages:images';\nexport const pick = (name: string) => images[name];\n`;
+	it.each([
+		['read by a computed name', 'export const pick = (name: string) => images[name];'],
+		['that is a computed name', 'export const picked = labels[images];'],
+	])('leaves and reports a namespace %s', (_case, code) => {
+		const source = `import * as images from 'ecopages:images';\n${code}\n`;
 
 		const { output, reports } = migrateSource(source);
 

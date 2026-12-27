@@ -3,7 +3,7 @@ import os from 'node:os';
 import { crc32 } from 'node:zlib';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { fileSystem } from '@ecopages/file-system';
-import { createPath, path } from '@ecopages/file-system/path';
+import { path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageSource } from '../attributes.ts';
@@ -139,7 +139,7 @@ describe('imageProcessorPlugin', () => {
 		expect(encoder.encodeImage).toHaveBeenCalledTimes(2);
 	});
 
-	it('keeps no entry for an image that changes before it is read', async () => {
+	it('names in the entry the image it encoded, which can change while it waits', async () => {
 		const old = fs.readFileSync(photo);
 		vi.mocked(encoder.encodeImage).mockImplementationOnce(async (file, options) => {
 			await createPhoto('src/plant.jpg', 1200, 800, '#aa0000');
@@ -152,11 +152,18 @@ describe('imageProcessorPlugin', () => {
 		expect(await (await createPlugin()).loadAsset(photo)).not.toEqual(changed);
 	});
 
-	it('names an image on another Windows drive by its absolute path, so it stays in the cache', () => {
-		const windows = createPath('win32');
-		const source = windows.relative('C:/app', 'D:/photos/plant.jpg');
+	it('keeps the entry of an image it names by an absolute path, as one on another Windows drive', async () => {
+		const plugin = await createPlugin();
+		await plugin.loadAsset(photo);
+		const entry = path.join(
+			cacheDir(),
+			fs.readdirSync(cacheDir()).find((name) => name.endsWith('.json'))!,
+		);
+		fs.writeFileSync(entry, JSON.stringify({ ...JSON.parse(fs.readFileSync(entry, 'utf-8')), source: photo }));
 
-		expect(windows.resolve('C:/app', source)).toBe('D:/photos/plant.jpg');
+		await plugin.setup();
+
+		expect(fs.existsSync(entry)).toBe(true);
 	});
 
 	it('drops the cached files of images that are gone when it is set up', async () => {

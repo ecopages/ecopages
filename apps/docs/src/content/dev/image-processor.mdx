@@ -55,7 +55,7 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 | `<hash>.json` | the path of the image, relative to the app, or absolute for one on another Windows drive | the key, and the name and size of each encoded file |
 | `files/<hash>.<format>` | the encoded bytes | one encoded file |
 
-The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. URLs are not in the cache, so a new `basePath` encodes nothing. Each write goes to a temporary name of its own and is renamed, so a stopped build leaves no half file and two writers never share one.
+The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. Its key names the bytes that were encoded, since an edit can change the image while it waits for its turn. URLs are not in the cache, so a new `basePath` encodes nothing. Each write goes to a temporary name of its own and is renamed, so a stopped build leaves no half file and two writers never share one.
 
 The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names that are more than an hour old. A newer one may belong to another build, which writes the files of an image before its entry.
 

@@ -12,7 +12,7 @@ From the project root, with no install:
 npx @ecopages/codemod <transform> [paths...]
 ```
 
-Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --print` previews without writing files. `npx @ecopages/codemod --list` prints the transforms. The command exits with `1` when a file could not be transformed, so read the errors before you commit. Format the result afterwards, since a rewritten object gets one key per line and can mix tabs and spaces.
+Paths default to `src`. Other flags go to jscodeshift, so `--dry --print` previews without writing files. `npx @ecopages/codemod --list` prints the transforms. The command exits with `1` when a file could not be transformed, so read the errors before you commit. Format the result afterwards, since a rewritten object gets one key per line and can mix tabs and spaces.
 
 ## Transforms
 
@@ -56,7 +56,7 @@ It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.md` 
 - `{...plantJpg}` on `EcoImage` to `src={plantJpg}`, in place of a `src` before it;
 - `layout`, `aspectRatio`, `unstyled` and `staticVariant` out of `EcoImage`;
 - a front matter image name to the path of the file, relative to the content file;
-- the options of `imageProcessorPlugin()` to `widths`, `quality` and `format`, without those that equal the default, and the imports and constants only the old options read.
+- the options of `imageProcessorPlugin()`, or of `new ImageProcessorPlugin()`, to `widths`, `quality` and `format`, without those that equal the default, and the imports and constants only the old options read.
 
 It reports, with the line:
 

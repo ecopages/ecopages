@@ -418,7 +418,7 @@ function memberNameOf(node: NodeLike | undefined): string | undefined {
 /** Whether `node` stands for a value here, not for the name of a key, a member, an attribute, an import or an export. */
 function isRead(node: NodeLike, parent: NodeLike): boolean {
 	if (parent.key === node && !parent.computed && !parent.shorthand) return false;
-	if (isMemberExpression(parent)) return parent.property !== node;
+	if (isMemberExpression(parent)) return Boolean(parent.computed) || parent.property !== node;
 	if (parent.type === 'JSXAttribute') return parent.name !== node;
 	if (parent.type === 'ExportSpecifier') return parent.local === node;
 	if (parent.type === 'ExportDefaultDeclaration') return parent.declaration === node;

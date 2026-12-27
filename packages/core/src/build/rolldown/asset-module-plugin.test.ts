@@ -177,7 +177,7 @@ describe('importing an asset file', () => {
 
 	it.each([
 		['names no extension', {}],
-		['takes every extension', { extensions: ['*'] }],
+		['names "*"', { extensions: ['*'] }],
 	] as const)('loads an image for a capability that %s', async (_case, matching) => {
 		const processor = new PhotoProcessor('photos', matching as Omit<ProcessorAssetCapability, 'kind'>);
 

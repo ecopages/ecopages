@@ -11,13 +11,19 @@ import { LitPlugin } from '../lit.plugin.ts';
 
 ensureLitDomShim();
 
-async function render(output: () => unknown): Promise<string> {
-	const component = eco.component<object, EcoPagesElement>({
+function createComponent(id: string, output: () => unknown) {
+	return eco.component<object, EcoPagesElement>({
 		integration: 'lit',
-		identity: { id: 'lazy', file: 'src/lazy.lit.ts', integration: 'lit' },
+		identity: { id, file: `src/${id}.lit.ts`, integration: 'lit' },
 		render: output as () => EcoPagesElement,
 	});
-	setResolvedLazyTriggers(component.config!, [{ triggerId: 't', rules: [] }]);
+}
+
+/** Renders a Component with a lazy script that returns `output`, or what `around` returns with it as a child. */
+async function render(output: () => unknown, around?: (child: unknown) => unknown, id = 'lazy'): Promise<string> {
+	const lazy = createComponent(id, output);
+	setResolvedLazyTriggers(lazy.config!, [{ triggerId: 't', rules: [] }]);
+	const component = around ? createComponent('parent', () => around(lazy({}))) : lazy;
 	const renderer = new LitRenderer({
 		appConfig: await createTestAppConfig({ integrations: [new LitPlugin()] }),
 		assetResolver: { processDependencies: async () => [] } as never,
@@ -39,6 +45,26 @@ describe('a lazy script on a Lit Component', () => {
 		['nothing', () => nothing, ''],
 	])('puts its trigger on %s', async (_, output, expected) => {
 		expect(await render(output)).toBe(expected);
+	});
+
+	it.each<[string, ((child: unknown) => unknown) | undefined, string]>([
+		['alone', undefined, '<b data-eco-trigger="t">x</b>'],
+		[
+			'in the string of another Component',
+			(child) => `<main>${child}</main>`,
+			'<main><b data-eco-trigger="t">x</b></main>',
+		],
+	])('puts its trigger on the string of markup that Kita JSX returns, %s', async (_, around, expected) => {
+		expect(await render(() => '<b>x</b>', around)).toBe(expected);
+	});
+
+	it.each<[string, (child: unknown) => unknown]>([
+		['a template', (child) => html`<main>${child}</main>`],
+		['a string', (child) => `<main>${child}</main>`],
+	])('keeps text inside %s', async (_, around) => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+
+		expect(await render(() => 'text', around, 'label')).toBe('<main>text</main>');
 	});
 
 	it('keeps text, and warns with the file that its script never loads', async () => {

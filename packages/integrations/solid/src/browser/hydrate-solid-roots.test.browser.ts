@@ -1,3 +1,4 @@
+import { getRegisteredRerunScript } from '@ecopages/core/client';
 import { delegateEvents, getNextElement, runHydrationEvents } from '@solidjs/web';
 import { afterEach, beforeEach, expect, inject, it, vi } from 'vitest';
 import {
@@ -8,6 +9,7 @@ import {
 	renderRootElement,
 	ROOT_MODULE_ATTRIBUTE,
 } from '../root/root-element.ts';
+import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
 declare module 'vitest' {
 	interface ProvidedContext {
@@ -99,6 +101,29 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 	await hydrateLate(markLoading('waiting'));
 	await vi.waitFor(() => expect(clicks).toEqual(['direct', 'waiting']));
 	expect(isHydrated('loading')).toBe(false);
+});
+
+it('keeps the clicks made on the roots a client navigation brings, and none on a root it kept', async () => {
+	document.body.innerHTML = `${createRoot('first')}<main></main>`;
+	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
+	hydrateSolidRoots();
+	click('first');
+	await vi.waitFor(() => expect(isHydrated('first')).toBe(true));
+	click('first');
+	await vi.waitFor(() => expect(scope._$HY!.events).toBeNull());
+	clicks.length = 0;
+
+	document.querySelector('main')!.innerHTML = createRoot('second');
+	document.dispatchEvent(new CustomEvent('eco:after-swap'));
+	click('second');
+	click('first');
+	expect(clicks).toEqual(['first']);
+	getRegisteredRerunScript(BOOTSTRAP_SCRIPT_ID)!();
+
+	await vi.waitFor(() => expect(clicks).toEqual(['first', 'second']));
+	await vi.waitFor(() => expect(scope._$HY!.events).toBeNull());
+	click('second');
+	expect(clicks).toEqual(['first', 'second', 'second']);
 });
 
 it('runs a click once when the load it started failed and the next click loads the root', async () => {

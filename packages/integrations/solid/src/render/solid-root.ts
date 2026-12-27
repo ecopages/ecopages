@@ -16,9 +16,6 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 /** A Page the renderer composed with its Layouts: the root names the Page, not the composition around it. */
 export type ComposedPageRoot = { page: EcoComponent; payload: RootPayload };
 
-/** Whether the browser hydrates the whole of `page`. Without that the Page is HTML, and only its Islands hydrate. */
-export type HydratesPage = (page: EcoComponent) => boolean;
-
 /** A view to render, and the markup around it: the root element of a view the browser hydrates. */
 export type PreparedView = {
 	view: () => unknown;
@@ -117,7 +114,7 @@ async function prepareComponent(
  * @remarks
  * A Layout or Html template that is not in one render with the Page is static.
  *
- * @param options.hydratesPage - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
+ * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
  */
@@ -125,13 +122,13 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{ composed, hydratesPage }: { composed?: ComposedPageRoot; hydratesPage: HydratesPage },
+	{ composed, hydratePages }: { composed?: ComposedPageRoot; hydratePages: boolean },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
 	if (!identity) return prepareStatic(input);
 	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
-	if (input.documentPart !== 'page' || !hydratesPage(component)) return prepareStatic(input);
+	if (input.documentPart !== 'page' || !hydratePages) return prepareStatic(input);
 	const { file, id: componentId } = identity;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);

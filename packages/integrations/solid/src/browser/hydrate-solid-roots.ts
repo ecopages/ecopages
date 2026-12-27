@@ -6,7 +6,7 @@ import { flushBetweenReplays } from './flush-replays.ts';
 import { createServerChildren } from './foreign-boundary.ts';
 import { forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
 import { HYDRATED_ATTRIBUTE, LATE_ROOT_TRIGGER_ATTRIBUTE } from '../root/root-element.ts';
-import { holdEventsIn, returnEvents } from '../solid-internals/waiting-events.ts';
+import { holdEventsIn, recordNewRoots, returnEvents } from '../solid-internals/waiting-events.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
 /**
@@ -39,6 +39,7 @@ export function hydrateSolidRoots(importModule?: HydrateRootsOptions['importModu
 		scriptId: BOOTSTRAP_SCRIPT_ID,
 		framework: 'Solid',
 		importModule,
+		recordEvents: recordNewRoots,
 		hydrate: (loaded) => {
 			reopenHydration();
 			holdEventsIn(WAITING_ROOT);

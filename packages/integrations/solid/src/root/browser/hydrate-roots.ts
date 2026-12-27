@@ -1,6 +1,13 @@
 import type { EcoComponent } from '@ecopages/core';
 import { registerRerunScript } from '@ecopages/core/client';
-import { HYDRATED_ATTRIBUTE, readRootElement, ROOT_MODULE_ATTRIBUTE, ROOT_TAG, type Root } from '../root-element.ts';
+import {
+	HYDRATED_ATTRIBUTE,
+	LATE_ROOT_MODULE_ATTRIBUTE,
+	readRootElement,
+	ROOT_MODULE_ATTRIBUTE,
+	ROOT_TAG,
+	type Root,
+} from '../root-element.ts';
 
 export type HydratableRoot = { host: HTMLElement; root: Root; component: EcoComponent };
 
@@ -11,9 +18,14 @@ export type HydrateRootsOptions = {
 	framework: string;
 	/** Imports the module a root names. */
 	importModule?: (moduleUrl: string) => Promise<unknown>;
+	/** Records the events of the roots of the document that are not hydrated, for an Integration that replays them. */
+	recordEvents?(): void;
 	/** Hydrates one root and returns what disposes it. */
 	hydrate(root: HydratableRoot): () => void;
 };
+
+/** A root that is not hydrated, also one that waits for its trigger. */
+const NOT_HYDRATED = `${ROOT_TAG}:is([${ROOT_MODULE_ATTRIBUTE}], [${LATE_ROOT_MODULE_ATTRIBUTE}]):not([${HYDRATED_ATTRIBUTE}])`;
 
 /** How long the roots whose modules arrived wait for the others after the first one, in milliseconds. */
 export const LATE_ROOT_LIMIT_MS = 2000;
@@ -36,6 +48,7 @@ export function hydrateRoots({
 	scriptId,
 	framework,
 	importModule = (moduleUrl) => import(/* @vite-ignore */ moduleUrl),
+	recordEvents = () => {},
 	hydrate,
 }: HydrateRootsOptions): (host: HTMLElement) => Promise<void> {
 	const disposers = new Map<HTMLElement, () => void>();
@@ -49,6 +62,12 @@ export function hydrateRoots({
 			disposers.delete(host);
 			dispose();
 		}
+	};
+
+	/** Runs right after a navigation swapped the page, since the visitor can use a new root before its module arrives. */
+	const enterPage = () => {
+		disposeRemoved();
+		if (document.querySelector(NOT_HYDRATED)) recordEvents();
 	};
 
 	const load = async (host: HTMLElement): Promise<HydratableRoot> => {
@@ -77,7 +96,7 @@ export function hydrateRoots({
 	};
 
 	const hydrateNew = async () => {
-		disposeRemoved();
+		enterPage();
 		const hosts = [...document.querySelectorAll<HTMLElement>(`${ROOT_TAG}[${ROOT_MODULE_ATTRIBUTE}]`)].filter(
 			(host) => !disposers.has(host),
 		);
@@ -103,7 +122,7 @@ export function hydrateRoots({
 	};
 
 	const start = () => void hydrateNew();
-	document.addEventListener('eco:after-swap', disposeRemoved);
+	document.addEventListener('eco:after-swap', enterPage);
 	registerRerunScript(scriptId, start);
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 	else start();

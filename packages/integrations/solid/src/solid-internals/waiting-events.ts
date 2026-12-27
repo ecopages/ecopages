@@ -13,12 +13,35 @@ type RecordedEvent = [element: Element, event: Event, ...rest: unknown[]];
 /** Solid sets both to `null` once every root it knows is hydrated, and records nothing from then on. */
 export type Recorder = { events?: RecordedEvent[] | null; completed?: WeakSet<Element> | null };
 
-/** The events of one root, and the set of hydrated elements Solid had when they were taken from it. */
-type Held = { events: RecordedEvent[]; completed: WeakSet<Element> };
+/** The events of each root that waits. */
+const held = new WeakMap<Element, RecordedEvent[]>();
 
-const held = new WeakMap<Element, Held>();
+/** The elements Solid hydrated in this document. It forgets them when it stops recording. */
+let hydrated: WeakSet<Element> | undefined;
 
-const readRecorder = () => (globalThis as { _$HY?: Recorder })._$HY;
+function readRecorder(): Recorder | undefined {
+	const recorder = (globalThis as { _$HY?: Recorder })._$HY;
+	hydrated = recorder?.completed ?? hydrated;
+	return recorder;
+}
+
+/**
+ * Has Solid record events again after it stopped.
+ *
+ * @remarks
+ * Solid gets its own set of hydrated elements back too. With a new one it would record every later click on an
+ * element it hydrated before.
+ */
+function resume(recorder: Recorder): RecordedEvent[] {
+	recorder.completed ??= hydrated;
+	return (recorder.events ??= []);
+}
+
+/** Records the events of the roots a client navigation brought, as the page load does for those of its document. */
+export function recordNewRoots(): void {
+	const recorder = readRecorder();
+	if (recorder && hydrated) resume(recorder);
+}
 
 const isRecordedEvent = (recorded: unknown): boolean =>
 	Array.isArray(recorded) && recorded[0] instanceof Element && recorded[1] instanceof Event;
@@ -34,8 +57,8 @@ const isRecordedEvent = (recorded: unknown): boolean =>
 export function holdEventsIn(selector: string): void {
 	const recorder = readRecorder();
 	if (!recorder || recorder.events === null) return;
-	const { events, completed } = recorder;
-	if (!Array.isArray(events) || !(completed instanceof WeakSet) || !events.every(isRecordedEvent)) {
+	const { events } = recorder;
+	if (!Array.isArray(events) || !(recorder.completed instanceof WeakSet) || !events.every(isRecordedEvent)) {
 		throw unreadableHydrationState('The page records events in a form @ecopages/solid cannot read.');
 	}
 	for (const recorded of events.splice(0)) {
@@ -44,7 +67,7 @@ export function holdEventsIn(selector: string): void {
 			events.push(recorded);
 			continue;
 		}
-		held.set(host, { events: [...(held.get(host)?.events ?? []), recorded], completed });
+		held.set(host, [...(held.get(host) ?? []), recorded]);
 		host.setAttribute(USED_ROOT_ATTRIBUTE, '');
 	}
 }
@@ -54,9 +77,6 @@ export function holdEventsIn(selector: string): void {
  *
  * @remarks
  * A click made before a load of the root failed is dropped: the visitor saw nothing happen and clicked again.
- *
- * Solid gets its own set of hydrated elements back too. With a new one it would record every later click on an
- * element it hydrated before.
  */
 export function returnEvents(host: Element): void {
 	const kept = held.get(host);
@@ -65,7 +85,5 @@ export function returnEvents(host: Element): void {
 	held.delete(host);
 	host.removeAttribute(USED_ROOT_ATTRIBUTE);
 	const failedAt = Number(host.getAttribute(FAILED_LOAD_ATTRIBUTE) ?? Number.NEGATIVE_INFINITY);
-	recorder.events ??= [];
-	recorder.completed ??= kept.completed;
-	recorder.events.unshift(...kept.events.filter(([, event]) => event.type !== 'click' || event.timeStamp > failedAt));
+	resume(recorder).unshift(...kept.filter(([, event]) => event.type !== 'click' || event.timeStamp > failedAt));
 }

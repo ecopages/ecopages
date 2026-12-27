@@ -34,7 +34,7 @@ export function createServeIntegration(options: SolidOptions = {}): ServeIntegra
 	return defineServeIntegration({
 		name: SOLID_PLUGIN_NAME,
 		extensions: options.extensions ?? ['.tsx'],
-		renderer: (base) => new SolidRenderer(base, { hydratesPage: () => options.hydratePages ?? true }),
+		renderer: (base) => new SolidRenderer(base, { hydratePages: options.hydratePages ?? true }),
 		bundlesPageDependencies: true,
 		acceptsParams: true,
 		integrationDependencies: [

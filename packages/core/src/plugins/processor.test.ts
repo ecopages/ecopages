@@ -135,6 +135,23 @@ describe('Processor capability matching', () => {
 		expect(processor.canProcessAsset('stylesheet', '/src/styles/app.sass')).toBe(false);
 	});
 
+	test.each([undefined, [], ['*']])('takes the common image formats for an image capability of %o', (extensions) => {
+		const processor = new TestProcessor({ name: 'images', capabilities: [{ kind: 'image', extensions }] });
+
+		expect(processor.canProcessAsset('image', '/src/assets/logo.PNG')).toBe(true);
+		expect(processor.canProcessAsset('image', '/src/pages/index.tsx')).toBe(false);
+	});
+
+	test('matches an extension with two dots by the end of the file name', () => {
+		const processor = new TestProcessor({
+			name: 'animations',
+			capabilities: [{ kind: 'image', extensions: ['*.lottie.json'] }],
+		});
+
+		expect(processor.canProcessAsset('image', '/src/assets/intro.lottie.json')).toBe(true);
+		expect(processor.canProcessAsset('image', '/src/data/names.json')).toBe(false);
+	});
+
 	test('respects capability kind filtering', () => {
 		const processor = new TestProcessor({
 			name: 'kind-filter',

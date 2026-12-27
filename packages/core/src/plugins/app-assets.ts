@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import type { BuildAssets } from '../build/contracts/build-contracts.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { Processor } from './processor.ts';
+import type { ProcessorAssetCapability } from './processor.ts';
 import { extensionsOfPattern } from './stylesheet-kinds.ts';
 
 /** The image files a module may try to import, which a build without a Processor for them explains instead of parsing. */
@@ -24,23 +24,17 @@ export function describeUnloadedImage(file: string): string {
  * its files.
  */
 export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'>): BuildAssets | undefined {
-	const loaders = [...(appConfig.processors?.values() ?? [])]
-		.filter((processor) => processor.loadAsset)
-		.map((processor) => ({ processor, capabilities: imageCapabilitiesOf(processor) }));
+	const loaders = [...(appConfig.processors?.values() ?? [])].filter((processor) => processor.loadAsset);
 	const extensions = new Set(
-		loaders.flatMap(({ capabilities }) => capabilities.flatMap((capability) => [...capability.extensions])),
+		loaders.flatMap((processor) =>
+			processor
+				.getAssetCapabilities()
+				.filter(({ kind }) => kind === 'image')
+				.flatMap((capability) => extensionsOfCapability(capability) ?? []),
+		),
 	);
 	if (extensions.size === 0) return undefined;
-	const loadersOf = (file: string) => {
-		const extension = path.extname(file).toLowerCase();
-		return loaders
-			.filter(({ capabilities }) =>
-				capabilities.some(
-					({ extensions: own, filter }) => own.has(extension) && (!filter || filter.test(file)),
-				),
-			)
-			.map(({ processor }) => processor);
-	};
+	const loadersOf = (file: string) => loaders.filter((processor) => processor.canProcessAsset('image', file));
 	return {
 		extensions: [...extensions],
 		loads: (file) => loadersOf(file).length > 0,
@@ -57,22 +51,18 @@ export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'
 	};
 }
 
-type ImageCapability = { extensions: ReadonlySet<string>; filter?: RegExp };
-
 /**
- * The files each `image` capability of `processor` takes.
+ * The dotted, lowercase extensions of the files `capability` takes, or `undefined` for every extension.
  *
  * @remarks
- * One that names no extension, or `*`, stands for {@link IMAGE_EXTENSIONS} and what it names beside `*`, not for the
- * extensions other capabilities name.
+ * A capability that names no extension, or `*`, takes every file core asks about as its kind. An `image` one is asked
+ * about source files too, so there it stands for {@link IMAGE_EXTENSIONS} and what the capability names beside `*`.
  */
-function imageCapabilitiesOf(processor: Processor): ImageCapability[] {
-	return processor
-		.getAssetCapabilities()
-		.filter(({ kind }) => kind === 'image')
-		.map(({ extensions = [], filter }) => {
-			const named = extensions.flatMap(extensionsOfPattern);
-			const isEveryImage = extensions.length === 0 || extensions.some((pattern) => pattern.trim() === '*');
-			return { filter, extensions: new Set(isEveryImage ? [...IMAGE_EXTENSIONS, ...named] : named) };
-		});
+export function extensionsOfCapability({
+	kind,
+	extensions = [],
+}: ProcessorAssetCapability): readonly string[] | undefined {
+	const named = extensions.flatMap(extensionsOfPattern);
+	if (extensions.length > 0 && !extensions.some((pattern) => pattern.trim() === '*')) return named;
+	return kind === 'image' ? [...IMAGE_EXTENSIONS, ...named] : undefined;
 }

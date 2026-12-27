@@ -186,7 +186,7 @@ describe('importing an asset file', () => {
 	});
 
 	it.each([[{}], [{ extensions: ['*'] }], [{ extensions: ['*'], filter: /plant/ }]] as const)(
-		'leaves the extension another Processor names to it, for a capability of %o',
+		'takes no file outside the common image formats for a capability of %o',
 		async (matching) => {
 			const heic = new PhotoProcessor('heic', { extensions: ['.heic'] });
 			const photos = new PhotoProcessor('photos', matching as Omit<ProcessorAssetCapability, 'kind'>);

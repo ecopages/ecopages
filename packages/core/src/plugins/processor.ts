@@ -7,6 +7,7 @@ import { GENERATED_BASE_PATHS } from '../constants.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
 import type { JsonValue } from '../types/generated-file.ts';
+import { extensionsOfCapability } from './app-assets.ts';
 import type { AppTypes, AppTypesContext } from './app-types.ts';
 
 export type {
@@ -94,7 +95,7 @@ export interface ProcessorAssetCapability {
 	filter?: RegExp;
 	/**
 	 * Supported patterns:
-	 * - `*` (all extensions)
+	 * - `*` (all extensions; the common image formats for an `image` capability), as with none listed
 	 * - `.css` or `css`
 	 * - `*.css`
 	 * - `*.{css,scss,sass}`
@@ -342,69 +343,15 @@ export abstract class Processor<TOptions = unknown> {
 		return this.capabilities;
 	}
 
+	/** Whether a capability of `kind` takes `filepath` by its extensions and `filter`, or exists when no path is given. */
 	canProcessAsset(kind: ProcessorAssetKind, filepath?: string): boolean {
-		const capabilities = this.getAssetCapabilities();
-		if (capabilities.length === 0) {
-			return false;
-		}
-
-		const matchingKind = capabilities.filter((capability) => capability.kind === kind);
-		if (matchingKind.length === 0) {
-			return false;
-		}
-
-		if (!filepath) {
-			return true;
-		}
-
-		return matchingKind.some(
-			(capability) =>
-				(!capability.filter || capability.filter.test(filepath)) &&
-				this.matchesCapabilityExtensions(filepath, capability.extensions),
-		);
-	}
-
-	private matchesCapabilityExtensions(filepath: string, extensions?: ProcessorExtensionPattern[]): boolean {
-		if (!extensions || extensions.length === 0) {
-			return true;
-		}
-
-		const normalizedExt = path.extname(filepath).toLowerCase();
-
-		return extensions.some((rawPattern) => {
-			const pattern = this.normalizeExtensionPattern(rawPattern);
-			if (!pattern) {
-				return false;
-			}
-
-			if (pattern === '*') {
-				return true;
-			}
-
-			const groupedMatch = pattern.match(/^\*\.\{(.+)\}$/);
-			if (groupedMatch) {
-				const groupItems = groupedMatch[1]
-					.split(',')
-					.map((item) => this.normalizeExtensionPattern(item))
-					.filter(Boolean);
-
-				return groupItems.some((item) => normalizedExt === item || normalizedExt === `.${item}`);
-			}
-
-			if (pattern.startsWith('*')) {
-				const suffix = pattern.slice(1);
-				return normalizedExt.endsWith(suffix);
-			}
-
-			if (pattern.startsWith('.')) {
-				return normalizedExt === pattern;
-			}
-
-			return normalizedExt === `.${pattern}`;
+		const capabilities = this.getAssetCapabilities().filter((capability) => capability.kind === kind);
+		if (!filepath) return capabilities.length > 0;
+		const lowerCased = filepath.toLowerCase();
+		return capabilities.some((capability) => {
+			if (capability.filter && !capability.filter.test(filepath)) return false;
+			const extensions = extensionsOfCapability(capability);
+			return !extensions || extensions.some((extension) => lowerCased.endsWith(extension));
 		});
-	}
-
-	private normalizeExtensionPattern(rawPattern: string): string {
-		return rawPattern.trim().toLowerCase();
 	}
 }

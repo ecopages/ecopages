@@ -81,21 +81,36 @@ export async function activateScriptsInOrder(
 	}
 }
 
+/** Whether a page load runs a script with these attributes only once the whole document is parsed. */
+function runsAfterParsing({ attributes }: ScriptActivation): boolean {
+	const { type = '', ...names } = Object.fromEntries(attributes);
+	return type.trim().toLowerCase() === 'module' || ('defer' in names && 'src' in names);
+}
+
 /**
  * Starts the shared head, rerun, and optional body script queue.
  *
  * @remarks
+ * Rerun scripts that a page load runs after parsing, such as the module that hydrates a page, come last: they read what
+ * the scripts in the body leave for them.
+ *
  * A later call supersedes a queue still waiting on a script load. The calling
  * navigation's own transaction is not consulted because it completes while the
  * queue is still waiting.
  */
 export function activateNavigationScripts(
-	activations: readonly ScriptActivation[],
+	{ head, rerun }: { head: readonly ScriptActivation[]; rerun: readonly ScriptActivation[] },
 	options: { persistAttribute?: string; includeBodyScripts?: boolean } = {},
 ): void {
 	const generation = ++navigationScriptGeneration;
 	const bodyActivations = options.includeBodyScripts ? collectBodyScripts(options.persistAttribute) : [];
-	void activateScriptsInOrder([...activations, ...bodyActivations], () => generation !== navigationScriptGeneration);
+	const queue = [
+		...head,
+		...rerun.filter((activation) => !runsAfterParsing(activation)),
+		...bodyActivations,
+		...rerun.filter(runsAfterParsing),
+	];
+	void activateScriptsInOrder(queue, () => generation !== navigationScriptGeneration);
 }
 
 /**

@@ -142,6 +142,13 @@ export function findTriggerElement(html: string, from = 0, to = html.length): Tr
 	return { missing: hasText ? 'text' : 'everything' };
 }
 
+/** Says once that the Component in `file` returned something that no trigger can be put on. */
+export function warnNoTriggerElement(file: string): void {
+	warnOnce(
+		`[ecopages] ${file} declares a lazy script, whose trigger needs an element, but it rendered only text or a Component of another Integration. The lazy scripts of ${file} do not load there. Put an element around what it renders.`,
+	);
+}
+
 type TriggerRoot = { triggerId: string; file: string; start: number; end: number };
 
 function readTriggerRoots(html: string, wrapperTags: RegExpExecArray[]): TriggerRoot[] {

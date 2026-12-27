@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { eco, type ComponentIsland, type EcoComponent } from '@ecopages/core';
 import { createTestAppConfig } from '@ecopages/testing';
 import type { ReactNode } from 'react';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderedPage } from '../render/rendered-page.ts';
 import { ReactRenderer } from '../render/react-renderer.ts';
 
@@ -211,6 +211,28 @@ describe('eco.component({ island })', () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(warn.mock.calls[0]!.join(' ')).toMatch(/\/app\/warned\.tsx has island: .*on a page that hydrates/);
 		vi.unstubAllEnvs();
+	});
+
+	it('says in development, once, which prop of a component that is an island by its place does not reach the browser', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		onTestFinished(() => void vi.unstubAllEnvs());
+		const Picker = eco.component<{ date: Date }, ReactNode>({
+			identity: identity('picker'),
+			render: ({ date }) => <b>{date.getTime()}</b>,
+		});
+		const renderInPlace = () =>
+			createRenderer().renderComponentWithForeignChildren({
+				component: Picker,
+				props: { date: new Date(7) },
+				integrationContext: { componentInstanceId: 'picker-1' },
+			});
+
+		expect((await renderInPlace()).html).toContain('<b>7</b>');
+		await renderInPlace();
+
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]!.join(' ')).toMatch(/\/app\/picker\.tsx got a Date as props\.date/);
 	});
 
 	it.each([{}, { 'on:hover': true }, { 'on:interaction': '' }, { 'on:idle': true, 'on:visible': true }, false])(

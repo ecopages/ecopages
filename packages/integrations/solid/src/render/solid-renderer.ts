@@ -27,7 +27,7 @@ import {
 import { assertDocumentHead, assertLeavesDocumentToHtml, dropDocumentElements } from './document-elements.ts';
 import { renderFinished } from './finished-render.ts';
 import { warnIslandInPlace } from './island-in-place.ts';
-import { type ComposedPageRoot, type HydratesPage, prepareView } from './solid-root.ts';
+import { type ComposedPageRoot, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
 
 const BOOTSTRAPS: RootBootstraps = {
@@ -97,12 +97,13 @@ function rendersInPlace(input: ForeignChildInterceptionInput, around: ComponentR
 	return false;
 }
 
-export type SolidRendererSettings = { hydratesPage: HydratesPage };
+/** With `hydratePages: false` a Page is HTML, and only its Islands hydrate. */
+export type SolidRendererSettings = { hydratePages: boolean };
 
 let rendersOutsideRoutes = 0;
 
 const createHooks = (
-	{ hydratesPage }: SolidRendererSettings,
+	{ hydratePages }: SolidRendererSettings,
 	{ appConfig, assetResolver, assetProcessingIntegration }: Parameters<IntegrationRendererHookFactory>[0],
 ): ReturnType<IntegrationRendererHookFactory> => {
 	const composedPages = new WeakMap<EcoComponent, ComposedPageRoot>();
@@ -111,7 +112,7 @@ const createHooks = (
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
 		const prepared = await prepareView(appConfig, input, renderId, {
 			composed: composedPages.get(input.component),
-			hydratesPage,
+			hydratePages,
 		});
 		const ownsHead = input.documentPart === 'html';
 		return { ...prepared, renderId, view: ownsHead ? prepared.view : rejectHeadTags(prepared.view) };
@@ -175,7 +176,7 @@ const createHooks = (
 		},
 		collectPageBrowserGraphContribution: async ({ file, pageModule }) => {
 			const page = pageModule.default as EcoComponent;
-			const roots = hydratesPage(page) ? [{ file: page.config?.identity?.file ?? file }] : [];
+			const roots = hydratePages ? [{ file: page.config?.identity?.file ?? file }] : [];
 			return { dependencies: await createRootAssets(appConfig, roots, BOOTSTRAPS) };
 		},
 		isolatesIsland: () => true,
@@ -202,7 +203,7 @@ const BaseRenderer = createIntegrationRenderer(SOLID_PLUGIN_NAME);
  * Component renders in place, unless it declares itself an Island and the tree around it does not hydrate.
  */
 export class SolidRenderer extends BaseRenderer {
-	constructor(options: IntegrationRendererOptions, settings: SolidRendererSettings = { hydratesPage: () => true }) {
+	constructor(options: IntegrationRendererOptions, settings: SolidRendererSettings = { hydratePages: true }) {
 		super({ ...options, hooks: (factoryOptions) => createHooks(settings, factoryOptions) });
 	}
 

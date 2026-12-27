@@ -37,7 +37,7 @@ const Box = eco.component<{ children?: unknown }, string>({
 	render: () => '',
 });
 
-async function createRenderer({ hydratesPages = true } = {}) {
+async function createRenderer({ hydratePages = true } = {}) {
 	const deferred = createDeferredIntegrationPlugin({
 		renderComponent: async ({ children }: ComponentRenderInput) => ({
 			html: `<div>${children ?? ''}</div>`,
@@ -55,17 +55,17 @@ async function createRenderer({ hydratesPages = true } = {}) {
 			assetResolver: { processDependencies: async () => [] } as never,
 			resolvedIntegrationDependencies: [],
 		},
-		{ hydratesPage: () => hydratesPages },
+		{ hydratePages },
 	);
 }
 
-type Around = { part?: ComponentRenderInput['documentPart']; hydratesPages?: boolean };
+type Around = { part?: ComponentRenderInput['documentPart']; hydratePages?: boolean };
 
 /** The HTML of a component that renders `view` and declares `components`. */
 async function renderAround(
 	view: () => JSX.Element,
 	components: unknown[],
-	{ part = 'layout', hydratesPages }: Around = {},
+	{ part = 'layout', hydratePages }: Around = {},
 ): Promise<string> {
 	const component = eco.component<object, JSX.Element>({
 		identity: identity('around'),
@@ -73,7 +73,7 @@ async function renderAround(
 		dependencies: { components: components as EcoComponent[] },
 		render: () => <main>{view()}</main>,
 	}) as unknown as EcoComponent;
-	const renderer = await createRenderer({ hydratesPages });
+	const renderer = await createRenderer({ hydratePages });
 	const { html } = await renderer.renderComponentWithForeignChildren({ component, props: {}, documentPart: part });
 	return html;
 }
@@ -84,7 +84,7 @@ describe('eco.component({ island }) in Solid', () => {
 	it.each<[string, Around]>([
 		['a Layout of a Page of another Integration', { part: 'layout' }],
 		['the Html template', { part: 'html' }],
-		['a Page that does not hydrate', { part: 'page', hydratesPages: false }],
+		['a Page that does not hydrate', { part: 'page', hydratePages: false }],
 	])('is a root of its own in %s, and nothing around it is', async (_name, around) => {
 		const Like = createIsland(true);
 

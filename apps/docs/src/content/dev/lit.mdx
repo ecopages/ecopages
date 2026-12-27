@@ -41,7 +41,7 @@ sources:
 ## The path of one Lit Page
 
 1. Core evaluates the Page's `ssr: true` scripts on the server, so their elements are registered.
-2. `renderComponent` calls the function component and renders the result to a string. Children are rendered first and put where the component placed its slot marker.
+2. `renderComponent` calls the function component and renders the result to a string. Children are rendered first and put where the component placed its slot marker. The [element for a lazy trigger](/dev/islands-hydration#the-element-that-holds-the-trigger) goes around a template as a template, and around a string that starts with an element as a string, which the JSX of Kita in a `.lit.tsx` file returns. Other strings are text and get none.
 3. `transformDocumentHtml` removes the older `shadowroot` attribute that Lit writes beside `shadowrootmode`.
 4. If the Page has scripts assigned to Lit, `renderCustomElements` gives any remaining Lit element in the document its shadow root.
 5. In the browser, hydration support patches `LitElement`, then the element scripts run and hydrate.

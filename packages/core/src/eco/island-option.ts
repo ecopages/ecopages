@@ -3,7 +3,7 @@ import type { ComponentIdentity } from '../types/component-identity.ts';
 import type { ComponentIsland } from '../types/contracts.ts';
 
 const FORMS =
-	"true, { 'on:visible': true }, { 'on:idle': true } or { 'on:interaction': 'mouseenter,focusin' } with event names";
+	"true, { 'on:visible': true }, { 'on:visible': '200px' } with a margin, { 'on:idle': true } or { 'on:interaction': 'mouseenter,focusin' } with event names";
 
 const INTERACTION_EVENTS: Record<InteractionEvent, true> = {
 	click: true,

@@ -170,7 +170,9 @@ export const AddToCart = eco.component<{ productId: string }, JSX.Element>({
 | `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
 | `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
 
-It takes one trigger. A click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready. So are the events of `on:interaction`.
+It takes one trigger. A click that comes before the component is ready starts it at once, is kept, and runs when it is ready. So are a submit and the events of `on:interaction`, once the page has loaded. On a page that still streams, and with `island: true`, a form is submitted by the browser: give it an `action` that works without JavaScript.
+
+An island cannot be a row of a table, since its element would stand between the rows, where the browser moves it out of the table. Make the whole table the island.
 
 With `hydratePages: false`:
 

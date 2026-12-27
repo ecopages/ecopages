@@ -334,6 +334,7 @@ class ReactOutput extends Writable {
  * - Errors before the shell is ready are held back, since React reports the error that fails the shell too, and that
  *   one rejects the render instead. An error of a server component is the one it threw. Once the shell failed, a
  *   redirect or a 404 beside that error is not reported, nor an error of a server component, which its own render logged.
+ *   A redirect or a 404 of a server component counts as not logged, since its render only gave its digest as information.
  * - A tree that is no document renders in a wrapper element, which the shell leaves out. React cannot tell whether a
  *   boundary with no element around it holds `<html>`, so without one it writes nothing until that boundary is ready.
  *   `useId` does not count elements, so the ids stay those of the tree alone. Nothing can go around a document, so
@@ -358,7 +359,7 @@ export function streamReactHtml(
 			const thrown = getThrownError(signal, error);
 			const isLogged = thrown !== error;
 			const isKnown = rejection && (error === rejection.error || isLogged || !shouldLogPageFailure(error));
-			if (!isKnown) onError(thrown, isLogged);
+			if (!isKnown) onError(thrown, isLogged && shouldLogPageFailure(thrown));
 		};
 		const releaseErrors = () => {
 			const errors = heldErrors ?? [];

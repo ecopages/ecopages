@@ -7,6 +7,7 @@ import {
 	type ContentWrapper,
 	createTriggerRoot,
 	placeLazyTriggers,
+	warnNoTriggerElement,
 	warnSharedTriggerRoot,
 	wrapMarkup,
 } from './lazy-trigger-root.ts';
@@ -21,7 +22,10 @@ type ForeignChildRenderInput = {
 	targetIntegration?: string;
 };
 
-/** Puts an element around what a Component rendered, in the form its framework renders. */
+/**
+ * Puts an element around what a Component rendered, in the form its framework renders, or returns `content` itself when
+ * no form of it works wherever the Component is used.
+ */
 export type WrapContent = (content: unknown, element: ContentWrapper) => unknown;
 
 /**
@@ -153,7 +157,11 @@ export function finalizeComponentRender<T>(component: EcoComponent, content: T):
 		const stamped = stampContent(output, triggerId, wrapContent === undefined);
 		if (stamped.isTaken) warnSharedTriggerRoot(file);
 		if (stamped.reachedElement) return stamped.content;
-		if (wrapContent) return wrapContent(output, root);
+		if (wrapContent) {
+			const wrapped = wrapContent(output, root);
+			if (wrapped === output) warnNoTriggerElement(file);
+			return wrapped;
+		}
 		if (typeof output === 'string') return wrapMarkup(output, root);
 		throw new TypeError(
 			`[ecopages] ${file} declares a lazy script, but rendered ${Object.prototype.toString.call(output)}, which cannot hold its trigger. Return an element.`,

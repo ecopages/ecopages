@@ -104,7 +104,7 @@ No JavaScript is generated per Page or island. A Page links its bootstrap and it
 The errors and warnings for `eco.component({ island })` are in `render/declared-island.ts` ([Declared islands](/dev/islands-hydration#declared-islands)).
 
 - **Reruns.** Both bootstraps register a callback with `registerRerunScript()`. A navigation that activates their script id calls it without fetching the script again ([Navigation](/dev/navigation#contract-for-router-authors)).
-- **Late modules.** A Page's module can arrive after a navigation left the Page, so `bootPage()` hydrates only while the page data still names that module.
+- **Late modules.** A Page's module can arrive after a navigation left the Page, so `bootPage()` hydrates only while the page data still names that module. The bootstrap itself can arrive that late too. A navigation keeps its tag, so it goes by the page data: a page without any is not React's, and it does nothing there.
 - **Shared state.** `page-runtime.ts` and `island-runtime.ts` are Browser Runtimes. The Page one holds the page data, the root, cleanup and HMR registration; hydration, HMR and the router share it, and `@ecopages/react/page-runtime` re-exports what react-router needs.
 - **Marker.** `body[data-eco-hydrated]` is set after the root's first commit and removed on cleanup or restore of server HTML. In development it returns when a repaired tree commits.
 - **Timing.** In development, `page-hydration.ts` reports the duration of the first `hydrateRoot()` to the Dev Toolbar (`hydration-clock.ts`). Production drops that code.
@@ -119,7 +119,7 @@ Each Page and island module is an entry of the app-wide browser build, excluded 
 
 ## Page data
 
-`getHtmlDocumentContributionsHook` appends `__ECO_PAGE_DATA__` to the head of every hydrating Page, whoever owns the Html template. The envelope is `{ schemaVersion: 2, moduleUrl, props, tiers?, router? }`. Nothing reads a flat or version 1 payload.
+`getHtmlDocumentContributionsHook` appends `__ECO_PAGE_DATA__` to the head of every hydrating Page, whoever owns the Html template. A template that renders no `<head>` fails the render of such a Page (`assertDocumentHydrates`). The envelope is `{ schemaVersion: 2, moduleUrl, props, tiers?, router? }`. Nothing reads a flat or version 1 payload.
 
 - **`props`** is what the Page's `props` hook returned, with Params and Query. Core passes `render` exactly that, so the browser hydrates from what the server rendered. A Page receives no `locals`, and request data reaches the payload only when a hook returns it.
 - **`tiers`** holds each Layout's resolved props, outer to inner. The server resolves them once from the `props` factories of the Layout entries. A Layout gets request data only this way.
@@ -281,8 +281,7 @@ With an adapter the plugin:
 - links the router's bootstrap on every Page and keeps its package in the vendor graph,
 - writes `options` into the page data as `router`,
 - hydrates every React Page,
-- sets `ECO_DOCUMENT_OWNER_ATTRIBUTE` to `react-router` on the document,
-- contributes router payload to non-React `html` templates through `documentContributions`.
+- sets `ECO_DOCUMENT_OWNER_ATTRIBUTE` to `react-router` on the document.
 
 Navigation itself is in [React router](/dev/react-router), [Browser router](/dev/browser-router) and [Navigation](/dev/navigation).
 

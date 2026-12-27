@@ -587,8 +587,8 @@ export function activatePreparedNavigationScripts(
 	persistAttribute: string = ECO_PERSIST_ATTRIBUTE,
 	includeBodyScripts = true,
 ): void {
-	startNavigationScriptQueue([...update.scriptActivations, ...update.rerunScriptActivations], {
-		persistAttribute,
-		includeBodyScripts,
-	});
+	startNavigationScriptQueue(
+		{ head: update.scriptActivations, rerun: update.rerunScriptActivations },
+		{ persistAttribute, includeBodyScripts },
+	);
 }

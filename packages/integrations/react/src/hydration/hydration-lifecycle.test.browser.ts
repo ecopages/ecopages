@@ -599,6 +599,22 @@ describe('React Page bootstrap', () => {
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
 	});
 
+	it('says nothing when the visitor left for a page without React before the bootstrap ran, and hydrates the next Page', async () => {
+		const testWindow = setUp();
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		await flushTasks();
+		expect(error).not.toHaveBeenCalled();
+		expect(createTree).not.toHaveBeenCalled();
+
+		writePageData(pageModule('NextPage'), {});
+		getRegisteredRerunScript('ecopages-react-page')?.();
+		await vi.waitFor(() => expect(createTree).toHaveBeenCalledOnce(), { interval: 1 });
+		expect(error).not.toHaveBeenCalled();
+	});
+
 	it('reports page data that is not JSON as a parse error with its cause, and hydrates nothing', async () => {
 		const testWindow = setUp();
 		const script = document.createElement('script');

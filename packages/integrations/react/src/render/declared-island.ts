@@ -13,14 +13,28 @@ import { ReactRenderError } from './errors.ts';
 const appLogger = new Logger('[React]');
 const warned = new Set<string>();
 
+function warnOnce(message: string): void {
+	if (warned.has(message)) return;
+	warned.add(message);
+	appLogger.warn(message);
+}
+
 /** Says once, in development, that the trigger of an Island does nothing where it renders. */
 export function warnIdleTrigger(component: EcoComponent, place: string): void {
 	const { island } = component.config ?? {};
 	if (typeof island !== 'object' || !isDevelopmentRuntime()) return;
-	const message = `${getComponentIdentity(component)?.file} has island: ${JSON.stringify(island)}, which does nothing ${place}: the component loads and hydrates together with what is around it.`;
-	if (warned.has(message)) return;
-	warned.add(message);
-	appLogger.warn(message);
+	warnOnce(
+		`${getComponentIdentity(component)?.file} has island: ${JSON.stringify(island)}, which does nothing ${place}: the component loads and hydrates together with what is around it.`,
+	);
+}
+
+/** Says once, in development, that the browser gets a component of another Integration's Page without one of its props. */
+export function warnLostProp(config: EcoComponentConfig | undefined, props: Record<string, unknown>): void {
+	const lost = isDevelopmentRuntime() ? findLostInJson(props, 'props') : undefined;
+	if (!lost) return;
+	warnOnce(
+		`${getComponentIdentity(config)?.file} got ${lost.what} as ${lost.path}. Inside a component of another Integration it hydrates with props that travel as JSON, which does not keep that. Pass strings, finite numbers, booleans, null, and plain objects or arrays of them.`,
+	);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
+import { shouldLogPageFailure } from '../../../errors/http-error-page-contract.ts';
 import { isCausedByAbort } from '../../../errors/is-caused-by-abort.ts';
 
 /** The abort reason of a render that passed its time limit. */
@@ -94,11 +95,18 @@ export class RenderLifetime {
 	 * @remarks
 	 * A failure the abort of the render caused adds nothing: a disconnect is no fault, and the time limit already
 	 * logged its own warning. Any other failure is logged, also after a disconnect. The client's own signal is checked
-	 * too, since content can follow it and a render that passed its time limit has another reason.
+	 * too, since content can follow it and a render that passed its time limit has another reason. A redirect or a 404 is
+	 * no failure, but too late to answer the request, so it gives a warning that names no redirect target, whose query
+	 * can hold a token.
 	 */
 	readonly reportError = (error: unknown): void => {
 		if (isCausedByAbort(error, this.signal) || isCausedByAbort(error, this.options.clientSignal)) return;
-		this.options.logger.error(`[ecopages] Late content of ${this.options.pageName} failed`, error);
+		const { logger, pageName } = this.options;
+		if (shouldLogPageFailure(error)) logger.error(`[ecopages] Late content of ${pageName} failed`, error);
+		else
+			logger.warn(
+				`[ecopages] Late content of ${pageName} threw a redirect or an HttpError, which does not answer the request: the status stays 200. Throw it before the late content, for example in props.`,
+			);
 	};
 
 	private readonly followClient = (): void => this.abandon(this.options.clientSignal?.reason);

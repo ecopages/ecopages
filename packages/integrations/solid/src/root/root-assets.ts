@@ -84,7 +84,9 @@ export async function createRootAssets(
 	const { sourceKeys } = requireAppRuntime(app);
 	const hmr = getHmrManager(app);
 	const keys = new Set(roots.map(({ file }) => sourceKeys.toKey(file)));
-	rootFiles.set(app, new Set([...(rootFiles.get(app) ?? []), ...keys]));
+	const known = rootFiles.get(app) ?? new Set();
+	for (const key of keys) known.add(key);
+	rootFiles.set(app, known);
 	const sources = [...keys].map((key) => locateFileAssetSource(sourceKeys, key));
 	if (hmr) await hmr.registerEntrypoints(sources.flatMap(({ filepath }) => (filepath ? [filepath] : [])));
 	return [

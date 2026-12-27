@@ -101,7 +101,14 @@ export type ServerGraphBuildOptions = {
 	onPackageImport?: (packageImport: ServerGraphPackageImport) => void;
 };
 
-/** An import of an installed package that a server graph module leaves for the runtime to load. */
+/**
+ * An import of an installed package that a server graph module leaves for the runtime to load, or the location of an
+ * installed file whose module the graph compiled.
+ *
+ * @remarks
+ * No module imports a location: it is a string in the module that gives the compiled code its `import.meta.url`. Its
+ * `emittedAs` ends in `#location`, and a standalone build points it at the copied file.
+ */
 export type ServerGraphPackageImport = {
 	/** The specifier the source module wrote, such as `react/jsx-runtime`, or the absolute path of an installed file. */
 	specifier: string;

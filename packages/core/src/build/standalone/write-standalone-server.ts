@@ -20,7 +20,8 @@ import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts
  * `node_modules` would be a second core in this process. An import of a package the app does not declare names the
  * installed file by a path that leaves the graph's folder (`createInstalledPackageExternalPlugin`); here it becomes
  * the bare specifier the module wrote, which resolves in the copied `node_modules`, or the path of the copied file when
- * the module named the file itself. The scan covers Node's and Bun's
+ * the module named the file itself. The location of an installed file the graph compiled becomes the path of its copy.
+ * The scan covers Node's and Bun's
  * conditions, Bun's both with and without `module-sync` since the copy may run on a Bun before 1.5.0, plus the
  * `--conditions` the build ran with, which the copied export maps are pinned to.
  */

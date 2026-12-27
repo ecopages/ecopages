@@ -77,16 +77,18 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 	},
 );
 
+const HOLDS_ELEMENT = /<[a-z]/i;
+
 /**
  * @remarks
  * A string with an element is markup, as the JSX of Kita returns in a `.lit.tsx` file, and stays a string, since the JSX
- * around it takes no template of Lit. Another string is text or the token of a Foreign Child: it stays as it is, since a
- * template of Lit around it would show a string of markup as text.
+ * around it takes no template of Lit. Any other string stays as it is: text has no element for the trigger, and the
+ * token of a Foreign Child works in a template of Lit and in the JSX of Kita, but no wrapper does in both.
  */
 function wrapLitContent(content: unknown, { tag, attributes }: ContentWrapper): unknown {
 	const written = Object.entries(attributes).map(([name, value]) => ` ${name}="${value}"`);
 	const openTag = `${tag}${written.join('')}`;
-	if (typeof content === 'string') return content.includes('<') ? `<${openTag}>${content}</${tag}>` : content;
+	if (typeof content === 'string') return HOLDS_ELEMENT.test(content) ? `<${openTag}>${content}</${tag}>` : content;
 	return staticHtml`<${unsafeStatic(openTag)}>${content}</${unsafeStatic(tag)}>`;
 }
 

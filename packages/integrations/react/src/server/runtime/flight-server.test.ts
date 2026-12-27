@@ -373,7 +373,7 @@ describe('what a Page throws', () => {
 		},
 	);
 
-	it('is logged once, with its digest, when a boundary of the Page catches it', async () => {
+	it('is logged once, with its digest, when a boundary of the Page catches it, and an answer gets a warning too', async () => {
 		const missing = HttpError.NotFound('No such order');
 		const failure = new RangeError('The database is gone');
 		for (const [thrown, level] of [
@@ -381,6 +381,7 @@ describe('what a Page throws', () => {
 			[failure, 'error'],
 		] as const) {
 			const logged = { log: vi.spyOn(console, 'log'), error: vi.spyOn(console, 'error') };
+			const warned = vi.spyOn(console, 'warn').mockReset();
 			logged.log.mockReset();
 			logged.error.mockReset();
 			const Part = plain(async () => {
@@ -396,11 +397,14 @@ describe('what a Page throws', () => {
 			expect(logged[level]).toHaveBeenCalledOnce();
 			expect(logged[level].mock.calls.flat().join(' ')).toMatch(/digest \w{8}/);
 			expect(logged[level === 'log' ? 'error' : 'log']).not.toHaveBeenCalled();
+			expect(warned.mock.calls.flat().join(' ')).toMatch(
+				level === 'log' ? /Throw it outside the boundary/ : /^$/,
+			);
 
 			onError.mockClear();
 			const { frames } = await renderStreamed(page);
 			for await (const _frame of frames);
-			expect(onError).toHaveBeenCalledExactlyOnceWith(thrown, true);
+			expect(onError).toHaveBeenCalledExactlyOnceWith(thrown, level === 'error');
 		}
 	});
 

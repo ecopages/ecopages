@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocumentStream } from './document-stream.ts';
 import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import { CLOSING_FRAMES_MS, RenderLifetime, RenderTimeLimitError } from './render-lifetime.ts';
 import type { LateFrame } from '../../../types/streamed-render.ts';
 
@@ -122,6 +123,25 @@ describe('createDocumentStream', () => {
 
 		expect(await readRest()).toMatch(/first.*<\/body><\/html>$/);
 		expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('src/pages/report.tsx'), failure);
+	});
+
+	it.each([
+		['a redirect', Response.redirect('https://example.com/new?token=SECRET', 302)],
+		['a 404', HttpError.NotFound('Unknown report')],
+	])('warns where to throw %s, which cannot answer the request any more', async (_name, thrown) => {
+		const { logger, readRest } = setup(
+			(async function* () {
+				yield frame('first');
+				throw thrown;
+			})(),
+		);
+
+		expect(await readRest()).toMatch(/first.*<\/body><\/html>$/);
+		expect(logger.error).not.toHaveBeenCalled();
+		expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+			expect.stringMatching(/src\/pages\/report\.tsx.*Throw it before the late content/),
+		);
+		expect(logger.warn.mock.calls.join()).not.toContain('SECRET');
 	});
 
 	it('accepts closing frames after the time limit, then closes with one warning', async () => {

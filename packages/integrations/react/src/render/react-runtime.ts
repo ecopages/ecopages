@@ -150,8 +150,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  * - An error inside a Suspense boundary serves that boundary's fallback for the browser to retry, and is logged with
  *   `console.error` when the render ends. An AbortError is ignored only after this render's timeout has fired, so an
  *   aborted fetch still logs. Abort from the render timeout is the warning below, not a logged error.
- * - A redirect or a 404 thrown inside a boundary answers nothing, on a streamed Page or not: a boundary is for what the
- *   Page can do without. It gives a warning in place of the error.
+ * - A redirect or a 404 thrown inside a boundary, also by a server component, answers nothing: a boundary is for what
+ *   the Page can do without. It gives a warning in place of the error, as core does for a streamed Page.
  * - An error outside every boundary rejects the render as it was thrown, also by a server component, and its log is the
  *   caller's. What else was thrown is logged then only when it is a failure, and no redirect or 404.
  * - An error of a server component is not logged here, since its own render did.
@@ -211,7 +211,8 @@ export async function renderReactHtml(
 					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
 						return;
 					}
-					if (getThrownError(signal, error) === error) failures.push(error);
+					const thrown = getThrownError(signal, error);
+					if (thrown === error || !shouldLogPageFailure(thrown)) failures.push(thrown);
 				},
 			});
 		});

@@ -58,13 +58,14 @@ describe('a lazy script on a Lit Component', () => {
 		expect(await render(() => '<b>x</b>', around)).toBe(expected);
 	});
 
-	it.each<[string, (child: unknown) => unknown]>([
-		['a template', (child) => html`<main>${child}</main>`],
-		['a string', (child) => `<main>${child}</main>`],
-	])('keeps text inside %s', async (_, around) => {
+	it.each<[string, string, (child: unknown) => unknown, string]>([
+		['text', 'a template', (child) => html`<main>${child}</main>`, 'text'],
+		['text', 'a string', (child) => `<main>${child}</main>`, 'text'],
+		['1 < 2', 'a template', (child) => html`<main>${child}</main>`, '1 &lt; 2'],
+	])('keeps the text "%s" inside %s', async (text, _, around, expected) => {
 		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 
-		expect(await render(() => 'text', around, 'label')).toBe('<main>text</main>');
+		expect(await render(() => text, around, 'label')).toBe(`<main>${expected}</main>`);
 	});
 
 	it('keeps text, and warns with the file that its script never loads', async () => {

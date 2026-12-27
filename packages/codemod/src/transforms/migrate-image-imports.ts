@@ -19,6 +19,7 @@
 import type { API, FileInfo, ImportDeclaration, JSCodeshift } from 'jscodeshift';
 import {
 	findPluginCalls,
+	makesImagePlugin,
 	propertyValue,
 	readImageCatalog,
 	relativeSpecifier,
@@ -653,9 +654,9 @@ function migrateFrontMatter(source: string, file: string, catalog: () => ImageCa
 	return edits;
 }
 
-/** Reduces the options of `imageProcessorPlugin()` to `widths`, `quality` and `format`. */
+/** Reduces the options of the image Processor to `widths`, `quality` and `format`. */
 function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
-	if (!source.includes('imageProcessorPlugin(')) return source;
+	if (!makesImagePlugin(source)) return source;
 	const code = readCode(j, source, report);
 	const removed = new Set<string>();
 	for (const call of findPluginCalls(j, code.root)) {

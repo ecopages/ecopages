@@ -3,6 +3,8 @@ export { setActivePageModule } from './client/active-page-module.ts';
 export { IS_PRODUCTION_BUILD } from './browser-env.ts';
 export { getBasePath, getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { toPagePath } from './utils/page-format.ts';
+/** @internal Lets the browser code of an Integration refuse what JSON would not keep. */
+export { findLostInJson } from './utils/lost-in-json.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { FINISHED_HTML_HEADER } from './route-renderer/orchestration/streaming/finished-html-header.ts';
 /** @internal Lets Integration packages and the Dev Toolbar put the CSP nonce of the document on tags they add. */

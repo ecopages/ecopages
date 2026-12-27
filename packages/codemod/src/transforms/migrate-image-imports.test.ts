@@ -883,6 +883,47 @@ export default defineConfig({
 		}
 	});
 
+	it('migrates a config that makes the plugin with its class, and the images it names', () => {
+		const config = `import path from 'node:path';
+import { defineConfig } from '@ecopages/core/config';
+import { ImageProcessorPlugin } from '@ecopages/image-processor';
+
+const imageProcessor = new ImageProcessorPlugin({
+	type: 'image',
+	options: {
+		sourceDir: path.resolve(process.cwd(), 'src/images'),
+		quality: 70,
+		format: 'webp',
+		sizes: [
+			{ width: 320, label: 'sm' },
+			{ width: 768, label: 'md' },
+		],
+	},
+});
+
+export default defineConfig({ processors: [imageProcessor] });
+`;
+		const page = 'src/pages/index.ts';
+		const root = createApp({
+			'eco.config.ts': config,
+			[page]: "import { plantJpg } from 'ecopages:images';\nconsole.log(plantJpg.attributes.src);\n",
+		});
+
+		expect(migrate(root, page, { phase: 'modules' }).output).toContain('../images/plant.jpg');
+		const { output, reports } = migrate(root, 'eco.config.ts', { phase: 'config' });
+
+		expect(output).toBe(`import { defineConfig } from '@ecopages/core/config';
+import { ImageProcessorPlugin } from '@ecopages/image-processor';
+
+const imageProcessor = new ImageProcessorPlugin({ widths: [320, 768], quality: 70 });
+
+export default defineConfig({ processors: [imageProcessor] });
+`);
+		expect(reports).toEqual([
+			'line 6: type is gone from imageProcessorPlugin(), which takes { widths, quality, format }.',
+		]);
+	});
+
 	it('reports each key beside the options that it drops from imageProcessorPlugin()', () => {
 		const config = CONFIG.replace(
 			'export default',

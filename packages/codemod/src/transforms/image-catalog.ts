@@ -65,12 +65,18 @@ export function findAppRoot(file: string): string | undefined {
 	}
 }
 
-/** The files at the root of an app that call `imageProcessorPlugin()`. */
+/** How a config makes the image Processor: with its function, or with its class. */
+const MAKES_PLUGIN = /\b(?:imageProcessorPlugin|new\s+ImageProcessorPlugin)\s*\(/;
+
+/** Whether `source` calls `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. */
+export const makesImagePlugin = (source: string): boolean => MAKES_PLUGIN.test(source);
+
+/** The files at the root of an app that make the image Processor. */
 export function findImageConfigFiles(appRoot: string): string[] {
 	return readdirSync(appRoot, { withFileTypes: true })
 		.filter((entry) => entry.isFile() && CONFIG_FILE.test(entry.name) && !entry.name.endsWith('.d.ts'))
 		.map((entry) => path.join(appRoot, entry.name))
-		.filter((file) => readFileSync(file, 'utf-8').includes('imageProcessorPlugin('));
+		.filter((file) => makesImagePlugin(readFileSync(file, 'utf-8')));
 }
 
 /** The value of an object literal's property. */
@@ -80,11 +86,12 @@ export function propertyValue(object: unknown, name: string): NodeLike | undefin
 	return isNode(property?.value) ? property.value : undefined;
 }
 
-/** The calls of `imageProcessorPlugin()` in a program. */
+/** The calls of `imageProcessorPlugin()` and `new ImageProcessorPlugin()` in a program, which take the same options. */
 export function findPluginCalls(j: JSCodeshift, root: ReturnType<JSCodeshift>): NodeLike[] {
-	return root
-		.find(j.CallExpression, { callee: { type: 'Identifier', name: 'imageProcessorPlugin' } })
-		.nodes() as unknown as NodeLike[];
+	return [
+		...root.find(j.CallExpression, { callee: { type: 'Identifier', name: 'imageProcessorPlugin' } }).nodes(),
+		...root.find(j.NewExpression, { callee: { type: 'Identifier', name: 'ImageProcessorPlugin' } }).nodes(),
+	] as unknown as NodeLike[];
 }
 
 /** What a path in a config file may depend on: the folder of the config, and the constants of the file. */

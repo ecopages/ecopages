@@ -18,7 +18,7 @@ import plant from '../images/plant.jpg';
 <EcoImage src={plant} alt="A plant" width={600} />;
 ```
 
-Migrate an app with the codemod. It names each place it leaves to you:
+Migrate an app with the codemod, whether its config calls `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. It names each place it leaves to you:
 
 ```bash
 npx @ecopages/codemod migrate-image-imports

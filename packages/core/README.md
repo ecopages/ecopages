@@ -8,7 +8,7 @@ Ecopages builds multi-page apps on Node or Bun. It renders Pages to HTML at buil
 
 - **Runtime Boundary**: `createApp()` uses the Node HTTP host.
 - **Build Ownership**: Rolldown builds the app.
-- **Framework agnostic**: Ecopages JSX, KitaJS, Lit, React and MDX have official Integrations; plain `.html` Pages need none.
+- **Framework agnostic**: Ecopages JSX, KitaJS, Lit, React, Solid and MDX have official Integrations; plain `.html` Pages need none.
 - **Extensible**: Hook into the build process with custom processors or rendering integrations.
 
 ## Architecture

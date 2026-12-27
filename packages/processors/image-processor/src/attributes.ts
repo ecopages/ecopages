@@ -42,6 +42,14 @@ export interface ImgOnlyAttributes {
 	usemap?: string;
 }
 
+/** The attributes {@link imageAttributes} writes besides the source and size of an image, as HTML and React name them. */
+type GeneratedAttribute = 'decoding' | 'fetchpriority' | 'fetchPriority' | 'loading' | 'sizes';
+
+/** `Attributes` of an `<img>`, where `null` leaves out one that {@link imageAttributes} would write. */
+export type WithoutGenerated<Attributes> = {
+	[Name in keyof Attributes]: Name extends GeneratedAttribute ? Attributes[Name] | null : Attributes[Name];
+};
+
 /** What {@link imageAttributes} returns; the other attributes it was given are there too, but not in the type. */
 export type ImageAttributes = Required<Pick<ImageOwnProps, 'alt' | 'width' | 'height'>> &
 	Pick<ImgOnlyAttributes, 'decoding' | 'fetchpriority' | 'loading' | 'sizes'> & { src: string; srcset?: string };

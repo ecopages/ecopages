@@ -225,6 +225,14 @@ export const Page = () => <Gallery images={[plantJpg.src]} {...gallery} />;
 		expect(reports[0]).toBe('line 2: images is left: import each image this needs by its file.');
 	});
 
+	it('reports an image that is a computed name', () => {
+		const { reports } = migrateSource(
+			"import { plantJpg } from 'ecopages:images';\nexport const picked = labels[plantJpg];\n",
+		);
+
+		expect(reports).toEqual([expect.stringContaining('line 2: plantJpg is passed on here.')]);
+	});
+
 	it('rewrites reads of the attributes, and reports the ones that are gone', () => {
 		const { output, reports } = migrateSource(`import { plantJpg } from 'ecopages:images';
 export const url = plantJpg.attributes.src;

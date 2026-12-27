@@ -43,7 +43,7 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 - `png` is lossless and takes no `quality`: with one, sharp would cut the image to 256 colours.
 - An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only. An animated PNG always fails: sharp reads one as a still image, so `isAnimatedPng()` looks for its `acTL` chunk with more than one frame.
 - A still image is decoded once, and each width is made from the pixels of the largest one. Decoding takes most of the time for a large photo, and in development the first request of a Page waits for its images. An animation is decoded for each width.
-- At most four images are read and encoded at once in a process, each with all its widths. An image that waits is not read yet, which bounds the memory.
+- At most four images are read and encoded at once in a process, each with all its widths. An image that waits holds no bytes, which bounds the memory.
 - sharp loads with the first encode, so a build that finds every image in the cache does not load it.
 
 ## Cache

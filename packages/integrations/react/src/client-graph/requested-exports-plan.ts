@@ -1,5 +1,5 @@
 import { Visitor, type ParseResult } from 'oxc-parser';
-import { analyzeReachability, isServerOnlySpecifier } from '@ecopages/core/build';
+import { analyzeReachability, isServerOnlySpecifier } from '@ecopages/core/internal/build';
 import type { RequestedExports } from '@ecopages/core/integration/browser-graph';
 import { REACT_CLIENT_ROOT_CALLEES } from '../plugin/react.constants.ts';
 import {

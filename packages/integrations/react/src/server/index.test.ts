@@ -1,9 +1,9 @@
-import { createGuard, createMiddleware, type ApiHandlerContext } from '@ecopages/core';
+import { anyone, createGuard, createMiddleware, type ApiHandlerContext } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { anyone, serverComponent, serverFunction } from './index.ts';
+import { serverComponent, serverFunction } from './index.ts';
 import { createServerFunctionRoute } from './runtime/endpoint.ts';
 import type { FlightRuntime } from './runtime/flight-server.ts';
 import { getServerFunctionDefinition, setFlightRuntime } from './runtime/server-function.ts';

@@ -14,13 +14,12 @@ import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	AssetFactory,
-	EARLY_CLICK_RECORDER,
-	EARLY_CLICKS_ATTRIBUTE,
 	locateFileAssetSource,
 	requireAppRuntime,
 	type AssetDefinition,
 	type ProcessedAsset,
 } from '@ecopages/core/integration';
+import { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE } from '@ecopages/core/internal/server';
 import type {
 	AssetProcessingIntegration,
 	AssetResolver,

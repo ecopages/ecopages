@@ -1,4 +1,5 @@
-import { isPathInside, resolveWorkspacePackageWatchRoots } from '@ecopages/core/build';
+import { isPathInside } from '@ecopages/core/build';
+import { resolveWorkspacePackageWatchRoots } from '@ecopages/core/internal/build';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';

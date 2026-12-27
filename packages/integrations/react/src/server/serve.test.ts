@@ -3,7 +3,8 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { anyone, serverFunction } from './index.ts';
+import { anyone } from '@ecopages/core';
+import { serverFunction } from './index.ts';
 import { createServeIntegration, type ReactServerBuildHooks } from './serve.ts';
 
 let dist: string;

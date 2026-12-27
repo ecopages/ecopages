@@ -1,5 +1,5 @@
 import type { ApiHandlerContext, MiddlewareList } from '@ecopages/core';
-import { flattenMiddleware, isAnyoneStage, isGuardStage } from '@ecopages/core/integration';
+import { flattenMiddleware, isAnyoneStage, isGuardStage } from '@ecopages/core/internal/server';
 import { explainMissingGuard } from './missing-guard.ts';
 
 /** Who may call a function: `anyone`, or the positions in its middleware list that hold a guard. */

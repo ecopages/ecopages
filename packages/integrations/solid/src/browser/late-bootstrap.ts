@@ -7,7 +7,7 @@
  *
  * @module
  */
-import { startLateIslands } from '@ecopages/core/client';
+import { startLateIslands } from '@ecopages/core/internal/client';
 import type * as elements from '../root/root-element.ts';
 import type * as constants from '../solid.constants.ts';
 import type { Recorder } from '../solid-internals/waiting-events.ts';

@@ -4,7 +4,7 @@
  * @module
  */
 
-import { findLostInJson } from '@ecopages/core/client';
+import { findLostInJson } from '@ecopages/core/internal/client';
 import { foreignBoundaryReference } from '../../hydration/browser/foreign-boundary.ts';
 import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import { createElement, type ComponentType } from 'react';

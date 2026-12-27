@@ -109,7 +109,7 @@ React Pages and Island Hosts register handlers that import the new module and ap
 
 - The island handler also replaces the components it keeps for later hosts. It declines when no host of the module is on the page, so the fallback can reach a Page that imports the module.
 - The Page Browser Runtime replaces its handler on each activation and removes it when the Page root is released.
-- An update applied in place refetches the page's server render and merges its head ([React](/dev/react#hmr)). The client records the `batch` number of each event before it handles it, and `getHmrUpdateBatch()` (internal) returns the newest, so all updates of one batch share one refetch. A refetch that fails shows its error with `reportBuildError()` and keeps the page.
+- An update applied in place refetches the page's server render and merges its head ([React](/dev/react#hmr)). The client records the `batch` number of each event before it handles it, and `getHmrUpdateBatch()` returns the newest, so all updates of one batch share one refetch. A refetch that fails shows its error with `reportBuildError()` and keeps the page.
 
 ## Refreshing a stylesheet
 

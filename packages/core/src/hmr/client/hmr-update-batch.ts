@@ -20,8 +20,6 @@ export function recordHmrUpdateBatch(batch: number): void {
 /**
  * Returns the number of the newest batch of HMR events the page received, `0` before the first.
  *
- * @internal
- *
  * @remarks
  * A browser module that refetches the page after an update keys the refetch by it: updates of one batch can share
  * one, and an update of a later batch needs a new one.

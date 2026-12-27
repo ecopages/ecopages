@@ -75,6 +75,7 @@ const CORE_BROWSER_SPECIFIERS = [
 	'@ecopages/core/errors',
 	'@ecopages/core/global-injector-bootstrap',
 	'@ecopages/core/hmr/client/hmr-runtime',
+	'@ecopages/core/internal/client',
 ] as const;
 
 type VendorGraphKey = 'browser-first' | 'module-first';

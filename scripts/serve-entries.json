@@ -4,6 +4,7 @@
 		"@ecopages/core/errors",
 		"@ecopages/core/serve",
 		"@ecopages/core/integration",
+		"@ecopages/core/internal/server",
 		"@ecopages/core/html-pages/serve",
 		"@ecopages/react/eco-embed",
 		"@ecopages/solid/eco-embed",

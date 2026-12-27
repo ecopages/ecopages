@@ -65,14 +65,14 @@ describe('browser code that imports @ecopages/react/server', () => {
 		['a namespace', `import * as rs from '@ecopages/react/server'; export const a = rs.serverFunction({});`],
 		['a default import', `import rs from '@ecopages/react/server'; export const a = rs;`],
 		['an import for its effect', `import '@ecopages/react/server'; export const a = 1;`],
-		['a re-export', `export { anyone as open } from '@ecopages/react/server';`],
+		['a re-export', `export { serverFunction as open } from '@ecopages/react/server';`],
 		['a re-export of all', `export * from '@ecopages/react/server';`],
 		['a re-export as a namespace', `export * as rs from '@ecopages/react/server';`],
 		['a dynamic import', `export const load = () => import('@ecopages/react/server');`],
 		['a dynamic import of a template', 'export const load = () => import(`@ecopages/react/server`);'],
 		[
 			'a value beside a type',
-			`import { type ServerFunction, anyone } from '@ecopages/react/server'; export const a: ServerFunction<undefined, 1> = anyone as never;`,
+			`import { type ServerFunction, serverFunction } from '@ecopages/react/server'; export const a: ServerFunction<undefined, 1> = serverFunction as never;`,
 		],
 	])('fails for %s, and names the file and the option', async (_name, source) => {
 		const failure = await build(source);
@@ -132,7 +132,8 @@ describe('browser code that imports @ecopages/react/server', () => {
 
 describe('with the server-only code taken out before the guard', () => {
 	const SAVE = `import { load } from './db.server';
-import { serverFunction, anyone } from '@ecopages/react/server';
+import { anyone } from '@ecopages/core';
+import { serverFunction } from '@ecopages/react/server';
 export const save = serverFunction({ middleware: [anyone], handler: () => load() });`;
 
 	/** Everything a module imports stays outside, as in a development compile. */

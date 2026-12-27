@@ -8,8 +8,8 @@ vi.mock('@ecopages/core/integration', async (original) => ({
 	requireAppRuntime: () => ({ sourceKeys: { key: (file: string) => path.basename(file) } }),
 }));
 
-import { createGuard } from '@ecopages/core';
-import { anyone, serverFunction } from '../index.ts';
+import { anyone, createGuard } from '@ecopages/core';
+import { serverFunction } from '../index.ts';
 import { createServerComponents } from '../plugin.ts';
 import { callableFunctionsPath, type CallableFunctionsFile } from '../runtime/callable-functions-file.ts';
 import { describeCallableFunctions, writeCallableFunctions } from './callable-functions.ts';
@@ -30,7 +30,7 @@ it('finds functions and refreshable parts in the app and in a linked package, an
 		writeFileSync(path.join(root, name), source);
 	};
 	const declare = (name: string) =>
-		`import { serverFunction, anyone } from '@ecopages/react/server'; export const ${name} = serverFunction({ middleware: [anyone], handler: () => 1 });`;
+		`import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server'; export const ${name} = serverFunction({ middleware: [anyone], handler: () => 1 });`;
 	write(
 		'app/package.json',
 		JSON.stringify({ dependencies: { shared: 'workspace:*', compiled: '*', installed: '1.0.0' } }),
@@ -79,7 +79,7 @@ it.each(['src/dist/save.ts', 'src/save.test.ts', 'src/.generated/save.ts'])(
 	async (name) => {
 		root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'function-registry-')));
 		const file = path.join(root, name);
-		const source = `import { serverFunction, anyone } from '@ecopages/react/server'; export const save = serverFunction({ middleware: [anyone], handler: () => 1 });`;
+		const source = `import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server'; export const save = serverFunction({ middleware: [anyone], handler: () => 1 });`;
 		mkdirSync(path.dirname(file), { recursive: true });
 		writeFileSync(path.join(root, 'package.json'), '{}');
 		writeFileSync(file, source);
@@ -106,7 +106,7 @@ it('lists as callable only the functions a script of the build names, with their
 	write('package.json', '{}');
 	write(
 		'src/orders.ts',
-		`import { serverFunction, anyone } from '@ecopages/react/server';
+		`import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server';
 export const read = serverFunction({ middleware: [session,
 	requireRole('editor')], handler: () => 1 });
 export const lazy = serverFunction({ middleware: [session, requireUser], handler: () => 1 });
@@ -234,7 +234,7 @@ it('finds a function beside a file that declares wrongly, whose error comes up o
 	mkdirSync(path.join(root, 'src'));
 	writeFileSync(path.join(root, 'package.json'), '{}');
 	const declare = (name: string) =>
-		`import { serverFunction, anyone } from '@ecopages/react/server'; export const ${name} = serverFunction({ middleware: [anyone], handler: () => 1 });`;
+		`import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server'; export const ${name} = serverFunction({ middleware: [anyone], handler: () => 1 });`;
 	writeFileSync(path.join(root, 'src/a.ts'), `${declare('edited')} export const helper = 1;`);
 	writeFileSync(path.join(root, 'src/b.ts'), declare('save'));
 	const app = { rootDir: root, absolutePaths: { srcDir: path.join(root, 'src') } } as unknown as Parameters<
@@ -257,7 +257,7 @@ it('needs a server for the functions the browser scripts call, not for every dec
 	write('package.json', '{}');
 	const file = write(
 		'src/admin.ts',
-		`import { serverFunction, anyone } from '@ecopages/react/server';
+		`import { anyone } from '@ecopages/core'; import { serverFunction } from '@ecopages/react/server';
 export const wipe = serverFunction({ middleware: [anyone], handler: () => 1 });
 export const read = serverFunction({ middleware: [anyone], handler: () => 1 });`,
 	);

@@ -1,8 +1,16 @@
 import { onHydrationEnd } from 'solid-js';
 import { SUPPORTED_SOLID_VERSIONS } from '../solid.constants.ts';
 
-/** What Solid's hydration script keeps in `_$HY`: `r` holds the data of the server render by hydration id. */
-type HydrationState = { done?: boolean; r: Record<string, unknown> };
+/**
+ * What Solid's hydration script keeps in `_$HY`: `r` holds the data of the server render by hydration id, and
+ * `modules` and `loading` the modules of `lazy` by the hydration id of their call.
+ */
+type HydrationState = {
+	done?: boolean;
+	r: Record<string, unknown>;
+	modules?: Record<string, unknown>;
+	loading?: Record<string, unknown>;
+};
 
 /** For what Solid's hydration script keeps in `_$HY` in a form this package does not read. */
 export function unreadableHydrationState(problem: string): Error {
@@ -34,11 +42,33 @@ export function reopenHydration(): void {
 }
 
 /**
+ * Loads the modules of `lazy` in the server render of one root, so `hydrate` finds them and runs at once.
+ *
+ * @remarks
+ * Solid lists them by the root and by each `<Loading>`, under keys that end in `_assets`. It would load them itself,
+ * but then hydrates after `hydrate` returned, and renders the root anew when one fails to load.
+ */
+export async function loadLazyModules(renderId: string): Promise<void> {
+	const state = readHydrationState();
+	const modules = (state.modules ??= {});
+	const listed = Object.entries(state.r)
+		.filter(([key]) => key.startsWith(renderId) && key.endsWith('_assets'))
+		.flatMap(([, urls]) => Object.entries(urls as Record<string, string>));
+	await Promise.all(
+		listed.map(async ([id, url]) => {
+			modules[id] = await import(/* @vite-ignore */ new URL(url, document.baseURI).href);
+		}),
+	);
+}
+
+/**
  * Drops the server data of one root once hydration ends: the next document uses the same ids for its own.
  */
 export function forgetHydrationData(renderId: string): void {
 	onHydrationEnd(() => {
-		const { r: data } = readHydrationState();
-		for (const id of Object.keys(data)) if (id.startsWith(renderId)) delete data[id];
+		const { r: data, modules = {}, loading = {} } = readHydrationState();
+		for (const byId of [data, modules, loading]) {
+			for (const id of Object.keys(byId)) if (id.startsWith(renderId)) delete byId[id];
+		}
 	});
 }

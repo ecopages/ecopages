@@ -163,3 +163,30 @@ it('leaves a waiting root to its trigger when only a root inside it was used', a
 	await vi.waitFor(() => expect(hostOf('used').hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(false));
 	expect(hostOf('outer').hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(true);
 });
+
+it('loads the modules of lazy the server listed for a root, and drops them once it hydrated', async () => {
+	const { forgetHydrationData, loadLazyModules } = await import('../solid-internals/hydration-state.ts');
+	const state = scope._$HY as unknown as {
+		r: Record<string, unknown>;
+		modules?: Record<string, { component?: unknown }>;
+	};
+	const url = createModule('panel');
+	state.r['a-_assets'] = { 'a-0': url };
+	state.r['a-1_assets'] = { 'a-10': url };
+	state.r['b-_assets'] = { 'b-0': url };
+
+	await loadLazyModules('a-');
+
+	expect(Object.keys(state.modules!).toSorted()).toEqual(['a-0', 'a-10']);
+	expect(state.modules!['a-0']!.component).toBe(scope.testComponents!.panel);
+	forgetHydrationData('a-');
+	await expect.poll(() => Object.keys(state.modules!)).toEqual([]);
+	expect(Object.keys(state.r)).toEqual(['b-_assets']);
+});
+
+it('fails when a listed module does not load', async () => {
+	const { loadLazyModules } = await import('../solid-internals/hydration-state.ts');
+	(scope._$HY as unknown as { r: Record<string, unknown> }).r['a-_assets'] = { 'a-0': '/missing-panel.js' };
+
+	await expect(loadLazyModules('a-')).rejects.toThrow();
+});

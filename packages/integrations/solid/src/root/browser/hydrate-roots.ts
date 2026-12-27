@@ -20,6 +20,8 @@ export type HydrateRootsOptions = {
 	importModule?: (moduleUrl: string) => Promise<unknown>;
 	/** Records the events of the roots of the document that are not hydrated, for an Integration that replays them. */
 	recordEvents?(): void;
+	/** Loads what a root needs besides its module before it can hydrate in one task. */
+	prepare?(root: HydratableRoot): Promise<void>;
 	/** Hydrates one root and returns what disposes it. */
 	hydrate(root: HydratableRoot): () => void;
 };
@@ -49,6 +51,7 @@ export function hydrateRoots({
 	framework,
 	importModule = (moduleUrl) => import(/* @vite-ignore */ moduleUrl),
 	recordEvents = () => {},
+	prepare,
 	hydrate,
 }: HydrateRootsOptions): (host: HTMLElement) => Promise<void> {
 	const disposers = new Map<HTMLElement, () => void>();
@@ -78,7 +81,9 @@ export function hydrateRoots({
 				typeof value === 'function' && (value as EcoComponent).config?.identity?.id === root.componentId,
 		);
 		if (!component) throw new Error(`${root.moduleUrl} does not export its component.`);
-		return { host, root, component };
+		const loaded = { host, root, component };
+		await prepare?.(loaded);
+		return loaded;
 	};
 
 	const hydrateRoot = (root: HydratableRoot) => {

@@ -43,6 +43,7 @@ Solid documents little of what `solid-internals/` reads. Each reader checks the 
 ## Compiling
 
 - `removeServerOnlyCode` runs first, on the source as written, with `lazy` as a client root.
+- The [`lazy` plugins](#components-of-lazy) run next, on every module that imports `lazy` from `solid-js`, packages included.
 - `createForeignBoundaryPlugin` runs next: it has to see the imports before the compiler changes the JSX that reads them.
 - The compiler runs with `hydratable` for both environments, so server and browser number elements alike. Source maps go through both steps.
 - `@solidjs/compiler` is a native build tool. It loads at the first compile, and `build-only-packages.json` keeps it out of a production start.
@@ -65,6 +66,14 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - The roots hydrate in one task, once the last module arrived, or two seconds after the first; a later root hydrates when its module arrives.
 - Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own. Roots with a trigger are bound before that, and keep theirs ([Declared islands](#declared-islands)).
 - A client navigation brings roots after Solid stopped recording. Right after the swap, `recordNewRoots` has it record again when one of them is not hydrated yet, with Solid's own set of hydrated elements.
+
+## Components of lazy
+
+Solid renders one on the server only when its asset manifest names the browser files of the module, and hydrates it only when that module is loaded.
+
+- **Compile.** `findLazyCalls` reads `lazy(() => import('...'))` from the syntax tree. For the browser, the plugin [exposes](/dev/plugin-pipeline#exposed-imports) the import. For the server, it passes a module id as the third argument of `lazy`: the key of `toBrowserImportKey`. A call it cannot read gets its file and line in place of a key, and the manifest throws with them.
+- **Render.** Only a root gets a manifest (`createLazyModules`), which answers with `resolveBrowserImport`. Solid drops what a manifest rejects with, so the render fails through `onError`. Solid writes `modulepreload` links into a `<head>` only, so a root takes them from `onHead` and core gets them after the root element. An Island with a trigger takes none.
+- **Browser.** Solid lists the modules under `_$HY.r[<id>_assets]`, for the root and for each `<Loading>`. It would load them inside `hydrate`, which then returns before it hydrated, and it renders the root anew when one fails. `loadLazyModules` loads them all first, as part of loading the root, and `forgetHydrationData` drops them.
 
 ## Islands and Foreign Children
 

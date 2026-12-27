@@ -20,6 +20,26 @@ devTest.describe('Edits of Solid modules', () => {
 		expect(reports).toEqual([]);
 	});
 
+	devTest(
+		'refreshes a component of lazy that the server rendered, and hydrates its new version',
+		async ({ page, edit }) => {
+			const reports = collectReports(page);
+			await page.goto('/lazy/?first');
+			await hydrated(page);
+			await markDocument(page);
+			await expectCounter(page, 'lazy-counter', 0);
+
+			await edit('components/late-panel.solid.tsx', "'lazy-counter'", "'edited-counter'");
+
+			await expectCounter(page, 'edited-counter', 0);
+			expect(await isSameDocument(page)).toBe(true);
+			await page.reload();
+			await hydrated(page);
+			await expectCounter(page, 'edited-counter', 0);
+			expect(reports).toEqual([]);
+		},
+	);
+
 	devTest('refreshes an Eco Component on a Page of another Integration', async ({ page, edit }) => {
 		await page.goto('/');
 		await hydrated(page);

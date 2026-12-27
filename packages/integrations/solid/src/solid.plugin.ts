@@ -2,7 +2,12 @@ import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
 import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
-import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
+import {
+	createLazyImportPlugin,
+	createLazyModuleIdPlugin,
+	createServerOnlyCodePlugin,
+	createSolidCompilerPlugin,
+} from './build/compiler-plugins.ts';
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
 import { isRootOfDocument } from './root/root-assets.ts';
@@ -33,6 +38,8 @@ export class SolidPlugin extends IntegrationPlugin {
 				foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
 				graphOf: () => ({ owns, shares: (file) => !owns(file) }),
 			}),
+			createLazyImportPlugin(),
+			createLazyModuleIdPlugin(app),
 			createSolidCompilerPlugin('server', { owns }),
 			createSolidCompilerPlugin('browser', { owns }),
 		];

@@ -1,5 +1,6 @@
 import type { RenderDelivery } from '@ecopages/core/integration';
 import { renderToStream, renderToString } from '@solidjs/web';
+import type { LazyModules } from './lazy-modules.ts';
 import { guardView } from './guard-view.ts';
 import { watchDelivery } from './watch-delivery.ts';
 
@@ -12,6 +13,7 @@ export type SolidRenderInput = {
 	 * it does not hydrate comes without Solid's scripts, which hold the data for that.
 	 */
 	hydrates: boolean;
+	lazy?: LazyModules;
 	/** Missing for a render outside a route, which has no time limit and nobody to report to. */
 	delivery?: RenderDelivery;
 };
@@ -25,12 +27,16 @@ export type SolidOnError = NonNullable<NonNullable<Parameters<typeof renderToStr
  *
  * @throws When content outside every `<Loading>` is not ready.
  */
-export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRenderInput, reason: unknown): string {
+export function renderFallbacks(
+	{ view, renderId, hydrates, lazy, delivery }: SolidRenderInput,
+	reason: unknown,
+): string {
 	try {
 		const html = renderToString(view as SolidView, {
 			renderId,
 			nonce: delivery?.nonce,
 			noScripts: !hydrates,
+			...lazy?.options((error) => delivery?.onError(error, { retriesInBrowser: false })),
 			onError: () => undefined,
 		});
 		delivery?.onError(reason, { retriesInBrowser: hydrates });
@@ -56,7 +62,7 @@ export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRen
  * @throws What failed outside every boundary, or the reason of the disconnect.
  */
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
-	const { view, renderId, hydrates, delivery } = input;
+	const { view, renderId, hydrates, lazy, delivery } = input;
 	delivery?.clientSignal?.throwIfAborted();
 	const { signal, abort, stop } = watchDelivery(delivery);
 	let failure: { error: unknown } | undefined;
@@ -73,6 +79,7 @@ export async function renderFinished(input: SolidRenderInput): Promise<string> {
 			renderId,
 			nonce: delivery?.nonce,
 			noScripts: !hydrates,
+			...lazy?.options((error) => (failure ??= { error })),
 			signal,
 			onError,
 		});

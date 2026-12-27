@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
+import { parseSync } from 'oxc-parser';
 import type { RolldownPlugin } from 'rolldown';
-import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { walkScopedReferences } from '../browser-graph/scope-walk.ts';
 import { findServerOnlyExports, SERVER_ONLY_EXPORT_MARK } from '../browser-graph/server-only-export.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
@@ -19,10 +19,11 @@ function isNamespaceMember(node: any): boolean {
 class RenderedChunk {
 	private readonly fileName: string;
 	private readonly body: any[];
+	private readNames?: ReadonlySet<string>;
 
 	constructor(fileName: string, code: string) {
 		this.fileName = fileName;
-		this.body = parseModuleSource(fileName, code, { lang: 'js' }).program.body as any[];
+		this.body = parseSync(fileName, code, { lang: 'js' }).program.body as any[];
 	}
 
 	/** The bindings whose value `removeServerOnlyCode` replaced, by the name of the export. */
@@ -39,15 +40,16 @@ class RenderedChunk {
 
 	/** Whether the code of the chunk reads `local`, other than to export it or to put it in a namespace object. */
 	reads(local: string): boolean {
-		let found = false;
+		return (this.readNames ??= this.collectReadNames()).has(local);
+	}
+
+	private collectReadNames(): Set<string> {
+		const names = new Set<string>();
 		for (const statement of this.body) {
 			if (statement.type === 'ImportDeclaration' || statement.type.startsWith('Export')) continue;
-			walkScopedReferences(statement, {
-				onReference: (name) => (found ||= name === local),
-				onNode: isNamespaceMember,
-			});
+			walkScopedReferences(statement, { onReference: (name) => names.add(name), onNode: isNamespaceMember });
 		}
-		return found;
+		return names;
 	}
 
 	/** The names under which other chunks can import `local`. */

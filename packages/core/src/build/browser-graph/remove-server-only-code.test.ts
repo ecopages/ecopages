@@ -313,6 +313,23 @@ describe('removeServerOnlyCode', () => {
 		},
 	);
 
+	it.each([
+		"import './setup.server';",
+		"await import('./setup.server');",
+		"void import('./setup.server');",
+		"require('./setup.server');",
+	])('removes the server-only side effect %s', (load) => {
+		const { transformed } = transform(`${load}\nexport const format = (post) => post.title;`);
+
+		expect(transformed).toBe('\nexport const format = (post) => post.title;');
+	});
+
+	it('fails when a statement uses what a server-only import() gives', () => {
+		expect(() => transform("(await import('./setup.server')).start();")).toThrow(
+			"An import of './setup.server' is used at /app/component.tsx:1:8",
+		);
+	});
+
 	it('fails when a default export loads a server-only module', () => {
 		const source = "export default async () => (await import('./db.server')).posts();";
 

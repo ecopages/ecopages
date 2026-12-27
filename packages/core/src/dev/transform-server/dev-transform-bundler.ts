@@ -149,6 +149,7 @@ export class DevTransformBundler {
 			],
 			minify: false,
 			workerEntries: false,
+			serverOnlyExportGuard: false,
 			importAttributes: true,
 			readSource: (file) => this.access.authorize(file)?.read(),
 		});

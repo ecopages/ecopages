@@ -191,6 +191,15 @@ export interface BuildOptions {
 	 * The dev transform server sets `false`: it compiles one module at a time and points the URL at its own module URL.
 	 */
 	workerEntries?: boolean;
+	/**
+	 * Fails the build when its code reads an export that needs a server-only import. Browser builds only; defaults to
+	 * `true`.
+	 *
+	 * @remarks
+	 * The dev transform server sets `false`: it compiles one module at a time, so it never sees another module use the
+	 * export, only the code React Refresh adds beside it.
+	 */
+	serverOnlyExportGuard?: boolean;
 	/** Lets resolve hooks read and replace import attributes. */
 	importAttributes?: boolean;
 	/**

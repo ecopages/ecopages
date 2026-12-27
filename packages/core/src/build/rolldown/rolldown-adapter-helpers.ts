@@ -69,6 +69,7 @@ import {
 	isEcopagesPackageExternal,
 	publishedEcopagesPackageOf,
 } from '../../utils/ecopages-packages.ts';
+import { toPackagePath } from '../../utils/package-path.ts';
 import { createDeniedFileGuardPlugin, DENIED_FILE_GUARD_RESOLVE_OPTIONS } from './denied-file-guard-plugin.ts';
 import { createOneEcopagesPackagePlugin } from './one-ecopages-package-plugin.ts';
 import {
@@ -184,7 +185,9 @@ function buildLoadedExtensions(options: BuildOptions): string[] {
  *
  * The output resolves a bare specifier as the app does. A module that the graph bundles from another package, installed or
  * linked ({@link isOwnPackageDependency}), may have another version of the package installed beside it, and then names
- * that file by its path ({@link namesInstalledFile}), so it gets what its package itself loads.
+ * that file by its path ({@link namesInstalledFile}), so it gets what its package itself loads. A linked package
+ * develops with its own peers, for which pnpm installs another copy of the same version of a dependency: the app's is
+ * used then, so both share one React.
  */
 function createDeclaredPackageExternalPlugin(
 	options: BuildOptions,
@@ -204,6 +207,11 @@ function createDeclaredPackageExternalPlugin(
 		isCompiled(file.replace(/#.*$/u, '')) ||
 		(isInstalledCompiledModule(file) && needsBuild.reaches(file)) ||
 		(file.endsWith('.json') && importingFile !== undefined && isInstalledCompiledModule(importingFile));
+	const isOwnVersion = (importingFile: string, id: string, idOfApp: string | undefined) => {
+		if (id === idOfApp) return false;
+		if (idOfApp === undefined || isInstalledCompiledModule(importingFile)) return true;
+		return toPackagePath(fromRolldownModuleId(id)) !== toPackagePath(fromRolldownModuleId(idOfApp));
+	};
 	const mayHaveOwnVersion = (id: string, importingFile: string) =>
 		isInstalledCompiledModule(importingFile) || isOwnPackageDependency(id, importingFile, contextRoot);
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
@@ -226,7 +234,9 @@ function createDeclaredPackageExternalPlugin(
 				if (isBundled(fromRolldownModuleId(resolved.id), importingFile)) return resolved;
 				if (importingFile !== undefined && mayHaveOwnVersion(id, importingFile)) {
 					const ofApp = await this.resolve(id, appImporter, { ...extraOptions, skipSelf: true });
-					if (ofApp?.id !== resolved.id) return this.resolve(resolved.id, importer, extraOptions);
+					if (isOwnVersion(importingFile, resolved.id, ofApp?.id)) {
+						return this.resolve(resolved.id, importer, extraOptions);
+					}
 				}
 				return { id, external: true };
 			},
@@ -889,7 +899,9 @@ async function buildRolldownInputPlugins(
 		assetModules.beforeApp,
 		...appPlugins,
 		assetModules.afterApp,
-		...(options.environment === 'browser' ? [createServerOnlyExportGuardPlugin()] : []),
+		...(options.environment === 'browser' && options.serverOnlyExportGuard !== false
+			? [createServerOnlyExportGuardPlugin()]
+			: []),
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [

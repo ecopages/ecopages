@@ -45,6 +45,8 @@ type TopLevelUnit = {
 	allReferences: Set<string>;
 	/** The first removed `import()` or `require()` outside the stripped subtrees. */
 	strippedCall?: any;
+	/** Whether the statement is that call alone, which loads a module for its side effects as `import 'x'` does. */
+	isBareImport: boolean;
 };
 
 const DECLARATION_TYPES = new Set(['VariableDeclaration', 'FunctionDeclaration', 'ClassDeclaration']);
@@ -88,6 +90,18 @@ function classifyStatement(
 	return { kind: 'statement', isRoot: true, rootReferences: [] };
 }
 
+/** The call in `import('x');`, `await import('x');` and `void import('x');`, or whatever else a statement holds. */
+function getLoneExpression(statement: any): unknown {
+	let expression = statement.type === 'ExpressionStatement' ? statement.expression : undefined;
+	while (
+		expression?.type === 'AwaitExpression' ||
+		(expression?.type === 'UnaryExpression' && expression.operator === 'void')
+	) {
+		expression = expression.argument;
+	}
+	return expression;
+}
+
 function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevelUnit {
 	const names = new Set<string>();
 	collectLexicalDeclarations(statement, names);
@@ -113,6 +127,7 @@ function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevel
 		keptReferences,
 		allReferences,
 		strippedCall,
+		isBareImport: strippedCall !== undefined && getLoneExpression(statement) === strippedCall,
 		...classifyStatement(statement, names, input),
 	};
 }
@@ -146,7 +161,7 @@ function collectNeededUnits(
 }
 
 /**
- * Collects the declarations to remove: those only removed code needed, and every declaration the
+ * Collects the statements to remove: server-only imports for side effects, the declarations only removed code needed, and every declaration the
  * browser module does not need that uses a stripped binding or a removed declaration.
  */
 function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanupInput): Set<TopLevelUnit> {
@@ -155,7 +170,10 @@ function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanup
 	const candidates = units.filter(
 		(unit) => (unit.kind === 'declaration' || unit.kind === 'exported-declaration') && !neededAfter.has(unit),
 	);
-	const removed = new Set(candidates.filter((unit) => unit.kind === 'declaration' && neededBefore.has(unit)));
+	const removed = new Set([
+		...units.filter((unit) => unit.isBareImport),
+		...candidates.filter((unit) => unit.kind === 'declaration' && neededBefore.has(unit)),
+	]);
 	const removedNames = new Set([...removed].flatMap((unit) => [...unit.names]));
 
 	let changed = true;
@@ -236,7 +254,7 @@ function assertNoStrippedBindingReferences(
  *
  * A declaration that is not needed is removed when only removed code used it, or when it uses a
  * stripped binding, a server-only `import()` or `require()`, or another removed declaration; the check
- * repeats until nothing else changes.
+ * repeats until nothing else changes. A statement that is only such a call is removed like `import 'x'`.
  * Removal ignores side effects of the declaration's initializer, so code that must run in the
  * browser belongs in a statement of its own. An exported name keeps its binding, a function that throws
  * ({@link createServerOnlyExport}). An import only removed code used is removed too, so its module stays out of the

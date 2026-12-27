@@ -47,6 +47,28 @@ async function callServerTime(page: Page, answer: string): Promise<void> {
 const markDocument = () => void ((window as Window & { sameDocument?: boolean }).sameDocument = true);
 const isSameDocument = () => (window as Window & { sameDocument?: boolean }).sameDocument === true;
 
+/** They run before the first edit: a file put back after a test can still reload the page of the next one. */
+for (const [path, name] of [
+	['/library/', 'a use client file in a part'],
+	['/slot/', 'a page inside a part'],
+	['/shared-package/', 'a part of a workspace package'],
+] as const) {
+	test(`${name} hydrates without a warning in development`, async ({ page }) => {
+		const problems = await watch(page);
+		await page.goto(path);
+		await hydrate(page);
+		if (path === '/library/') {
+			await page.getByTestId('toggle-light').click();
+			await expect(page.getByTestId('toggle-light')).toHaveText('light is on');
+		}
+		if (path === '/shared-package/') {
+			await page.getByRole('button', { name: 'Order status' }).click();
+			await expect(page.getByTestId('order-status')).toContainText('packed');
+		}
+		expect(problems).toEqual([]);
+	});
+}
+
 test('files with their own server imports work, and none of their code is served', async ({ page }) => {
 	const problems = await watch(page);
 	const served: Promise<string>[] = [];
@@ -266,24 +288,3 @@ test('development answers for a function no script calls yet, and refuses anothe
 	await expect.poll(async () => (await call('same-origin')).status()).toBe(200);
 	expect((await call('cross-site')).status()).toBe(403);
 });
-
-for (const [path, name] of [
-	['/library/', 'a use client file in a part'],
-	['/slot/', 'a page inside a part'],
-	['/shared-package/', 'a part of a workspace package'],
-] as const) {
-	test(`${name} hydrates without a warning in development`, async ({ page }) => {
-		const problems = await watch(page);
-		await page.goto(path);
-		await hydrate(page);
-		if (path === '/library/') {
-			await page.getByTestId('toggle-light').click();
-			await expect(page.getByTestId('toggle-light')).toHaveText('light is on');
-		}
-		if (path === '/shared-package/') {
-			await page.getByRole('button', { name: 'Order status' }).click();
-			await expect(page.getByTestId('order-status')).toContainText('packed');
-		}
-		expect(problems).toEqual([]);
-	});
-}

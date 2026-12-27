@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
 import { readHydrationDuration, recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { getActivePageModule } from '../../../../core/src/client/active-page-module.ts';
+import { startGlobalInjector, stopGlobalInjector } from '../../../../core/src/client/global-injector-runtime.ts';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
 import {
@@ -11,6 +12,7 @@ import {
 	Suspense,
 	useEffect,
 	useLayoutEffect,
+	use,
 	useState,
 	type ComponentType,
 	type ElementType,
@@ -167,7 +169,7 @@ describe('React page lifecycle', () => {
 		delete (window as TestWindow).__ECO_REACT_HYDRATION_TEST__;
 	});
 
-	it('marks a React Page root once it hydrates and removes the marker on cleanup', async () => {
+	it('hydrates a React Page in the task that starts it, marks its root, and removes the marker on cleanup', async () => {
 		document.body.innerHTML = '<main>Server Page</main>';
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 
@@ -180,9 +182,9 @@ describe('React page lifecycle', () => {
 			isMdx: false,
 			hmr: { importPath: '/assets/page.js' },
 		});
+		await null;
 
-		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
-		await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
+		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true);
 		getEcoNavigationRuntime().cleanupOwner('react-router');
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
@@ -200,8 +202,8 @@ describe('React page lifecycle', () => {
 		const now = vi.spyOn(performance, 'now').mockReturnValueOnce(10).mockReturnValueOnce(22.6);
 
 		startPageHydration(createPageOptions(testWindow, true));
+		await null;
 		now.mockRestore();
-		await vi.waitFor(() => expect(testState.hydrateCalls).toHaveLength(1), { interval: 1 });
 
 		expect(testState.hydrateCalls).toHaveLength(1);
 		expect(testState.hydrateCalls[0].containerTag).toBe('BODY');
@@ -251,7 +253,7 @@ describe('React page lifecycle', () => {
 		expect(navigation.getOwnerState().canHandleSpaNavigation).toBe(true);
 	});
 
-	it('re-renders instead of hydrating again when the page script reruns', () => {
+	it('re-renders instead of hydrating again when the page script reruns', async () => {
 		const testWindow = window as TestWindow;
 		testWindow.__ECO_REACT_HYDRATION_TEST__ = {
 			hydrateCalls: [],
@@ -263,10 +265,51 @@ describe('React page lifecycle', () => {
 		options.hmr = { importPath: '/assets/page.js' };
 
 		startPageHydration(options);
+		await null;
 		startPageHydration(options);
 
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(1);
+	});
+
+	it('hydrates once when the page script runs twice in one task', async () => {
+		document.body.innerHTML = '<main>second</main>';
+		const hydrateOnce = vi.fn(hydrateRoot);
+		const start = (text: string) => {
+			const Page = () => createElement('main', null, text);
+			const options = createRealPageHydrationOptions(Page);
+			startPageHydration({ ...options, runtime: { hydrateRoot: hydrateOnce } });
+		};
+
+		start('first');
+		start('second');
+		await null;
+
+		expect(hydrateOnce).toHaveBeenCalledOnce();
+		expect(document.body.textContent).toBe('second');
+	});
+
+	it('hydrates an element with a lazy trigger that the script injector watches with no mismatch', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const map = document.createElement('script');
+		map.type = 'ecopages/global-injector-map';
+		map.textContent = JSON.stringify({ t: { 'on:interaction': { value: 'click', scripts: ['/lazy.js'] } } });
+		document.head.append(map);
+		document.body.innerHTML = '<button data-eco-trigger="t">go</button>';
+		const button = document.querySelector('button')!;
+		startGlobalInjector();
+		onTestFinished(() => {
+			stopGlobalInjector();
+			map.remove();
+		});
+		expect(button.hasAttribute('data-eco-bound')).toBe(true);
+
+		startPageHydration(createRealPageHydrationOptions(() => createElement('button', null, 'go')));
+
+		await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
+		await vi.waitFor(() => expect(button.hasAttribute('data-eco-bound')).toBe(true));
+		expect(button.isConnected).toBe(true);
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it('ignores an HMR update that settles after navigation cleanup', async () => {
@@ -280,6 +323,7 @@ describe('React page lifecycle', () => {
 		const options = createPageOptions(testWindow, false);
 		options.hmr = { importPath: '/assets/page.js' };
 		startPageHydration(options);
+		await null;
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 
 		const source = [
@@ -322,6 +366,7 @@ describe('React page lifecycle', () => {
 		options.hmr = { importPath: '/assets/page.js' };
 
 		startPageHydration(options);
+		await null;
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 
 		const initialHmr = hmrHandler('/assets/page.js');
@@ -334,6 +379,7 @@ describe('React page lifecycle', () => {
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.renderCalls).toHaveLength(0);
 
 		startPageHydration(options);
+		await null;
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(2);
 
 		const restoredHmr = hmrHandler('/assets/page.js');
@@ -659,13 +705,17 @@ describe('React page first hydration keeps server HTML', () => {
 	});
 
 	it.each([
-		['left before it hydrates', true, 0],
+		['left while it waits for data', true, 0],
 		['that stays', false, 1],
 	])('reports the hydration errors of a Page %s', async (_name, leaves, reports) => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		document.body.innerHTML = '<main>server</main>';
+		const data = new Promise<string>(() => {});
 
-		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'browser')));
+		startPageHydration(
+			createRealPageHydrationOptions(() => createElement('main', null, leaves ? use(data) : 'browser')),
+		);
+		await null;
 		if (leaves) cleanupPageRoot();
 		await flushTasks();
 		await flushTasks();
@@ -673,6 +723,17 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(warn.mock.calls.filter(([message]) => String(message).includes('Hydration error'))).toHaveLength(
 			reports,
 		);
+	});
+
+	it('leaves the body alone when the Page is left before its first render', async () => {
+		document.body.innerHTML = '<main>next page</main>';
+
+		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'left page')));
+		cleanupPageRoot();
+		await flushTasks();
+		await flushTasks();
+
+		expect(document.body.textContent).toBe('next page');
 	});
 
 	it('does not restore the first server HTML once the URL has changed', async () => {
@@ -745,7 +806,8 @@ describe('React page first hydration keeps server HTML', () => {
 		};
 
 		startPageHydration(createRealPageHydrationOptions(Page));
-		await vi.waitFor(() => expect(shellCommitted).toBe(true));
+		await vi.waitFor(() => expect(rejectChunk).toBeDefined());
+		expect(shellCommitted).toBe(true);
 		const widget = document.createElement('aside');
 		document.body.appendChild(widget);
 		rejectChunk(new Error('chunk failed'));
@@ -795,7 +857,8 @@ describe('React page first hydration keeps server HTML', () => {
 			);
 		};
 		startPageHydration(createRealPageHydrationOptions(Page));
-		await vi.waitFor(() => expect(hydrated).toBe(true));
+		await vi.waitFor(() => expect(rejectChunk).toBeDefined());
+		expect(hydrated).toBe(true);
 		const typedIn = document.querySelector('form')!;
 		typedIn.querySelector<HTMLInputElement>('[name="title"]')!.value = 'a title';
 		typedIn.querySelectorAll<HTMLInputElement>('[name="tag"]')[1]!.value = 'second';

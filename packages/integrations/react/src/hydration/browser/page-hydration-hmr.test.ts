@@ -302,6 +302,7 @@ it('hydrates and cleans up a Page without adding a window channel', async () => 
 		isMdx: false,
 		hmr: { importPath: '/page.js' },
 	});
+	await null;
 
 	expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
 	cleanupPageRoot();

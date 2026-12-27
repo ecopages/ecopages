@@ -74,7 +74,15 @@ const PURE_UNARY_OPERATORS = new Set(['!', '-', '+', 'void', 'typeof']);
 const CONSTANT_CONSTRUCTORS = new Set(['RegExp']);
 
 /** What the checker knows of the module it reads: its text, and the names its top level binds. */
-type Scan = { source: string; locals: ReadonlySet<string> };
+type Scan = {
+	source: string;
+	locals: ReadonlySet<string>;
+	/** The bindings imported from the chunk of one of React's packages. */
+	reactBindings: ReadonlySet<string>;
+};
+
+/** The file name of the chunk that holds one of React's packages: its name and the hash of eight characters. */
+const REACT_PACKAGE_CHUNK = /^\.\/vendor-(?:react|react-dom|scheduler)-[\w-]{8}\.js$/u;
 
 /** A node whose position in the source is known, as every parsed node is. */
 type Positioned = { start: number; end: number };
@@ -110,6 +118,15 @@ function collectLocals(body: readonly Statement[]): Set<string> {
 		}
 	}
 	return locals;
+}
+
+function collectReactBindings(body: readonly Statement[]): Set<string> {
+	const bindings = new Set<string>();
+	for (const statement of body) {
+		if (statement.type !== 'ImportDeclaration' || !REACT_PACKAGE_CHUNK.test(statement.source.value)) continue;
+		for (const specifier of statement.specifiers) bindings.add(specifier.local.name);
+	}
+	return bindings;
 }
 
 /** A read of a property of a binding the module itself declares or imports, such as `React.Component`. */
@@ -172,6 +189,18 @@ function isBundlerInterop(call: CallExpression, scan: Scan): boolean {
 	return call.callee.type === 'Identifier' && isFactoryCall && isInteropMode && rest.length === 0;
 }
 
+/**
+ * Whether `call` is `requireX()`, with `requireX` from the chunk of one of React's packages.
+ *
+ * @remarks
+ * The bundler writes it without the `toESM` of {@link isBundlerInterop}, and so without an annotation, for a CommonJS
+ * package of which only named exports are imported. It runs the same factory. Any other package is reported, since a
+ * minified name does not tell a factory from a function that does something.
+ */
+function isReactFactoryCall(call: CallExpression, scan: Scan): boolean {
+	return call.callee.type === 'Identifier' && call.arguments.length === 0 && scan.reactBindings.has(call.callee.name);
+}
+
 function allPure(list: ReadonlyArray<Argument | ArrayExpressionElement | Expression>, scan: Scan): boolean {
 	return list.every((node) => isPureInitializer(node, scan));
 }
@@ -202,7 +231,7 @@ function isPureSplit(value: CallExpression, scan: Scan): boolean {
 }
 
 function isPureCall(value: CallExpression, scan: Scan): boolean {
-	if (isBundlerInterop(value, scan)) return true;
+	if (isBundlerInterop(value, scan) || isReactFactoryCall(value, scan)) return true;
 	if (calleeName(value.callee) === 'createContext') return allPure(value.arguments, scan);
 	return isPureSplit(value, scan);
 }
@@ -274,7 +303,7 @@ function isPureStatement(statement: Statement | Declaration, scan: Scan): boolea
  */
 export function findTopLevelSideEffects(file: string, source: string): string[] {
 	const { body } = parseModule(file, source);
-	const scan: Scan = { source, locals: collectLocals(body) };
+	const scan: Scan = { source, locals: collectLocals(body), reactBindings: collectReactBindings(body) };
 	return body
 		.filter((statement) => !isPureStatement(statement, scan))
 		.map((statement: Statement & Positioned) => source.slice(statement.start, statement.end));

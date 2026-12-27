@@ -61,6 +61,7 @@ it('uses the id prefix of a streamed Page once, not for a Page mounted after a n
 
 	cleanupPageRoot();
 	mount(FirstPage);
+	await null;
 
 	expect(prefixes).toEqual(['eco-1', undefined]);
 	await vi.waitFor(() => expect(document.querySelector('[data-testid="to-next"]')).not.toBeNull());

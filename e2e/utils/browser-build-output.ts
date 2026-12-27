@@ -13,7 +13,7 @@ export const DEVELOPMENT_UPDATE_CODE =
  * A marker of the head merge, which runs on a client navigation and after a hot update, so a production build of a
  * Page without a router has no use for it.
  */
-export const HEAD_MERGE_CODE = /Navigation head update requires a full document navigation/u;
+export const HEAD_MERGE_CODE = /link:stylesheet:/u;
 
 /** The JavaScript and HTML files under `clientDir`, a build's browser output, with their text. */
 export function readBrowserOutput(clientDir: string): Array<{ file: string; text: string }> {

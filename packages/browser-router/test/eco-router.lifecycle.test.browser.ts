@@ -140,6 +140,38 @@ describe('EcoRouter', () => {
 			}
 		});
 
+		it('loads the document when a handoff fails', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			const failure = new DOMException('Attempt to use history.pushState() more than 100 times', 'SecurityError');
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			const pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {
+				throw failure;
+			});
+			const html = '<html><body><main>Next page</main></body></html>';
+
+			try {
+				const accepted = await getEcoNavigationRuntime().requestHandoff({
+					href: '/next-page',
+					finalHref: '/next-page',
+					direction: 'forward',
+					source: 'react-router',
+					targetOwner: 'browser-router',
+					document: new DOMParser().parseFromString(html, 'text/html'),
+					html,
+				});
+
+				expect(accepted).toBe(true);
+				expect(logged).toHaveBeenCalledWith('[ecopages] Navigation failed:', failure);
+				expect(reloadDocument).toHaveBeenCalledExactlyOnceWith(
+					new URL('/next-page', window.location.href).href,
+				);
+			} finally {
+				pushState.mockRestore();
+				logged.mockRestore();
+			}
+		});
+
 		it('should dispatch before-swap, after-swap and page-load for a navigation', async () => {
 			const seen: Array<{ type: string; detail: Record<string, unknown>; incomingText: string | null }> = [];
 			const names = ['eco:before-swap', 'eco:after-swap', 'eco:page-load'];

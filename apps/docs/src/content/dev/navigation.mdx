@@ -104,6 +104,7 @@ A declined link or form is left to the browser. The decision carries the reason.
 | Documents and cache | `fetchNavigationPage`, `parseNavigationDocument`, `cacheNavigationHtml` (with `maxAge`), `getCachedNavigationHtml`, `invalidateNavigationHtml`, `clearNavigationHtmlCache` |
 | Links and forms | `getLinkNavigationDecision`, `getFormNavigationDecision`, `getNavigableHrefFromClick`, `getNavigableHrefFromSubmit`, `getAnchorFromNavigationEvent`, `recoverPendingNavigationHref` |
 | Prefetch and replay | `shouldPrefetchLink`, `isSamePageHref`, `isSamePageHashNavigationHref`, `decideQueuedNavigationReplay` |
+| Fragment links | `getFragmentClick`, `isFragmentPopState` |
 | Commit | `commitNavigationPage`, `prepareNavigationHead`, `activatePreparedNavigationScripts`, `recordServerHead`, `isSameBrowserBuild` |
 | Scripts | `loadNavigationGlobalScripts`, `activateScriptsInOrder`, `registerRerunScript` |
 | View transitions | `ensureRootViewTransitionStyles`, `applyViewTransitionNames`, `clearViewTransitionNames`, `navigationHasNamedViewTransitions` |
@@ -181,7 +182,7 @@ The HMR client calls it in development, browser-router in `start()` and react-ro
 
 New stylesheets load in the live head with `media="not all"`, so they cannot affect the outgoing page, and take the cascade position of the next page.
 
-`prepareNavigationHead()` returns `requiresReload`, which is evaluated on every read. It is true when a replacement stylesheet failed, when a persisted style or stylesheet would change order, or when a later update broke the prepared order. A stylesheet that is only new and fails does not block the swap. A caller checks it right before the commit and loads the document instead; `commit()` throws when it is true.
+`prepareNavigationHead()` returns `requiresReload`, which is evaluated on every read. It is true when a replacement stylesheet failed, when a persisted style or stylesheet would change order, or when a later update broke the prepared order. A stylesheet that is only new and fails does not block the swap. A caller checks it right before the commit and loads the document instead. `commit()` does not check it again: releasing the outgoing page can remove a stylesheet the next page names, and the commit puts it back.
 
 A stylesheet counts as failed after five seconds. A later commit that removes a staged link settles its wait, so the superseded navigation can finish.
 
@@ -195,7 +196,7 @@ A stylesheet counts as failed after five seconds. A later commit that removes a 
 
 ### View transitions
 
-`startViewTransition` runs only when the option is on, the browser supports it, and the current or incoming document has a `data-view-transition` element. Otherwise the swap runs directly.
+`startViewTransition` runs only when the option is on, the browser supports it, and the current or incoming document has an element with `data-view-transition` or `data-eco-transition`. Otherwise the swap runs directly.
 
 With the option on, `ensureRootViewTransitionStyles()` takes the document out of the browser's default root transition, whose crossfade flashes on dark pages. A failed or uncommitted swap clears the transition names, and only the latest navigation cleans up.
 

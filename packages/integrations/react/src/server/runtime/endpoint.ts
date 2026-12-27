@@ -6,7 +6,7 @@ import {
 	type ApiHandlerContext,
 	type RequestValidationIssue,
 } from '@ecopages/core';
-import { readSchemaBody, refuseCrossSiteRequest, runMiddlewareChain } from '@ecopages/core/integration';
+import { readSchemaBody, refuseCrossSiteRequest, runMiddlewareChain } from '@ecopages/core/internal/server';
 import { describeTarget } from './describe-target.ts';
 import { SERVER_FUNCTION_PATH } from './endpoint-path.ts';
 import type { ServerFunctionsOptions } from './function-limits.ts';

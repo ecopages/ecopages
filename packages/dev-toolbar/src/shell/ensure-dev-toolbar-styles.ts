@@ -1,4 +1,5 @@
-import { applyDocumentNonce, ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { applyDocumentNonce } from '@ecopages/core/internal/client';
 import { DEV_TOOLBAR_PERSIST_KEY } from '../runtime/constants.ts';
 import { DEV_TOOLBAR_STYLES } from './styles.ts';
 

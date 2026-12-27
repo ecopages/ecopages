@@ -7,7 +7,8 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { registerRerunScript, replayEarlyEvents, takeEarlyEvents } from '@ecopages/core/client';
+import { registerRerunScript } from '@ecopages/core/client';
+import { replayEarlyEvents, takeEarlyEvents } from '@ecopages/core/internal/client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,

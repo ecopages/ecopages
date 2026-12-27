@@ -43,7 +43,7 @@ The model:
 | | Serve half | Build half |
 | --- | --- | --- |
 | Entry | `./serve`: `createServeIntegration(options)`, through `defineServeIntegration()` | a subclass of `IntegrationPlugin` ([`integration-plugin.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/integration-plugin.ts)) |
-| Imports | only `@ecopages/core/integration`, the renderer contract | `@ecopages/core/integration/build` |
+| Imports | only `@ecopages/core/integration`, the renderer contract, and for the official packages `@ecopages/core/internal/server` | `@ecopages/core/integration/build` |
 | Holds | name, extensions, renderer factory, global assets, `serverDom`, `ssrScriptPreload`, `acceptsParams`, `bundlesPageDependencies`, optional `routes()`, `setup()`, `teardown()` | config `serve: { module, options }` and the `serveIntegration` those options create; it copies the serve half's fields and builds the renderer through it |
 
 - **Order.** The build half calls the serve half's `setup()` last in its own, and its `teardown()` in its own.

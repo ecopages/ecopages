@@ -1,6 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { parseModuleSource, resolveLocalModulePath } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
+import { resolveLocalModulePath } from '@ecopages/core/internal/build';
 import { compileSync } from '@mdx-js/mdx';
 
 const MDX_SOURCE = /\.mdx?$/;

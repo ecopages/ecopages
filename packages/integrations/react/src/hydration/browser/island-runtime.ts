@@ -1,4 +1,4 @@
-import type { RecordedEvent } from '@ecopages/core/client';
+import type { RecordedEvent } from '@ecopages/core/internal/client';
 import type { IslandComponent, IslandHydrationOptions, IslandRoot } from './island-hydration.ts';
 
 export type IslandRecord = {

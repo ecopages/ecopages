@@ -1,5 +1,6 @@
 import { initSync, parse as parseCommonJs } from 'cjs-module-lexer';
-import { parseModuleSource, planStrippedImportCleanup } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
+import { planStrippedImportCleanup } from '@ecopages/core/internal/build';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { fileSystem } from '@ecopages/file-system';

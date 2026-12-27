@@ -1,5 +1,6 @@
 import type { EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
-import { parseModuleSource, walkScopedReferences } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
+import { walkScopedReferences } from '@ecopages/core/internal/build';
 import {
 	childNodes,
 	isNode,

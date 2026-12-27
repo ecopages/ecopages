@@ -24,13 +24,13 @@
 
 import {
 	activateScriptsInOrder,
-	adoptDocumentNonce,
 	DEV_PAGE_REFETCH_HEADER,
 	getEcoNavigationRuntime,
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 	prepareNavigationHead,
 } from '@ecopages/core/client';
+import { adoptDocumentNonce } from '@ecopages/core/internal/client';
 import { getHmrUpdateBatch, reportBuildError } from '@ecopages/core/dev-client';
 import { getPageState, setPageState } from './page-runtime.ts';
 

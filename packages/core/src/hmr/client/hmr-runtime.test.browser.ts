@@ -143,6 +143,27 @@ it('asks the recovery script, which counts the reload, when a hot update cannot 
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
+it('reloads without counting it when the document around the page changed and no navigation owner takes it', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	const reload = vi.fn();
+	const recover = vi.fn();
+	window.addEventListener(DEV_RELOAD_EVENT, reload);
+	window.addEventListener(DEV_RECOVER_EVENT, recover);
+	await import('./hmr-runtime.ts');
+
+	FakeSocket.instances[0]!.receive({
+		type: 'layout-update',
+		path: '/src/includes/html.tsx',
+		documentChanged: true,
+	});
+
+	await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+	expect(recover).not.toHaveBeenCalled();
+	window.removeEventListener(DEV_RELOAD_EVENT, reload);
+	window.removeEventListener(DEV_RECOVER_EVENT, recover);
+});
+
 it.each(['outdated-build', 'missed-change'])(
 	'asks the recovery script, which counts the reload, when the server gives %s as the reason',
 	async (reason) => {

@@ -253,6 +253,8 @@ const STABLE_CONNECTION_MS = 1_000;
 	 * fallback goes through the recovery script, which counts it in the budget every recovery reload shares, so a page
 	 * whose updates keep failing stops reloading, and says so, instead of looping. The
 	 * soft reload takes the Page module from the document it fetches, whose URL the importers of the Page name too.
+	 * When the document around the page changed, a full reload is the way to show it and recovers nothing, so it is not
+	 * counted.
 	 */
 	async function reloadPage(documentChanged?: boolean) {
 		const handled = await getEcoNavigationRuntime().reloadCurrentPage({
@@ -260,7 +262,7 @@ const STABLE_CONNECTION_MS = 1_000;
 			...(documentChanged ? { documentChanged } : {}),
 		});
 		if (!handled) {
-			window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
+			window.dispatchEvent(new Event(documentChanged ? DEV_RELOAD_EVENT : DEV_RECOVER_EVENT));
 		}
 	}
 

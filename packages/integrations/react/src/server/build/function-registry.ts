@@ -81,28 +81,51 @@ function listSourceFiles(root: FunctionRoot, folder = root.folder): string[] {
 	});
 }
 
-/** Every `serverFunction()` and every part with `refresh` in {@link functionRoots}, in a stable order. */
-export function findServerFunctions(app: AppConfig): RegisteredFunction[] {
-	const { sourceKeys } = requireAppRuntime(app);
-	return functionRoots(app)
+/** The files of {@link functionRoots} that may declare a function, in a stable order. */
+const listSearchedFiles = (app: AppConfig): string[] =>
+	functionRoots(app)
 		.flatMap((root) => listSourceFiles(root))
-		.sort()
-		.flatMap((file) => {
-			const source = fileSystem.readFileSync(file);
-			if (!source.includes(SERVER_PACKAGE)) return [];
-			const sourceKey = sourceKeys.key(file);
-			return findDeclaredCalls(file, source)
-				.filter(isCallable)
-				.map(({ exportName, kind, middleware, checksInput }) => ({
-					id: createDeclaredId(sourceKey, exportName),
-					file,
-					sourceKey,
-					exportName,
-					kind: kind === SERVER_FUNCTION ? ('function' as const) : ('refresh' as const),
-					middleware,
-					checksInput,
-				}));
-		});
+		.sort();
+
+function readServerFunctions(app: AppConfig, file: string): RegisteredFunction[] {
+	const source = fileSystem.readFileSync(file);
+	if (!source.includes(SERVER_PACKAGE)) return [];
+	const sourceKey = requireAppRuntime(app).sourceKeys.key(file);
+	return findDeclaredCalls(file, source)
+		.filter(isCallable)
+		.map(({ exportName, kind, middleware, checksInput }) => ({
+			id: createDeclaredId(sourceKey, exportName),
+			file,
+			sourceKey,
+			exportName,
+			kind: kind === SERVER_FUNCTION ? ('function' as const) : ('refresh' as const),
+			middleware,
+			checksInput,
+		}));
+}
+
+/** Every `serverFunction()` and every part with `refresh` in {@link functionRoots}, in a stable order. */
+export const findServerFunctions = (app: AppConfig): RegisteredFunction[] =>
+	listSearchedFiles(app).flatMap((file) => readServerFunctions(app, file));
+
+/**
+ * The function or refreshable part `id`, for development.
+ *
+ * @throws The error of a file that declares wrongly, but only when no other file has `id`: a file someone is editing
+ * does not stop the calls to functions in the others.
+ */
+export function findServerFunction(app: AppConfig, id: string): RegisteredFunction | undefined {
+	let failure: unknown;
+	for (const file of listSearchedFiles(app)) {
+		try {
+			const found = readServerFunctions(app, file).find((entry) => entry.id === id);
+			if (found) return found;
+		} catch (error) {
+			failure ??= error;
+		}
+	}
+	if (failure !== undefined) throw failure;
+	return undefined;
 }
 
 /** Whether a declaration can be called from the browser: a function, or a part that can be refreshed. */

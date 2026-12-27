@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import {
 	cpSync,
@@ -8,17 +9,23 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { Worker } from 'node:worker_threads';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import MagicString from 'magic-string';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import type { EcoBuildPlugin } from '../contracts/build-types.ts';
+import { assertBuildSucceeded } from '../build-log.ts';
 import { defaultResolveConditions } from '../rolldown/resolve-conditions.ts';
+import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
+import type { ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
 import { copyStandalonePackages } from './copy-standalone-packages.ts';
 import { planStandalonePackages, type StandalonePlacement } from './plan-standalone-packages.ts';
 import { assertStandalonePlatform } from '../../deployment/standalone-manifest.ts';
@@ -744,6 +751,32 @@ describe('writeStandaloneServer', () => {
 		} as unknown as EcoPagesAppConfig;
 	}
 
+	/** Builds the server graph of `app/app.ts`, and returns its entry and the packages it imports. */
+	async function buildServerGraph(app: string, plugins: EcoBuildPlugin[] = []) {
+		const imports: ServerGraphPackageImport[] = [];
+		const built = await new RolldownBuildAdapter().build({
+			environment: 'server',
+			entrypoints: { app: path.join(app, 'app.ts') },
+			outdir: path.join(app, 'dist/server'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			root: app,
+			plugins,
+			serverGraph: {
+				entryPath: path.join(app, 'app.ts'),
+				appRoot: app,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+		assertBuildSucceeded(built, 'Build failed');
+		const entry = built.outputs.find(({ path: output }) => path.basename(output).startsWith('app'))!;
+		return { entry: entry.path, imports };
+	}
+
 	it('points an undeclared package the graph imports by its installed path at its bare name, and copies it', async () => {
 		const app = write(tempDir(), {
 			...pkg('undeclared', '1.0.0'),
@@ -791,6 +824,67 @@ describe('writeStandaloneServer', () => {
 			"import './node_modules/@scope/kit/lib/store.js';\nexport {};",
 		);
 		expect(standalone?.packages).toEqual([{ name: '@scope/kit', version: '1.0.0', path: '@scope/kit' }]);
+	});
+
+	it('runs a package the graph compiles from its copy: it reads its own files, and starts its own worker', async () => {
+		const app = write(tempDir(), {
+			'package.json': { name: 'app', type: 'module', dependencies: { kit: '1.0.0' } },
+			'node_modules/kit/package.json': { name: 'kit', version: '1.0.0', type: 'module', exports: './index.ts' },
+			'node_modules/kit/index.ts': `import { readFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+export const read = (): string => readFileSync(new URL('./mail.html', import.meta.url), 'utf8');
+export const start = (): Worker => new Worker(new URL('./worker.ts', import.meta.url));
+`,
+			'node_modules/kit/worker.ts': `import { parentPort } from 'node:worker_threads';
+parentPort!.postMessage('ready' as string);
+`,
+			'node_modules/kit/mail.html': 'mail',
+			'app.ts': `export { read, start } from 'kit';
+export const file: string = import.meta.resolve('kit');
+`,
+		});
+		const serverDir = path.join(app, 'dist/server');
+		const { entry, imports } = await buildServerGraph(app);
+
+		await writeStandaloneServer(appConfigWith(app, imports), serverDir);
+		renameSync(path.join(app, 'node_modules'), path.join(app, 'not_deployed'));
+
+		const kit = (await import(path.toFileUrl(entry).href)) as { read(): string; start(): Worker };
+		expect(kit.read()).toBe('mail');
+		const worker = kit.start();
+		onTestFinished(async () => void (await worker.terminate()));
+		expect(await once(worker, 'message')).toEqual(['ready']);
+	});
+
+	it('points a location at the copied file, also when the graph imports the same file by the name of its package', async () => {
+		const app = write(tempDir(), {
+			'package.json': { name: 'app', type: 'module' },
+			'node_modules/kit/package.json': { name: 'kit', version: '1.0.0', type: 'module', exports: './index.js' },
+			'node_modules/kit/index.js': 'export const url = import.meta.url;\n',
+			'app.ts': "export { url, urlOfInstalled } from 'kit?compiled';\n",
+			'later.ts': "export { url } from 'kit';\n",
+		});
+		const serverDir = path.join(app, 'dist/server');
+		const file = path.join(app, 'node_modules/kit/index.js');
+		const { entry, imports } = await buildServerGraph(app, [
+			{
+				name: 'compiles-a-copy',
+				setup(setup) {
+					setup.onResolve({ filter: /^kit\?compiled$/ }, () => ({ path: `${file}?compiled` }));
+					setup.onLoad({ filter: /index\.js\?compiled$/ }, () => ({
+						contents:
+							"export const url = import.meta.url;\nexport { url as urlOfInstalled } from '../../later.ts';\n",
+						loader: 'js',
+					}));
+				},
+			},
+		]);
+		expect(imports.filter(({ specifier }) => ['kit', file].includes(specifier))).toHaveLength(2);
+
+		await writeStandaloneServer(appConfigWith(app, imports), serverDir);
+
+		const location = path.toFileUrl(path.join(serverDir, 'node_modules/kit/index.js')).href;
+		expect(await import(path.toFileUrl(entry).href)).toMatchObject({ url: location, urlOfInstalled: location });
 	});
 
 	it('holds a second version of a package beside the first when the graph names a file of it by its path', async () => {

@@ -14,7 +14,9 @@ import { createServerComponents } from '../plugin.ts';
 import { callableFunctionsPath, type CallableFunctionsFile } from '../runtime/callable-functions-file.ts';
 import { describeCallableFunctions, writeCallableFunctions } from './callable-functions.ts';
 import { mdxDocuments } from './documents.test-helpers.ts';
-import { findServerFunctions, writeFunctionRegistry } from './function-registry.ts';
+import { definePartRefresh } from '../runtime/server-function.ts';
+import { createDeclaredId } from './find-calls.ts';
+import { findServerFunction, findServerFunctions, writeFunctionRegistry } from './function-registry.ts';
 import { readBrowserStub } from './transform-plugin.ts';
 
 let root: string;
@@ -190,6 +192,59 @@ export const wipe = serverFunction({ middleware: [anyone], handler: () => 1 });`
 		describeCallableFunctions([{ ...refresh, callers: [...refresh.callers], checksInput, checked: true }], []);
 	expect(describeOne(false)).toContain('refresh of Live (live.tsx): requireUser, with any props');
 	expect(describeOne(true)).not.toContain('any props');
+});
+
+it('reads from the module that ran whether a refresh checks its props, where the source does not tell', () => {
+	root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'evaluated-check-')));
+	mkdirSync(path.join(root, 'src'));
+	writeFileSync(path.join(root, 'package.json'), '{}');
+	writeFileSync(
+		path.join(root, 'src/order.tsx'),
+		`import { serverComponent } from '@ecopages/react/server'; import { policy } from './policy'; export const Order = serverComponent({ refresh: { middleware: [guard], check: policy }, render: () => null });`,
+	);
+	const app = {
+		rootDir: root,
+		absolutePaths: { srcDir: path.join(root, 'src'), workDir: path.join(root, '.eco'), distDir: root },
+	} as unknown as Parameters<typeof writeFunctionRegistry>[0];
+	const id = createDeclaredId('order.tsx', 'Order');
+	const script = path.join(root, 'page.js');
+	writeFileSync(script, `part("${id}")`);
+	const checks = () => {
+		writeCallableFunctions(app, [script]);
+		const { functions } = JSON.parse(readFileSync(callableFunctionsPath(app), 'utf8')) as CallableFunctionsFile;
+		return functions[0]!.checksInput;
+	};
+	const run = (check?: () => void) =>
+		definePartRefresh(() => null, {
+			identity: { id, name: 'Order', file: 'order.tsx' } as never,
+			middleware: [createGuard((_context, next) => next())],
+			input: undefined,
+			check,
+			handler: () => null,
+		});
+
+	run();
+	expect(checks()).toBe(false);
+	run(() => undefined);
+	expect(checks()).toBe(true);
+});
+
+it('finds a function beside a file that declares wrongly, whose error comes up only for an id no file has', () => {
+	root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'broken-neighbour-')));
+	mkdirSync(path.join(root, 'src'));
+	writeFileSync(path.join(root, 'package.json'), '{}');
+	const declare = (name: string) =>
+		`import { serverFunction, anyone } from '@ecopages/react/server'; export const ${name} = serverFunction({ middleware: [anyone], handler: () => 1 });`;
+	writeFileSync(path.join(root, 'src/a.ts'), `${declare('edited')} export const helper = 1;`);
+	writeFileSync(path.join(root, 'src/b.ts'), declare('save'));
+	const app = { rootDir: root, absolutePaths: { srcDir: path.join(root, 'src') } } as unknown as Parameters<
+		typeof writeFunctionRegistry
+	>[0];
+
+	expect(findServerFunction(app, createDeclaredId('b.ts', 'save'))?.exportName).toBe('save');
+	expect(() => findServerFunction(app, createDeclaredId('a.ts', 'edited'))).toThrow(
+		'helper cannot be exported beside edited',
+	);
 });
 
 it('needs a server for the functions the browser scripts call, not for every declared one', () => {

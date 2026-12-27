@@ -111,6 +111,11 @@ export type Save = typeof save;`,
 			/A default export cannot be exported beside Panel/,
 		],
 		[
+			"a declaration in a 'use client' file",
+			`'use client';\n${functions}export const save = serverFunction({ middleware: [anyone], handler: async () => 1 });`,
+			/1:1: A file with 'use client' .*serverFunction\(\)/,
+		],
+		[
 			"'use server' at the top of a file",
 			`'use server';\nexport async function save() {}`,
 			/1:1: 'use server' .*serverFunction\(\)/,

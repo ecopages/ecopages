@@ -1,6 +1,15 @@
 import type { EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { parseModuleSource, walkScopedReferences } from '@ecopages/core/build';
-import { childNodes, isNode, nameOf, readImports, readLoadedModule, type AstNode, type ImportedName } from './ast.ts';
+import {
+	childNodes,
+	isNode,
+	nameOf,
+	readImports,
+	readLoadedModule,
+	unwrap,
+	type AstNode,
+	type ImportedName,
+} from './ast.ts';
 import { explainBrowserCode } from '../runtime/browser-code-message.ts';
 import { readScript, type Documents, type Script } from './document-script.ts';
 import { readModuleOutline, ServerComponentsError, type ModuleOutline } from './find-calls.ts';
@@ -20,6 +29,7 @@ const BROWSER_EXPORTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 	['@ecopages/react-router', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
 	['@ecopages/react-router/browser', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
 	['@ecopages/react/client', new Set(['useRefresh'])],
+	['@ecopages/react/utils/dynamic', new Set(['dynamic'])],
 	['@ecopages/react/utils/client-only', new Set(['useIsClient', 'ClientOnly'])],
 ]);
 
@@ -134,8 +144,9 @@ const makesElement = ({ from, imported }: ImportedName): boolean =>
  *
  * @remarks
  * It follows names, not files: from the module's own code to each import that code uses, and there to the declaration
- * behind that name. So a file or a barrel may hold both kinds of component, and only the one a part uses counts. It
- * stops at an island and a `'use client'` module, which run in the browser too. Every file it follows is watched, so an
+ * behind that name. So a file or a barrel may hold both kinds of component, and only the one a part uses counts, but
+ * for a context or a class component of the app: that is made as its file loads, whoever uses it, and is refused when
+ * the copy of the file is built (`assertLoadsOnServer`). It stops at an island and a `'use client'` module, which run in the browser too. Every file it follows is watched, so an
  * edit there checks the part again. The walks of one build share what they read. An installed package is read as the app is, except that a hook
  * or an event handler in it is left to React's error: the app cannot change that code, and may never run it. What an
  * Ecopages package exports for the browser is known by name ({@link BROWSER_EXPORTS}), and refused where the app uses
@@ -352,6 +363,7 @@ class ServerReach {
 				const isCalled = call && (call.callee === reference || used !== origin);
 				if (isAppCode && used) {
 					if (isCalled && isBrowserHook(used)) refuse(`${used.imported}()`, call);
+					if (isCalled && isBrowserLoader(used, call)) refuse(`${used.imported}() without "ssr: true"`, call);
 					if (isBrowserComponent(used)) refuse(`<${used.imported}>`, reference);
 				}
 				if (used && used !== origin) this.request(code, file, used);
@@ -370,6 +382,17 @@ function readMemberImport(origin: ImportedName | undefined, member: string | und
 const isBrowserHook = ({ from, imported }: ImportedName): boolean =>
 	/^use[A-Z]/.test(imported) &&
 	(from === 'react' ? !SERVER_HOOKS.has(imported) : BROWSER_EXPORTS.get(from)?.has(imported) === true);
+
+/** Whether `call` is one of the `dynamic()` that loads its component in the browser only. */
+function isBrowserLoader({ from, imported }: ImportedName, call: AstNode): boolean {
+	if (imported !== 'dynamic' || !BROWSER_EXPORTS.get(from)?.has(imported)) return false;
+	const options = unwrap((call.arguments as AstNode[])[1]);
+	if (!options) return true;
+	if (options.type !== 'ObjectExpression') return false;
+	const properties = options.properties as AstNode[];
+	const ssr = properties.find(({ key }) => nameOf(key) === 'ssr');
+	return ssr ? unwrap(ssr.value)?.value === false : properties.every(({ type }) => type === 'Property');
+}
 
 const isBrowserComponent = ({ from, imported }: ImportedName): boolean =>
 	/^[A-Z]/.test(imported) && BROWSER_EXPORTS.get(from)?.has(imported) === true;

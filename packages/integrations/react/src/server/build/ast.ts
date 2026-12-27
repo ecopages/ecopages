@@ -16,6 +16,13 @@ export function walk(node: AstNode, visit: (node: AstNode) => void): void {
 	for (const child of childNodes(node)) walk(child, visit);
 }
 
+/** Visits what of `node` runs as its module loads: all but the code of functions and the fields of instances. */
+export function walkLoadTime(node: AstNode, visit: (node: AstNode) => void): void {
+	visit(node);
+	if (/Function/.test(node.type) || (node.type === 'PropertyDefinition' && !node.static)) return;
+	for (const child of runtimeChildren(node)) walkLoadTime(child, visit);
+}
+
 /** The nodes of an expression or statement that run, leaving out types and names that are not references. */
 export function runtimeChildren(node: AstNode): AstNode[] {
 	const skipped: unknown[] = [];

@@ -15,7 +15,11 @@ export type ServerFunctionDefinition = CallerCheck & {
 };
 
 const definitions = new WeakMap<object, ServerFunctionDefinition>();
-const evaluatedCallers = new Map<string, Callers>();
+
+/** What a function that has run says of its calls. */
+type EvaluatedGates = { callers: Callers; checksInput: boolean };
+
+const evaluatedGates = new Map<string, EvaluatedGates>();
 
 /**
  * Records a declared function and returns what its importers see on the server, which refuses to be called.
@@ -74,7 +78,7 @@ function define(reference: object, definition: DeclaredDefinition): void {
 	const { middleware, ...rest } = definition;
 	const check = readCallerCheck(name, `${name} (${file})`, middleware);
 	definitions.set(reference, { ...rest, ...check });
-	evaluatedCallers.set(id, check.callers);
+	evaluatedGates.set(id, { callers: check.callers, checksInput: rest.check !== undefined });
 }
 
 /**
@@ -87,8 +91,8 @@ export function setFlightRuntime(declared: object, flight: FlightRuntime, page =
 	if (definition) definitions.set(page, Object.assign(definition, { flight }));
 }
 
-/** Who may call the function `id`, or `undefined` when no module that declares it has run. */
-export const getEvaluatedCallers = (id: string): Callers | undefined => evaluatedCallers.get(id);
+/** Who may call the function `id` and whether its input is checked, or `undefined` when no module that declares it has run. */
+export const getEvaluatedGates = (id: string): EvaluatedGates | undefined => evaluatedGates.get(id);
 
 /** The definition behind an export, or `undefined` for a value `serverFunction()` did not make. */
 export function getServerFunctionDefinition(value: unknown): ServerFunctionDefinition | undefined {

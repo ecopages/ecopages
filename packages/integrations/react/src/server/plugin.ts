@@ -14,7 +14,7 @@ import { assertMatchingReact } from './build/react-version.ts';
 import { createServerEnvironmentPlugin, SERVER_ENVIRONMENT } from './build/server-environment.ts';
 import { findDeclaringImport, readModuleOutline } from './build/find-calls.ts';
 import { createServerImportGuardPlugin } from './build/import-guard.ts';
-import { findServerFunctions, writeFunctionRegistry, type RegisteredFunction } from './build/function-registry.ts';
+import { findServerFunction, writeFunctionRegistry, type RegisteredFunction } from './build/function-registry.ts';
 import { assertFunctionLimits, type ServerFunctionsOptions } from './runtime/function-limits.ts';
 import { createServeIntegration } from './serve.ts';
 
@@ -40,7 +40,7 @@ export function createServerComponents(functions: ServerFunctionsOptions, docume
 				{ react, functions },
 				{
 					...build,
-					findFunction: (app, id) => findServerFunctions(app).find((entry) => entry.id === id),
+					findFunction: findServerFunction,
 				},
 			),
 		plugins(app: AppConfig): EcoBuildPlugin[] {

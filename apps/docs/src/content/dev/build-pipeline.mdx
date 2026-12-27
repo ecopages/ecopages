@@ -15,6 +15,7 @@ sources:
   - packages/core/src/build/cache/server-module-entries.ts
   - packages/core/src/build/production-build-id.ts
   - packages/core/src/build/production-route-list.ts
+  - packages/core/src/build/rolldown/installed-module-location-plugin.ts
   - packages/core/src/build/rolldown/stylesheet-module-plugin.ts
   - packages/core/src/build/rolldown/asset-module-plugin.ts
   - packages/core/src/plugins/app-assets.ts
@@ -122,6 +123,7 @@ The graph is one Rolldown build with `preserveModules` (`buildServerGraph()`), w
 - **`createApp` and `loadEcoPagesConfig` bound to the graph.** Each import of them resolves to a graph-local module that passes the graph's own location, read from the module's URL. No launcher or process state is needed, and two apps in one process each read their own graph. See [App runtime](/dev/app-runtime#from-a-server-graph).
 - **`NODE_ENV` first.** The entry's first import sets `NODE_ENV` to `production` when it is unset. `createApp()` would do it too late, since a package such as React picks its build as it is imported.
 - **Files beside a module.** App modules see the `import.meta` of their emitted file. A literal `new URL('./x', import.meta.url)` is therefore pointed at a copy of its file in the graph's folder. A path the build cannot follow, or a file it refuses to copy, gives a warning with the module and line (`createModuleFilesPlugin`).
+- **The location of a compiled package.** A bundled module of an installed package reads its own location, from `import.meta` or `__dirname`, as that of its file in `node_modules`, or of its copy in a standalone build (`createInstalledModuleLocationPlugin`).
 - **Server Workers.** `new Worker(new URL('./x', import.meta.url))` becomes an entry in a module that imports `Worker` from `node:worker_threads`. The global `Worker` is the browser's.
 - **Stable modules.** Every module is emitted with its whole export signature, so its file and hash depend only on its own source and its imports, never on which exports others use.
 - **A guard for build-only packages.** A start loads every module app code imports, so the build fails when one reaches a package of `build/build-only-packages.json` through the config or an Ecopages build entry. The error names the chain, such as ``app.ts imports eco.config.ts, which imports @ecopages/image-processor, which imports sharp``. A build-only package that app code imports itself passes, and so does one that only a Generated File reaches.
@@ -147,7 +149,7 @@ A view that `app.ts` registers by its path, such as `app.notFound(createViewRefe
 | A compiled package the app does not declare | A relative path to the installed file, since isolated installs do not expose it by name. A [standalone build](#a-standalone-graph) turns it back into the bare name |
 | `ws` when the app does not declare it, a package store without a `node_modules` segment, a Plug'n'Play archive | Bundled |
 
-Compiled packages stay out of the bundle because they may load files relative to themselves, such as a native binding. A bundled module of one is moved, so it cannot.
+Compiled packages stay out of the bundle because they may load files relative to themselves, such as a native binding. A bundled module of one is told where its own file is, so it can still read a file beside it.
 
 A declared package is judged by the file Rolldown resolves the import to, with its import kind and the conditions of the runtime that runs the build (`runtimeResolveConditions()`). A package that offers TypeScript or a stylesheet there is compiled. An import that has a query, or resolves to an id with one, is a variant a build plugin names, and is bundled too. An installed compiled file stays out like its package when a module names it by its absolute path, or when a bundled module of the package names it by a relative one, so each installed file has one instance. A bundled module of a package also names a dependency by its path when the package has another version of it than the app, so it gets the version the package itself loads. A standalone build copies both versions, the second as `node_modules/<name>@<version>` unless it is already nested somewhere.
 

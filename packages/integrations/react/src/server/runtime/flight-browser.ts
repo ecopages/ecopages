@@ -237,9 +237,10 @@ export function flightPartReference(
 
 	async function requestTree(props: Record<string, unknown>): Promise<ReactNode> {
 		if (!refreshable) {
-			throw new Error(
-				`${name} has no server output for these props. A part without "refresh" shows only what the server rendered into a page.`,
+			console.error(
+				`[ecopages] The server component ${name} got new props in the browser, so it renders empty: the server rendered it with other props, and it has no "refresh" to ask the server for more.`,
 			);
+			return null;
 		}
 		const response = await postToServer(id, props);
 		if (!response.ok) throw await readFailure(name, response);

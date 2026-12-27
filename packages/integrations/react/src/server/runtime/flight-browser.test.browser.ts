@@ -73,6 +73,17 @@ describe('binary data in the output of a part', () => {
 	});
 });
 
+describe('a part with no refresh that gets new props in the browser', () => {
+	it('renders empty and says why, and the rest of the Page works', async () => {
+		const container = document.body.appendChild(document.createElement('div'));
+		root = createRoot(container);
+		root.render(createElement('main', null, createElement(Product, { id: 'new' }), 'The rest'));
+
+		await expect.poll(() => container.innerHTML).toBe('<main>The rest</main>');
+		expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Product got new props in the browser'));
+	});
+});
+
 describe('a Page left while a part of it hydrates', () => {
 	it('gives the next Page no output of the part it did not commit', async () => {
 		const first = hydrate('A');

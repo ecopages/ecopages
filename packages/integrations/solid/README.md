@@ -27,6 +27,25 @@ Set Solid's JSX types in `tsconfig.json`:
 { "compilerOptions": { "jsx": "preserve", "jsxImportSource": "@solidjs/web" } }
 ```
 
+The Html template renders the document:
+
+```tsx
+// src/includes/html.tsx
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+
+export default eco.html<JSX.Element>({
+	render: (props) => (
+		<html lang="en">
+			<head>
+				<title>{props.metadata.title}</title>
+			</head>
+			<body>{props.children}</body>
+		</html>
+	),
+});
+```
+
 A Page is a `.tsx` file in `src/pages`, and the whole Page hydrates:
 
 ```tsx

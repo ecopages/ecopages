@@ -9,7 +9,7 @@ React router keeps the last 50 pages it fetched, as the browser router does, so 
 
 A page of `app.static()` is now sent with the `Cache-Control` of its own cache strategy, as a page in the pages directory is. It was sent without one. When a part of such a page fails to render, the response is an error instead of the page with its fallback, unless the page is dynamic.
 
-To show a dynamic page again without a request for a short time, set `keepDynamicPages` to a number of seconds:
+To show a dynamic page again without a request for a short time, set `keepDynamicPages` to a number of seconds. It works in a production build; `ecopages dev` asks the server on every visit:
 
 ```ts
 reactPlugin({ router: ecoRouter({ keepDynamicPages: 30 }) });

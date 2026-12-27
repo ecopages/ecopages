@@ -33,6 +33,17 @@ it('fits, by type, the img and the source of Solid', () => {
 	expect([props.src, img.srcset, source.srcset]).toEqual([photo, photo.srcset, photo.srcset]);
 });
 
+it('leaves out, in each renderer, an attribute that is null', () => {
+	const withoutGenerated: solid.EcoImageProps = { src: photo, alt: '', loading: null, decoding: null, sizes: null };
+
+	expect(html.EcoImage({ src: photo, alt: '', loading: null, sizes: null })).not.toMatch(/ (?:loading|sizes)=/u);
+	expect(ecopagesJsx.EcoImage({ src: photo, alt: '', decoding: null, fetchpriority: null })).toBeDefined();
+	expect(react.EcoImage({ src: photo, alt: '', priority: true, fetchPriority: null }).props).not.toHaveProperty(
+		'fetchPriority',
+	);
+	expect(solid.imageAttributes(photo, { ...withoutGenerated })).not.toHaveProperty('loading');
+});
+
 it('refuses, by type, an image without alt, a URL as src and a prop that is gone', () => {
 	const refused = [
 		// @ts-expect-error alt is required

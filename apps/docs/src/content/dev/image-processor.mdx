@@ -40,9 +40,10 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 
 - A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
 - A transparent image gets a white background as `jpeg`.
+- `png` is lossless and takes no `quality`: with one, sharp would cut the image to 256 colours.
 - An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only. An animated PNG always fails: sharp reads one as a still image, so `isAnimatedPng()` looks for its `acTL` chunk with more than one frame.
 - A still image is decoded once, and each width is made from the pixels of the largest one. Decoding takes most of the time for a large photo, and in development the first request of a Page waits for its images. An animation is decoded for each width.
-- At most four images are read and encoded at once in a process, each with all its widths. An image that waits is not read yet, which bounds the memory.
+- At most four images are read and encoded at once in a process, each with all its widths. An image that waits holds no bytes, which bounds the memory.
 - sharp loads with the first encode, so a build that finds every image in the cache does not load it.
 
 ## Cache
@@ -51,10 +52,10 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 
 | File | Named by | Holds |
 | --- | --- | --- |
-| `<hash>.json` | the path of the image, relative to the app | the key, and the name and size of each encoded file |
+| `<hash>.json` | the path of the image, relative to the app, or absolute for one on another Windows drive | the key, and the name and size of each encoded file |
 | `files/<hash>.<format>` | the encoded bytes | one encoded file |
 
-The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. URLs are not in the cache, so a new `basePath` encodes nothing. Each write goes to a temporary name of its own and is renamed, so a stopped build leaves no half file and two writers never share one.
+The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. Its key names the bytes that were encoded, since an edit can change the image while it waits for its turn. URLs are not in the cache, so a new `basePath` encodes nothing. Each write goes to a temporary name of its own and is renamed, so a stopped build leaves no half file and two writers never share one.
 
 The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names that are more than an hour old. A newer one may belong to another build, which writes the files of an image before its entry.
 

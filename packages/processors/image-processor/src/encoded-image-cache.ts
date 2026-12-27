@@ -6,7 +6,7 @@ import type { ImageSource } from './attributes.ts';
 import { encodeImage, type EncodingOptions } from './image-encoder.ts';
 
 /** Raise it when {@link encodeImage} gives other bytes for the same image and options. */
-const ENCODER_VERSION = 2;
+const ENCODER_VERSION = 3;
 
 /**
  * How long a file no entry names is kept: another build of the app writes the files of an image before the entry that
@@ -16,7 +16,10 @@ const UNNAMED_FILE_LIFETIME_MS = 60 * 60 * 1000;
 
 /** The files one image was encoded into. */
 interface CacheEntry {
-	/** The image, relative to the app's root, so a cache restored in another folder is still valid. */
+	/**
+	 * The image, relative to the app's root, so a cache restored in another folder is still valid; absolute for one on
+	 * another Windows drive.
+	 */
 	source: string;
 	/** What the files depend on: the bytes of the image and the encoding options. */
 	key: string;
@@ -63,14 +66,18 @@ export class EncodedImageCache {
 	 * The server and the browser build import the same image at once, so calls for the same bytes share one encode.
 	 */
 	load(file: string): Promise<ImageSource> {
-		const { widths, quality, format } = this.options;
-		const key = JSON.stringify([ENCODER_VERSION, fileSystem.hash(file), format, quality, widths]);
+		const key = this.keyOf(contentHash(fileSystem.readFileAsBuffer(file)));
 		const id = `${file}\0${key}`;
 		const pending = this.pending.get(id);
 		if (pending) return pending;
 		const loading = this.loadOnce(file, key).finally(() => this.pending.delete(id));
 		this.pending.set(id, loading);
 		return loading;
+	}
+
+	private keyOf(imageHash: string): string {
+		const { widths, quality, format } = this.options;
+		return JSON.stringify([ENCODER_VERSION, imageHash, format, quality, widths]);
 	}
 
 	/** Removes the entries of images that are gone, and the files no entry has named for {@link UNNAMED_FILE_LIFETIME_MS}. */
@@ -81,7 +88,7 @@ export class EncodedImageCache {
 			if (!name.endsWith('.json')) continue;
 			const entryPath = path.join(this.locations.cacheDir, name);
 			const entry = this.readEntry(entryPath);
-			if (entry && fileSystem.exists(path.join(this.locations.rootDir, entry.source))) {
+			if (entry && fileSystem.exists(path.resolve(this.locations.rootDir, entry.source))) {
 				for (const file of entry.files) used.add(file.name);
 			} else {
 				fileSystem.remove(entryPath);
@@ -104,18 +111,23 @@ export class EncodedImageCache {
 		const entryPath = path.join(this.locations.cacheDir, `${contentHash(source)}.json`);
 		const cached = this.readEntry(entryPath);
 		const isFresh = cached?.key === key && cached.files.every(({ name }) => fileSystem.exists(this.cached(name)));
-		const files = isFresh ? cached.files : await this.encode(file);
-		if (!isFresh) this.write(entryPath, JSON.stringify({ source, key, files } satisfies CacheEntry));
-		return this.publish(files);
+		if (isFresh) return this.publish(cached.files);
+		const entry: CacheEntry = { source, ...(await this.encode(file)) };
+		this.write(entryPath, JSON.stringify(entry));
+		return this.publish(entry.files);
 	}
 
-	private async encode(file: string): Promise<CacheEntry['files']> {
-		const encoded = await encodeImage(file, this.options);
-		return encoded.map(({ bytes, width, height }) => {
-			const name = `${contentHash(bytes)}.${this.options.format}`;
-			this.write(this.cached(name), bytes);
-			return { name, width, height };
-		});
+	/** Its key names the bytes that were encoded: an edit can change the image while it waits for its turn. */
+	private async encode(file: string): Promise<Pick<CacheEntry, 'key' | 'files'>> {
+		const { imageHash, files } = await encodeImage(file, this.options);
+		return {
+			key: this.keyOf(imageHash),
+			files: files.map(({ bytes, width, height }) => {
+				const name = `${contentHash(bytes)}.${this.options.format}`;
+				this.write(this.cached(name), bytes);
+				return { name, width, height };
+			}),
+		};
 	}
 
 	private publish(files: CacheEntry['files']): ImageSource {

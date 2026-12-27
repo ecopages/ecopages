@@ -139,6 +139,33 @@ describe('imageProcessorPlugin', () => {
 		expect(encoder.encodeImage).toHaveBeenCalledTimes(2);
 	});
 
+	it('names in the entry the image it encoded, which can change while it waits', async () => {
+		const old = fs.readFileSync(photo);
+		vi.mocked(encoder.encodeImage).mockImplementationOnce(async (file, options) => {
+			await createPhoto('src/plant.jpg', 1200, 800, '#aa0000');
+			const { encodeImage } = await vi.importActual<typeof encoder>('../image-encoder.ts');
+			return encodeImage(file, options);
+		});
+		const changed = await (await createPlugin()).loadAsset(photo);
+		fs.writeFileSync(photo, old);
+
+		expect(await (await createPlugin()).loadAsset(photo)).not.toEqual(changed);
+	});
+
+	it('keeps the entry of an image it names by an absolute path, as one on another Windows drive', async () => {
+		const plugin = await createPlugin();
+		await plugin.loadAsset(photo);
+		const entry = path.join(
+			cacheDir(),
+			fs.readdirSync(cacheDir()).find((name) => name.endsWith('.json'))!,
+		);
+		fs.writeFileSync(entry, JSON.stringify({ ...JSON.parse(fs.readFileSync(entry, 'utf-8')), source: photo }));
+
+		await plugin.setup();
+
+		expect(fs.existsSync(entry)).toBe(true);
+	});
+
 	it('drops the cached files of images that are gone when it is set up', async () => {
 		const plugin = await createPlugin();
 		await plugin.loadAsset(photo);

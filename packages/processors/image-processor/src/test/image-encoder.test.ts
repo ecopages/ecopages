@@ -30,7 +30,7 @@ it('reads no image before another one is done, past the limit', async () => {
 
 	expect(readForFirst).toBeGreaterThan(0);
 	expect(readForFirst).toBeLessThanOrEqual(MAX_CONCURRENT_IMAGES + 1);
-	expect(images.map((files) => files.map(({ width }) => width))).toEqual(Array(12).fill([400, 800]));
+	expect(images.map(({ files }) => files.map(({ width }) => width))).toEqual(Array(12).fill([400, 800]));
 });
 
 it('gives every width the pixels and the shape of the image, turned as its EXIF orientation says', async () => {
@@ -43,7 +43,7 @@ it('gives every width the pixels and the shape of the image, turned as its EXIF 
 	const file = path.join(path.dirname(photo), 'turned.png');
 	fs.writeFileSync(file, input);
 
-	const files = await encodeImage(file, { widths: [150, 300, 600], quality: 80, format: 'png' });
+	const { files } = await encodeImage(file, { widths: [150, 300, 600], quality: 80, format: 'png' });
 
 	expect(files.map(({ width, height }) => [width, height])).toEqual([
 		[150, 200],
@@ -58,6 +58,38 @@ it('gives every width the pixels and the shape of the image, turned as its EXIF 
 	}
 });
 
+it('keeps every colour of an image it writes as png', async () => {
+	const [width, height] = [64, 32];
+	const pixels = Buffer.from(
+		Array.from({ length: width * height }, (_, index) => [index & 255, (index >> 8) * 30, 90]).flat(),
+	);
+	const file = path.join(path.dirname(photo), 'gradient.png');
+	await sharp(pixels, { raw: { width, height, channels: 3 } })
+		.png()
+		.toFile(file);
+
+	const {
+		files: [encoded],
+	} = await encodeImage(file, { widths: [width], quality: 80, format: 'png' });
+
+	expect(await sharp(encoded!.bytes).raw().toBuffer()).toEqual(pixels);
+});
+
+it('keeps the colour of partly clear pixels in every width', async () => {
+	const file = path.join(path.dirname(photo), 'glow.png');
+	const background = { r: 100, g: 100, b: 100, alpha: 0.5 };
+	await sharp({ create: { width: 400, height: 100, channels: 4, background } })
+		.png()
+		.toFile(file);
+
+	const { files } = await encodeImage(file, { widths: [100, 200], quality: 80, format: 'png' });
+
+	for (const { bytes } of files) {
+		const [red] = await sharp(bytes).raw().toBuffer();
+		expect(Math.abs(red! - 100)).toBeLessThanOrEqual(5);
+	}
+});
+
 it('gives the place of an image that fails to the next one', async () => {
 	const broken = path.join(path.dirname(photo), 'broken.jpg');
 	fs.writeFileSync(broken, 'not an image');
@@ -66,5 +98,5 @@ it('gives the place of an image that fails to the next one', async () => {
 	const failures = await Promise.allSettled(Array.from({ length: 8 }, () => encodeImage(broken, options)));
 
 	expect(failures.every(({ status }) => status === 'rejected')).toBe(true);
-	expect(await encodeImage(photo, options)).toHaveLength(1);
+	expect((await encodeImage(photo, options)).files).toHaveLength(1);
 });

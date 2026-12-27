@@ -1,0 +1,97 @@
+---
+title: 'Upgrading'
+description: 'What an app has to change to move to Ecopages 0.17 and 0.18, and the codemods that do part of it.'
+order: 4
+---
+
+# Upgrading
+
+Go up one minor version at a time. For each one:
+
+1. Set every `@ecopages/*` package that follows the Ecopages version to the new version. [Packages](/docs/ecosystem/packages) lists the packages. These have versions of their own: `@ecopages/jsx`, `@ecopages/radiant`, `@ecopages/signals`, `@ecopages/radiant-ui`, `@ecopages/radiant-themes`, `@ecopages/logger` and `@ecopages/scripts-injector`.
+2. Commit, then run the codemods the section below names. Each one rewrites what it can and prints the file and line of the rest.
+3. Make the other changes by hand.
+4. Run `ecopages build`, and open each Page with `cache: 'dynamic'` and each view of `ctx.render()` in `ecopages dev`, since a build does not render those.
+
+This page lists what most apps have to change. The `CHANGELOG.md` of each package has its every change, those for custom Integrations and Processors included. Start with the [one of `@ecopages/core`](https://github.com/ecopages/ecopages/blob/main/packages/core/CHANGELOG.md).
+
+## 0.18
+
+### Images
+
+A module imports an image file itself, and the `ecopages:images` module is gone. Run the codemod before you edit `eco.config.ts`, since it reads the image folder there:
+
+```bash
+npx @ecopages/codemod migrate-image-imports
+```
+
+```tsx
+// Before
+import { plantJpg } from 'ecopages:images';
+
+<EcoImage {...plantJpg} alt="A plant" width={600} layout="constrained" />;
+
+// After
+import plant from '../images/plant.jpg';
+
+<EcoImage src={plant} alt="A plant" width={600} />;
+```
+
+- `EcoImage` writes no styles. If your CSS has no such rule, add `img { max-width: 100%; height: auto; }`.
+- An image with both `width` and `height` was cropped to that box, and is now stretched to it. Give one of the two, or add `object-fit: cover`.
+- The options of `imageProcessorPlugin()` are `widths`, `quality` and `format`. The largest of `widths` is also the largest file: 1920 px by default, where an app without `sizes` got its images at their own width. Add a larger one for images that need more detail.
+
+See [Image Processor](/docs/ecosystem/image-processor).
+
+### Options and dependencies
+
+- In `reactPlugin()`, rename `explicitGraph: true` to `hydratePages: true`. Remove it if you set a `router`, which hydrates Pages by itself.
+- Set `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` to 0.17, and `@ecopages/radiant-ui` and `@ecopages/radiant-themes` to 0.11, all in the same install.
+- If your `package.json` lists `@ecopages/scripts-injector`, set it to `^0.2.0`.
+- A `postcss.config` file in the app root replaces the plugins of the PostCSS processor's options, a preset included. One that does not load, or exports no `plugins`, fails the build. Move it out of the app root if it belongs to another tool.
+
+### Routes in `app.ts`
+
+When two routes match the same URL, they are compared segment by segment from the left: a literal wins over a param, and a param over a wildcard. Before, a longer route made of params could win over a literal prefix.
+
+**Check your guards.** Only the middleware of the route that answers runs, so a guard on the route that answered before does not run any more. For example, with `/admin/*` guarded and `/admin` open, `GET /admin` ran the guard and now does not. List the routes that have a param or a wildcard, look for another route with the same method that matches one of their URLs, and request that URL. See [Routing Patterns](/docs/server/routing-patterns).
+
+- `app.group('/api', (r) => r.get('users', ...))` answers `/api/users`. It answered `/apiusers`.
+- In the callback of `app.group()`, write `/` for the prefix itself. An empty path is an error.
+- A WebSocket message from a client is limited to 1 MiB. Set `maxMessageSize` on a route that takes larger ones.
+
+### Files
+
+- Browser code that imports a file that may hold secrets, such as `.env` or `server.pem`, fails the build. Read the value in the `props` of the Page, and return only what the browser may see.
+- Two content files with the same slug in one collection are an error. Rename or remove one.
+- A `lazy` script with `on:idle` waits until the browser is idle, for two seconds at most. Leave `lazy` out for a script that must run early.
+
+## 0.17
+
+### React Pages that hydrate
+
+Ecopages writes the page data itself, so `EcoPropsScript` and the `pageModuleUrl` prop are gone. The codemod removes them:
+
+```bash
+npx @ecopages/codemod migrate-react-html-template
+```
+
+A React Page that hydrates, and its Layouts, can no longer render `<body>` or `<html>`. Do this part by hand:
+
+- Render `<body>{children}</body>` in `src/includes/html.tsx`.
+- Return a fragment in place of `<body>` from each Layout of those Pages, and move the class and other attributes of the old `<body>` to the new one.
+
+### Server and responses
+
+- If your app listens for `SIGTERM` or `SIGINT` itself, move that work into `app.onStop()`, or pass `createApp({ stopSignals: false })`. The server no longer waits for your listener.
+- `ctx.response.json()`, `text()`, `html()` and `error()` throw for the statuses 204, 205 and 304, which have no body. Use `ctx.response.empty()`.
+- A Page with `cache: { revalidate }` is sent with `max-age=0` and `s-maxage`. The browser asks the server on each visit. A CDN keeps its copy for the time you set, so purge it when you invalidate the Page.
+- An MDX Page that declares `cache` or `stream`, which was ignored, fails the build. Move the file out of `src/pages`, and import it into an `eco.page()` Page that declares them.
+
+### Templates of `LitElement`
+
+A promise in the template of a `LitElement` is an error that names the element. Pass the loaded data as a property, or use `until(promise, placeholder)`.
+
+## Older versions
+
+The [README of the codemod package](https://github.com/ecopages/ecopages/blob/main/packages/codemod/README.md) lists every codemod with the version it belongs to.

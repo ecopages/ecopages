@@ -67,6 +67,30 @@ ${Object.entries(TRANSFORMS)
 	.join('\n')}
 `;
 
+/** The extensions a config may have; those the run is given name its modules. */
+const CONFIG_EXTENSIONS = 'js,ts,cjs,mjs,cts,mts';
+
+/** The options of jscodeshift that take no value. */
+const FLAG = /^(?:-[dps]|--(?:dry|print|babel|gitignore|run-in-band|silent|fail-on-error|stdin|no-.+))$/;
+
+/**
+ * Splits arguments as jscodeshift reads them: an option that is no flag takes the next argument as its value.
+ *
+ * @remarks
+ * jscodeshift takes `--dry=true` for false, so it becomes `--dry`.
+ */
+function splitArguments(args: readonly string[]): { options: string[]; paths: string[] } {
+	const options: string[] = [];
+	const paths: string[] = [];
+	let takesValue = false;
+	for (const arg of args) {
+		const isOption = arg.startsWith('-');
+		(isOption || takesValue ? options : paths).push(/^--dry=(?:1|true)$/.test(arg) ? '--dry' : arg);
+		takesValue = isOption && !arg.includes('=') && !FLAG.test(arg);
+	}
+	return { options, paths };
+}
+
 /**
  * Runs a transform through the bundled jscodeshift and returns its exit code.
  *
@@ -98,10 +122,11 @@ export function run(argv: string[]): number {
 	const transform = fileURLToPath(new URL(`./transforms/${name}${extname(import.meta.url)}`, import.meta.url));
 	const jscodeshiftBin = createRequire(import.meta.url).resolve('jscodeshift/bin/jscodeshift.js');
 	const hasFlag = (flag: string) => rest.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
-	const paths = rest.filter((arg) => !arg.startsWith('-'));
+	const given = splitArguments(rest);
+	const paths = given.paths.length > 0 ? given.paths : ['src'];
 	const readsMarkdown = name === 'migrate-image-imports';
 
-	const args = [
+	const options = [
 		jscodeshiftBin,
 		'-t',
 		transform,
@@ -110,12 +135,11 @@ export function run(argv: string[]): number {
 		...(hasFlag('--extensions')
 			? []
 			: [`--extensions=${readsMarkdown ? IMAGE_IMPORT_EXTENSIONS.join(',') : 'ts,tsx,js,jsx'}`]),
-		...rest,
-		...(paths.length > 0 ? [] : ['src']),
+		...given.options,
 	];
 
-	if (name === 'migrate-middleware-locals') return runMiddlewareLocals(args);
-	const status = readsMarkdown ? runImageImports(args, paths.length > 0 ? paths : ['src']) : runJscodeshift(args);
+	if (name === 'migrate-middleware-locals') return runMiddlewareLocals([...options, ...paths]);
+	const status = readsMarkdown ? runImageImports(options, paths) : runJscodeshift([...options, ...paths]);
 	const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
 	if (note) process.stdout.write(`\n${note}\n`);
 	return status;
@@ -147,10 +171,10 @@ function runMiddlewareLocals(args: string[]): number {
  * from them. It is migrated only when every module was transformed, every folder of the app could be read and no
  * module still loads `ecopages:images`, which is read from the files, not from the paths and options of the run.
  */
-function runImageImports(args: string[], paths: readonly string[]): number {
+function runImageImports(options: readonly string[], paths: readonly string[]): number {
 	const appRoots = new Set(paths.map((path) => findAppRoot(join(path, '_'))).filter((root) => root !== undefined));
 	const apps = [...appRoots].map((root) => ({ root, configs: findImageConfigFiles(root) }));
-	const modules = runJscodeshift([...args, '--phase=modules']);
+	const modules = runJscodeshift([...options, '--phase=modules', ...paths]);
 	if (apps.every(({ configs }) => configs.length === 0)) return modules;
 	if (modules !== 0) {
 		process.stderr.write(
@@ -158,7 +182,7 @@ function runImageImports(args: string[], paths: readonly string[]): number {
 		);
 		return modules;
 	}
-	const isDry = args.some((arg) => ['-d', '--dry', '--dry=true'].includes(arg));
+	const isDry = options.some((arg) => arg === '-d' || arg === '--dry');
 	const configs = apps.flatMap(({ root, configs }) => {
 		if (configs.length === 0) return [];
 		const { importing, unread } = findModulesImportingImages(jscodeshift, root);
@@ -169,8 +193,7 @@ function runImageImports(args: string[], paths: readonly string[]): number {
 		return unread.length === 0 && importing.length === 0 ? configs : [];
 	});
 	if (configs.length === 0) return modules;
-	const options = args.filter((arg) => !paths.includes(arg));
-	return runJscodeshift([...options, ...configs, '--phase=config']);
+	return runJscodeshift([...options, `--extensions=${CONFIG_EXTENSIONS}`, '--phase=config', ...configs]);
 }
 
 /** The first few of `files`, from the working folder, and how many more there are. */

@@ -1,11 +1,12 @@
+import { contentHash } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
-import type { Sharp } from 'sharp';
+import type { OutputInfo, Sharp } from 'sharp';
 
 /** How the plugin encodes every image. */
 export interface EncodingOptions {
 	/** Widths to encode, in pixels, for the browser to pick from; none is larger than the image itself. */
 	widths: readonly number[];
-	/** Quality from 1 to 100. */
+	/** Quality from 1 to 100; `png` is lossless and has none. */
 	quality: number;
 	format: 'webp' | 'avif' | 'jpeg' | 'png';
 }
@@ -15,6 +16,14 @@ export interface EncodedImage {
 	bytes: Buffer;
 	width: number;
 	height: number;
+}
+
+/** One image at each of its widths. */
+export interface EncodedWidths {
+	/** The hash of the bytes that were encoded. */
+	imageHash: string;
+	/** From the smallest. */
+	files: EncodedImage[];
 }
 
 /** The input formats that may hold an animation. */
@@ -76,7 +85,7 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * A photo is turned as its EXIF orientation says, and its sizes are those of the turned photo. A transparent image gets
  * a white background in a format without transparency (`jpeg`). An animation stays one as `webp` and fails in the other
  * formats, which would keep only its first frame. An animated PNG always fails, since sharp reads no more than that
- * frame. sharp loads on the first call, so a process that finds every image in
+ * frame. A `png` is written without a quality, for which sharp would cut its colours to 256. sharp loads on the first call, so a process that finds every image in
  * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
  * from deleting it, and may reuse what it read before an edit.
  *
@@ -86,11 +95,22 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * An image takes one of the {@link MAX_CONCURRENT_IMAGES} places from the read to its last width, so the images that wait
  * hold no memory.
  */
-export function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+export function encodeImage(file: string, options: EncodingOptions): Promise<EncodedWidths> {
 	return limited(() => encodeWidths(file, options));
 }
 
-async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+/**
+ * What sharp needs to read raw pixels it wrote.
+ *
+ * @remarks
+ * Its `info` also says that the resize worked on premultiplied pixels. Passed on, that makes sharp divide them by their
+ * alpha once more, which brightens every pixel that is partly clear.
+ */
+function shapeOf({ width, height, channels }: OutputInfo): Pick<OutputInfo, 'width' | 'height' | 'channels'> {
+	return { width, height, channels };
+}
+
+async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedWidths> {
 	const { default: sharp } = await import('sharp');
 	const input = fileSystem.readFileAsBuffer(file);
 	if (isAnimatedPng(input)) {
@@ -112,12 +132,14 @@ async function encodeWidths(file: string, options: EncodingOptions): Promise<Enc
 		? undefined
 		: await upright.resize({ width: largest }).raw().toBuffer({ resolveWithObject: true });
 	const encodeAt = async (width: number): Promise<EncodedImage> => {
-		let image: Sharp = (decoded ? sharp(decoded.data, { raw: decoded.info }) : upright.clone()).resize({ width });
+		let image: Sharp = (decoded ? sharp(decoded.data, { raw: shapeOf(decoded.info) }) : upright.clone()).resize({
+			width,
+		});
 		if (hasAlpha && options.format === 'jpeg') image = image.flatten({ background: '#ffffff' });
 		const { data, info } = await image
-			.toFormat(options.format, { quality: options.quality })
+			.toFormat(options.format, options.format === 'png' ? {} : { quality: options.quality })
 			.toBuffer({ resolveWithObject: true });
 		return { bytes: data, width: info.width, height: info.pageHeight ?? info.height };
 	};
-	return Promise.all(widths.map(encodeAt));
+	return { imageHash: contentHash(input), files: await Promise.all(widths.map(encodeAt)) };
 }

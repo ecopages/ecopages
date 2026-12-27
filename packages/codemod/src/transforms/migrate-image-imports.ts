@@ -19,6 +19,7 @@
 import type { API, FileInfo, ImportDeclaration, JSCodeshift } from 'jscodeshift';
 import {
 	findPluginCalls,
+	makesImagePlugin,
 	propertyValue,
 	readImageCatalog,
 	relativeSpecifier,
@@ -228,12 +229,9 @@ function migrateNamespace(
 		if (isShadowed(identifier, namespace)) return;
 		const { node, parent } = identifier;
 		const user = parent.node as NodeLike;
-		if (user.type === 'ImportNamespaceSpecifier') return;
-		const isMember =
-			(user.type === 'MemberExpression' || user.type === 'OptionalMemberExpression') && user.object === node;
-		if (user.type === 'MemberExpression' && user.property === node && !user.computed) return;
-		if (isMember && !user.computed && isNode(user.property)) {
-			members.add(user.property.name as string);
+		if (!isRead(node as unknown as NodeLike, user)) return;
+		if (isMemberExpression(user) && !user.computed) {
+			members.add((user.property as NodeLike).name as string);
 			return;
 		}
 		isClear = false;
@@ -260,17 +258,21 @@ function migrateNamespace(
 /** Every name a program declares or reads, without those of the properties it reads. */
 function readNames(j: JSCodeshift, root: ReturnType<JSCodeshift>): Set<string> {
 	const isProperty = (node: unknown, user: NodeLike) =>
-		user.type === 'MemberExpression' && user.property === node && !user.computed;
+		isMemberExpression(user) && user.property === node && !user.computed;
 	const names = root.find(j.Identifier).paths();
 	return new Set(names.filter(({ node, parent }) => !isProperty(node, parent.node)).map(({ node }) => node.name));
+}
+
+/** Whether `node` reads a property, with or without `?.`. */
+function isMemberExpression({ type }: NodeLike): boolean {
+	return type === 'MemberExpression' || type === 'OptionalMemberExpression';
 }
 
 /** The local name of the image an expression reads, or `undefined` for any other expression. */
 function imageOf(node: unknown, images: Images): string | undefined {
 	if (!isNode(node) || images.shadowed.has(node) || images.shadowed.has(node.object)) return undefined;
 	if (node.type === 'Identifier') return images.names.has(node.name as string) ? (node.name as string) : undefined;
-	if (node.type !== 'MemberExpression' || node.computed || !isNode(node.object) || !isNode(node.property))
-		return undefined;
+	if (!isMemberExpression(node) || node.computed || !isNode(node.object) || !isNode(node.property)) return undefined;
 	return node.object.type === 'Identifier'
 		? images.namespaces.get(node.object.name as string)?.get(node.property.name as string)
 		: undefined;
@@ -408,15 +410,16 @@ type VisitedPath = { node: unknown; parent: { node: NodeLike; parent?: { node: N
 
 /** The name of the property a member expression reads, unless it is computed. */
 function memberNameOf(node: NodeLike | undefined): string | undefined {
-	return node?.type === 'MemberExpression' && !node.computed && isNode(node.property)
+	return node && isMemberExpression(node) && !node.computed && isNode(node.property)
 		? (node.property.name as string)
 		: undefined;
 }
 
-/** Whether `node` stands for a value here, not for the name of a key, a member, an import or an export. */
+/** Whether `node` stands for a value here, not for the name of a key, a member, an attribute, an import or an export. */
 function isRead(node: NodeLike, parent: NodeLike): boolean {
 	if (parent.key === node && !parent.computed && !parent.shorthand) return false;
-	if (parent.type === 'MemberExpression') return parent.property !== node;
+	if (isMemberExpression(parent)) return Boolean(parent.computed) || parent.property !== node;
+	if (parent.type === 'JSXAttribute') return parent.name !== node;
 	if (parent.type === 'ExportSpecifier') return parent.local === node;
 	if (parent.type === 'ExportDefaultDeclaration') return parent.declaration === node;
 	return !/^Import|^Export/.test(parent.type);
@@ -431,13 +434,13 @@ function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>)
 		if (!image || handled.has(node)) return;
 		const parent = nodePath.parent.node;
 		if (!isRead(node, parent)) return;
-		const field = parent.type === 'MemberExpression' ? memberNameOf(parent) : undefined;
+		const field = memberNameOf(parent);
 		if (field === 'attributes') {
 			edits.push({ start: pos.start(parent), end: pos.end(parent), text: image });
 			reportAttributesRead(image, parent, nodePath.parent.parent?.node, report);
 			return;
 		}
-		if (node.type === 'MemberExpression') edits.push({ start: pos.start(node), end: pos.end(node), text: image });
+		if (isMemberExpression(node)) edits.push({ start: pos.start(node), end: pos.end(node), text: image });
 		if (field === undefined) {
 			report(
 				`${image} is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.`,
@@ -454,11 +457,11 @@ function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>)
 /** Reports what `reader` does with the old `image.attributes`, when the image has no such field or is spread. */
 function reportAttributesRead(image: string, attributes: NodeLike, reader: NodeLike | undefined, report: Report): void {
 	const line = lineOf(attributes);
-	if (reader?.type === 'MemberExpression' && reader.object === attributes) {
+	if (reader && isMemberExpression(reader) && reader.object === attributes) {
 		reportGoneField(image, memberNameOf(reader), report, line);
 	} else if (reader && /^(?:JSX)?Spread/.test(reader.type)) {
 		report(
-			`{...${image}} gives src, width, height and srcset. For lazy loading and sizes, use EcoImage, or imageAttributes(${image}, { alt }) from @ecopages/image-processor/attributes.`,
+			`{...${image}} gives src, width, height and srcset. For lazy loading and sizes, use EcoImage, or imageAttributes(${image}, { alt }), both from the @ecopages/image-processor/component entry of your renderer.`,
 			line,
 		);
 	}
@@ -653,9 +656,9 @@ function migrateFrontMatter(source: string, file: string, catalog: () => ImageCa
 	return edits;
 }
 
-/** Reduces the options of `imageProcessorPlugin()` to `widths`, `quality` and `format`. */
+/** Reduces the options of the image Processor to `widths`, `quality` and `format`. */
 function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
-	if (!source.includes('imageProcessorPlugin(')) return source;
+	if (!makesImagePlugin(source)) return source;
 	const code = readCode(j, source, report);
 	const removed = new Set<string>();
 	for (const call of findPluginCalls(j, code.root)) {

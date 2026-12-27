@@ -10,7 +10,6 @@ import { loadProductionServerModules, missingProductionServerModuleError } from 
 import {
 	mergeProcessorOptions,
 	Processor,
-	resolveGeneratedPath,
 	type AppTypes,
 	type AppTypesContext,
 	type EcoBuildPlugin,
@@ -92,8 +91,8 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	/** Absolute paths to generated browser-safe component loader modules. */
 	public readonly collectionBrowserModules: Record<string, string> = {};
 
-	/** A content file that names each image, by the image's path, for the error of a missing one. */
-	private readonly contentFilesByImage = new Map<string, string>();
+	/** A content file of each collection that names each image, by the image's path, for the error of a missing one. */
+	private readonly contentFilesByImage = new Map<string, ReadonlyMap<string, string>>();
 
 	constructor(config: Omit<ProcessorConfig<ContentProcessorConfig>, 'name'>) {
 		const defaultWatchConfig: ProcessorWatchConfig = {
@@ -122,6 +121,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	}
 
 	override plugins(): EcoBuildPlugin[] {
+		const hasImages = Object.values(this.options?.collections ?? {}).some(({ images }) => images?.length);
 		return [
 			{
 				...createContentPlugin(this.collectionModules, this.collectionServerModules, () =>
@@ -130,7 +130,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 				environments: ['server'],
 			},
 			...this.browserPlugins,
-			createEntryImagePlugin(this.contentFilesByImage),
+			...(hasImages ? [createEntryImagePlugin(this.contentFilesByImage)] : []),
 		];
 	}
 
@@ -315,10 +315,12 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 
 	private renderEntries(collectionName: string, outputDir: string, entrySources: readonly EntrySource[]): string {
 		const fields = this.getCollectionsConfig()[collectionName]?.images ?? [];
+		const contentFiles = new Map<string, string>();
+		this.contentFilesByImage.set(collectionName, contentFiles);
 		const imagesBySlug = new Map(
 			entrySources.map((source) => {
 				const files = resolveEntryImages(source, fields);
-				for (const file of Object.values(files)) this.contentFilesByImage.set(file, source.filePath);
+				for (const file of Object.values(files)) contentFiles.set(file, source.filePath);
 				return [
 					source.entry.slug,
 					Object.fromEntries(

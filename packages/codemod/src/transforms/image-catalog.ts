@@ -11,8 +11,8 @@ import path from 'node:path';
 import type { JSCodeshift } from 'jscodeshift';
 import { isNode, keyName, stringValue, type NodeLike } from './source-edits.ts';
 
-/** The folder the image Processor read when its options named none. */
-const DEFAULT_SOURCE_DIR = 'src/public/assets/images';
+/** The folder in the source folder of the app that the image Processor read when its options named none. */
+const DEFAULT_SOURCE_DIR = 'public/assets/images';
 
 const APP_CONFIG_FILES = ['js', 'ts', 'cjs', 'mjs', 'cts', 'mts'].map((extension) => `eco.config.${extension}`);
 const CONFIG_FILE = /\.[cm]?[jt]s$/;
@@ -65,12 +65,18 @@ export function findAppRoot(file: string): string | undefined {
 	}
 }
 
-/** The files at the root of an app that call `imageProcessorPlugin()`. */
+/** How a config makes the image Processor: with its function, or with its class. */
+const MAKES_PLUGIN = /\b(?:imageProcessorPlugin|new\s+ImageProcessorPlugin)\s*\(/;
+
+/** Whether `source` calls `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. */
+export const makesImagePlugin = (source: string): boolean => MAKES_PLUGIN.test(source);
+
+/** The files at the root of an app that make the image Processor. */
 export function findImageConfigFiles(appRoot: string): string[] {
 	return readdirSync(appRoot, { withFileTypes: true })
 		.filter((entry) => entry.isFile() && CONFIG_FILE.test(entry.name) && !entry.name.endsWith('.d.ts'))
 		.map((entry) => path.join(appRoot, entry.name))
-		.filter((file) => readFileSync(file, 'utf-8').includes('imageProcessorPlugin('));
+		.filter((file) => makesImagePlugin(readFileSync(file, 'utf-8')));
 }
 
 /** The value of an object literal's property. */
@@ -80,11 +86,12 @@ export function propertyValue(object: unknown, name: string): NodeLike | undefin
 	return isNode(property?.value) ? property.value : undefined;
 }
 
-/** The calls of `imageProcessorPlugin()` in a program. */
+/** The calls of `imageProcessorPlugin()` and `new ImageProcessorPlugin()` in a program, which take the same options. */
 export function findPluginCalls(j: JSCodeshift, root: ReturnType<JSCodeshift>): NodeLike[] {
-	return root
-		.find(j.CallExpression, { callee: { type: 'Identifier', name: 'imageProcessorPlugin' } })
-		.nodes() as unknown as NodeLike[];
+	return [
+		...root.find(j.CallExpression, { callee: { type: 'Identifier', name: 'imageProcessorPlugin' } }).nodes(),
+		...root.find(j.NewExpression, { callee: { type: 'Identifier', name: 'ImageProcessorPlugin' } }).nodes(),
+	] as unknown as NodeLike[];
 }
 
 /** What a path in a config file may depend on: the folder of the config, and the constants of the file. */
@@ -132,8 +139,15 @@ function evaluatePaths(nodes: unknown, scope: PathScope): string[] | undefined {
 	return parts.every((part) => part !== undefined) ? parts : undefined;
 }
 
+/** The `srcDir` a config gives `defineConfig()`. */
+function findSrcDir(j: JSCodeshift, root: ReturnType<JSCodeshift>): unknown {
+	const [call] = root.find(j.CallExpression, { callee: { type: 'Identifier', name: 'defineConfig' } }).nodes();
+	return propertyValue(call?.arguments[0], 'srcDir');
+}
+
 /** The folder the images of an app were in, or the reason why its config does not show it. */
 function readSourceDir(j: JSCodeshift, appRoot: string): { directory: string } | { problem: string } {
+	let srcDir: string | undefined;
 	for (const file of findImageConfigFiles(appRoot)) {
 		const root = j.withParser('ts')(readFileSync(file, 'utf-8'));
 		const constants = new Map<string, unknown>();
@@ -150,8 +164,9 @@ function readSourceDir(j: JSCodeshift, appRoot: string): { directory: string } |
 			}
 			return { directory: path.resolve(appRoot, directory) };
 		}
+		srcDir ??= evaluatePath(findSrcDir(j, root), { folder: appRoot, constants });
 	}
-	return { directory: path.join(appRoot, DEFAULT_SOURCE_DIR) };
+	return { directory: path.resolve(appRoot, srcDir ?? 'src', DEFAULT_SOURCE_DIR) };
 }
 
 function createCatalog(directory: string): ImageCatalog {

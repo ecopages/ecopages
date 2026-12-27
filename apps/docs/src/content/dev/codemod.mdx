@@ -43,7 +43,7 @@ flowchart TD
 
 Every run passes `--fail-on-error`: without it, jscodeshift exits with `0` when a transform throws or a file does not parse.
 
-The defaults are `--parser tsx`, `--extensions=ts,tsx,js,jsx` (`migrate-image-imports` adds `mts`, `cts`, `mjs`, `cjs`, `md` and `mdx`) and the path `src`. Each one gives way to an argument that sets it. Everything else goes to jscodeshift, so `--dry --print` previews a run.
+The defaults are `--parser tsx`, `--extensions=ts,tsx,js,jsx` (`migrate-image-imports` adds `mts`, `cts`, `mjs`, `cjs`, `md` and `mdx`) and the path `src`. Each one gives way to an argument that sets it. Everything else goes to jscodeshift, so `--dry --print` previews a run. `splitArguments()` tells a path from the value of an option as jscodeshift does, and turns `--dry=true`, which jscodeshift takes for false, into `--dry`.
 
 - **Same code from source and from npm.** The transform is looked up with the CLI's own extension: `.ts` in a checkout, `.js` in the published package. The `bin` points at `src/cli.js`, which `scripts/build-npm-packages.ts` creates from the TypeScript source.
 - **`TRANSFORMS`** is the registry. It decides which names are valid and gives the usage text.
@@ -54,7 +54,7 @@ Two transforms need more than one jscodeshift run can give:
 | Transform | What the CLI adds | Why |
 | --- | --- | --- |
 | `migrate-middleware-locals` | Names a temporary file in `ECOPAGES_CODEMOD_REPORT`, then prints a migration brief from it | jscodeshift runs transforms in worker processes, so their reports reach the CLI as JSON lines in a file |
-| `migrate-image-imports` | Runs twice: `--phase=modules`, then `--phase=config` on the app's config files | The modules read the image folder from the config, so the config must not change before they are done. The config is migrated only when every module was transformed and none of the app's own modules, which leaves out an app nested in it, still loads `ecopages:images` (`images-imports.ts`), so a later run finds the folder |
+| `migrate-image-imports` | Runs twice: `--phase=modules`, then `--phase=config` on the app's config files, with the extensions a config can have | The modules read the image folder from the config, or take the default one in its `srcDir`, so the config must not change before they are done. The config is migrated only when every module was transformed and none of the app's own modules, which leaves out an app nested in it, still loads `ecopages:images` (`images-imports.ts`), so a later run finds the folder |
 
 ## How a transform is built
 
@@ -113,7 +113,7 @@ Each transform has a `*.test.ts` beside it, in the `shared-core` Vitest project 
 A breaking change with a mechanical migration ships its codemod in the same pull request as its changeset ([AGENTS.md](https://github.com/ecopages/ecopages/blob/next/AGENTS.md)). A one-line config key whose old name fails with an error that names its successor does not need one.
 
 1. Add `src/transforms/<name>.ts`, with a doc comment that shows the source before and after.
-2. Add it to `TRANSFORMS` in `src/cli.ts`, add an `exports` entry and a `transform:*` script to `package.json`, and add a README row with the version that adds it.
+2. Add it to `TRANSFORMS` in `src/cli.ts`, add an `exports` entry to `package.json`, with a `transform:*` script when one jscodeshift run is enough, and add a README row with the version that adds it.
 3. Add `<name>.test.ts` with fixtures for the migrated case, the already migrated case and each case it skips.
 4. Name the transform in the changeset, so the changelog of that version points to it.
 

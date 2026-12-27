@@ -3,7 +3,13 @@
  * @module @ecopages/image-processor/component/html
  */
 
-import { imageAttributes, type ImageOwnProps, type ImageSource, type ImgOnlyAttributes } from '../attributes.ts';
+import {
+	imageAttributes,
+	type ImageOwnProps,
+	type ImageSource,
+	type ImgOnlyAttributes,
+	type WithoutGenerated,
+} from '../attributes.ts';
 
 export { imageAttributes, sourceAttributes } from '../attributes.ts';
 
@@ -27,7 +33,7 @@ export interface HtmlImageAttributes extends ImgOnlyAttributes {
 	[attribute: `aria-${string}` | `data-${string}`]: string | number | boolean | undefined;
 }
 
-export type EcoImageProps = ImageOwnProps & HtmlImageAttributes & { src: ImageSource };
+export type EcoImageProps = ImageOwnProps & WithoutGenerated<HtmlImageAttributes> & { src: ImageSource };
 
 /** Attributes whose `true` and `false` are words, not the presence of the attribute. */
 const WORDED_BOOLEAN = /^(?:aria-|data-|draggable$)/iu;

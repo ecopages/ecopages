@@ -97,7 +97,7 @@ An image loads lazily unless it has `priority`. The browser picks the file by th
 <EcoImage src={hero} alt="" priority sizes="(min-width: 60rem) 50vw, 100vw" />
 ```
 
-An attribute you pass replaces the one `EcoImage` writes, and `null` leaves it out.
+An attribute you pass replaces the one `EcoImage` writes. `null` leaves out `loading`, `decoding`, `sizes` or `fetchpriority`; the size is always there.
 
 ### Size and crop
 
@@ -192,7 +192,7 @@ imageProcessorPlugin({
 ```
 
 - `widths`: the widths to encode, in whole pixels, one or more. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
-- `quality`: from 1 to 100.
+- `quality`: from 1 to 100. It does not change a `png`, which is lossless.
 - `format`: `webp`, `avif`, `jpeg` or `png`. An animated GIF or WebP needs `webp`. An animated PNG fails the build; save it as an animated WebP. `jpeg` has no transparency, so a transparent image gets a white background.
 
 A WebP file holds at most 16383 pixels on each side. A taller image, such as a screenshot of a long page, fails the build: list smaller `widths`, or use `jpeg` or `png`.

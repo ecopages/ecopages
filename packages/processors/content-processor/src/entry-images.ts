@@ -37,18 +37,22 @@ export function toImportSpecifier(directory: string, file: string): string {
 /**
  * Names the content file, not the generated module, when an image it names does not exist.
  *
- * @param contentFilesByImage - A content file that names each image, by the image's path.
+ * @param contentFilesByImage - By collection, a content file that names each image, by the image's path.
  */
-export function createEntryImagePlugin(contentFilesByImage: ReadonlyMap<string, string>): EcoBuildPlugin {
+export function createEntryImagePlugin(
+	contentFilesByImage: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): EcoBuildPlugin {
 	return {
 		name: 'ecopages:content-images',
 		setup(build) {
 			build.onResolve({ filter: /^\.\.?\/.*\.\w+$/u }, ({ path: specifier, importer }) => {
-				if (!importer || contentFilesByImage.size === 0) return undefined;
+				if (!importer) return undefined;
 				const image = path.resolve(path.dirname(importer), specifier);
-				const contentFile = contentFilesByImage.get(image);
-				if (contentFile && !fileSystem.exists(image)) {
-					throw new Error(`${contentFile} names the image ${image}, which does not exist.`);
+				for (const contentFiles of contentFilesByImage.values()) {
+					const contentFile = contentFiles.get(image);
+					if (contentFile && !fileSystem.exists(image)) {
+						throw new Error(`${contentFile} names the image ${image}, which does not exist.`);
+					}
 				}
 				return undefined;
 			});

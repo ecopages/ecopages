@@ -18,7 +18,7 @@ import plant from '../images/plant.jpg';
 <EcoImage src={plant} alt="A plant" width={600} />;
 ```
 
-Migrate an app with the codemod. It names each place it leaves to you:
+Migrate an app with the codemod, whether its config calls `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. It names each place it leaves to you:
 
 ```bash
 npx @ecopages/codemod migrate-image-imports
@@ -32,7 +32,7 @@ npx @ecopages/codemod migrate-image-imports
 - Encoded images are kept between builds, and an image no module imports is neither encoded nor deployed.
 - A missing or broken image fails the build, and the error names the image and its importer. So does an animated PNG, of which only the first frame was kept.
 
-The options are now `widths`, `quality` and `format`, all optional. A value that cannot be used, such as `widths: [0]`, fails as the config is read:
+The options are now `widths`, `quality` and `format`, all optional. `widths` defaults to `[320, 640, 960, 1280, 1920]`, and its largest is also the width of the largest file, where an app without `sizes` got one file at the width of the image. Add a larger one for images that need more detail. A value that cannot be used, such as `widths: [0]`, fails as the config is read:
 
 ```ts
 // Before

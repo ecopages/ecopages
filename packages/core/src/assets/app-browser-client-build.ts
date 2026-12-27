@@ -13,6 +13,7 @@ import {
 	setPrebuiltHtmlPageModuleScriptUrls,
 } from '../html-pages/html-page-module-scripts.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
+import { toBrowserImportKey } from './browser-imports.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { BrowserBundleService, type BrowserBundleGroupedEntry } from './browser-bundle.service.ts';
 import { getAssetDependencyKey, getDeclaredDependencyKey } from './asset-processing-service/asset-dependency-keys.ts';
@@ -220,16 +221,31 @@ function recordBuiltEntries(appConfig: EcoPagesAppConfig, result: BuildSuccess, 
 		const output = getBuildEntryOutput(result, entry.entryName, appConfig.rootDir);
 		if (!output) throw new Error(`No build output generated for app browser client entry ${entry.entryName}`);
 		const inputPaths = collectBuildEntryInputPaths(result, entry.entrypoint, appConfig.rootDir);
-		const emitted = new Set(result.outputs.map(({ path: emittedPath }) => emittedPath));
-		const preloadImports = collectBuildOutputImports(result, output, { staticOnly: true })
-			.filter((imported) => emitted.has(imported))
-			.map((imported) => toPublicUrl(appConfig, imported));
+		const preloadImports = collectStaticImportUrls(appConfig, result, output);
 		for (const declaration of entry.declarations.values()) {
 			ledger.record(
 				declaration,
 				createProcessedAsset(appConfig, declaration, output, entry.entrypoint, inputPaths, preloadImports),
 			);
 		}
+	}
+}
+
+/** The public URLs of the files `output` imports statically. */
+function collectStaticImportUrls(appConfig: EcoPagesAppConfig, result: BuildSuccess, output: string): string[] {
+	const emitted = new Set(result.outputs.map(({ path: emittedPath }) => emittedPath));
+	return collectBuildOutputImports(result, output, { staticOnly: true })
+		.filter((imported) => emitted.has(imported))
+		.map((imported) => toPublicUrl(appConfig, imported));
+}
+
+function recordBrowserImports(appConfig: EcoPagesAppConfig, result: BuildSuccess): void {
+	const ledger = requireAppRuntime(appConfig).processedAssets;
+	for (const { importer, specifier, output } of result.exposedImports ?? []) {
+		ledger.recordBrowserImport(toBrowserImportKey(appConfig, importer, specifier), {
+			url: toPublicUrl(appConfig, output),
+			imports: collectStaticImportUrls(appConfig, result, output),
+		});
 	}
 }
 
@@ -287,6 +303,7 @@ async function executeAppBrowserBuild(
 		packageChunks: { minSize: PACKAGE_CHUNK_MIN_SIZE },
 		deliveredStylesheets,
 		deliveredStylesheetsByEntry,
+		exposedImports: true,
 	});
 	assertBuildSucceeded(result, '[ecopages] Could not build the app browser client');
 	const outputPaths = result.outputs.map(({ path: output }) => output);
@@ -298,6 +315,8 @@ async function executeAppBrowserBuild(
 		result,
 		buildEntries.filter((entry) => entry.declarations.size > 0),
 	);
+
+	recordBrowserImports(appConfig, result);
 
 	return { htmlScriptUrls: collectHtmlScriptUrls(appConfig, result, htmlEntryNames), outputPaths };
 }

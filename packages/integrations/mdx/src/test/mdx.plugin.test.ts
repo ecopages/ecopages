@@ -141,6 +141,7 @@ describe('MDXPlugin', () => {
 			transform() {},
 			onEnd() {},
 			addWatchFile() {},
+			async exposeImport() {},
 			resolve: async () => undefined,
 		};
 

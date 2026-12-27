@@ -134,6 +134,17 @@ export interface EcoBuildPluginBuilder {
 	 * the same import. A call outside these callbacks throws.
 	 */
 	resolve(specifier: string, importer: string): Promise<EcoBuildResolvedId | undefined>;
+	/**
+	 * Gives the module that the running callback's module loads with `import(specifier)` a browser file of its own, which
+	 * keeps the names of its exports, so a server render can name that file with `resolveBrowserImport`.
+	 *
+	 * @remarks
+	 * For a framework that hydrates such a module and so has to load it before the code that imports it asks. Without
+	 * this, the bundler may put the module in a shared chunk under other export names. Only the app-wide browser build
+	 * does it; every other build has a URL for each module or none at all, and there the call does nothing. A call
+	 * outside these callbacks throws.
+	 */
+	exposeImport(specifier: string): Promise<void>;
 }
 
 /**

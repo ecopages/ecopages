@@ -31,6 +31,7 @@ import type {
 import { fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
 import { exclude, id as idFilter, include, type TopLevelFilterExpression } from 'rolldown/filter';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
+import { realpathIfPresent } from '../../utils/realpath-if-present.ts';
 import { isUsableSourceMap } from '../source-maps.ts';
 import type {
 	EcoBuildFilter,
@@ -45,6 +46,13 @@ import type {
 /** Files each module's plugins declared with `addWatchFile`, keyed by Rolldown module id. */
 export type WatchFilesByModule = Map<string, Set<string>>;
 
+/** The imports a build's plugins exposed with `exposeImport`. */
+export type ExposedImports = {
+	imports: { importer: string; specifier: string; moduleId: string }[];
+	/** The Rolldown ids of the modules that are entries of the build only because an import of them is exposed. */
+	modules: Set<string>;
+};
+
 /** What a build's plugins declare about its modules, beyond the modules themselves. */
 export type BuildModuleRecords = {
 	watchFiles: WatchFilesByModule;
@@ -53,11 +61,12 @@ export type BuildModuleRecords = {
 	 * with `module()` and the ids its `onResolve` callbacks resolved, an external one included.
 	 */
 	pluginModules: Map<string, string>;
+	exposed: ExposedImports;
 };
 
 /** Empty records, for a build whose records nobody reads. */
 export function createBuildModuleRecords(): BuildModuleRecords {
-	return { watchFiles: new Map(), pluginModules: new Map() };
+	return { watchFiles: new Map(), pluginModules: new Map(), exposed: { imports: [], modules: new Set() } };
 }
 
 const VIRTUAL_MODULE_ID = /^\0/;
@@ -201,10 +210,11 @@ function exactIdFilter(value: string): TopLevelFilterExpression[] {
 type HookScope = {
 	addWatchFile(filePath: string): void;
 	resolve(specifier: string, importer: string): Promise<EcoBuildResolvedId | undefined>;
+	exposeImport(specifier: string): Promise<void>;
 };
 
 /**
- * The callback a builder's `addWatchFile` and `resolve` belong to.
+ * The callback a builder's `addWatchFile`, `resolve` and `exposeImport` belong to.
  *
  * @remarks
  * Rolldown runs hooks for many modules at once, so the module a call is for travels with its async
@@ -227,6 +237,7 @@ const hookScope = new AsyncLocalStorage<HookScope>();
  * @param options.watchFiles - Receives each file a callback declares with `addWatchFile`, under the module it ran for.
  * @param options.pluginModules - Receives the id of each module a plugin declares with `module()` or resolves in
  * `onResolve`, with the plugin's name.
+ * @param options.exposed - Receives each import a callback exposes. Without it, `exposeImport` does nothing.
  */
 export async function createRolldownPluginBridge(
 	plugins: EcoBuildPlugin[],
@@ -235,6 +246,7 @@ export async function createRolldownPluginBridge(
 		entrypoints?: Readonly<Record<string, string>>;
 		watchFiles?: WatchFilesByModule;
 		pluginModules?: Map<string, string>;
+		exposed?: ExposedImports;
 	} = {},
 ): Promise<Plugin[]> {
 	const rolldownPlugins: Plugin[] = [];
@@ -246,7 +258,14 @@ export async function createRolldownPluginBridge(
 			);
 		}
 	};
-	const inModule = <T>(context: Pick<PluginContext, 'addWatchFile' | 'resolve'>, moduleId: string, run: () => T): T =>
+	const requestedEntries = new Set(
+		Object.values(options.entrypoints ?? {}).map((entry) => realpathIfPresent(path.resolve(contextRoot, entry))),
+	);
+	const inModule = <T>(
+		context: Pick<PluginContext, 'addWatchFile' | 'resolve' | 'emitFile'>,
+		moduleId: string,
+		run: () => T,
+	): T =>
 		hookScope.run(
 			{
 				addWatchFile(filePath) {
@@ -262,6 +281,16 @@ export async function createRolldownPluginBridge(
 					return resolved
 						? { id: fromRolldownModuleId(resolved.id), external: Boolean(resolved.external) }
 						: undefined;
+				},
+				async exposeImport(specifier) {
+					if (!options.exposed) return;
+					const resolved = await context.resolve(specifier, moduleId, { kind: 'dynamic-import' });
+					if (!resolved || resolved.external) return;
+					const { imports, modules } = options.exposed;
+					imports.push({ importer: moduleId, specifier, moduleId: resolved.id });
+					if (modules.has(resolved.id) || requestedEntries.has(fromRolldownModuleId(resolved.id))) return;
+					modules.add(resolved.id);
+					context.emitFile({ type: 'chunk', id: resolved.id, preserveSignature: 'allow-extension' });
 				},
 			},
 			run,
@@ -369,6 +398,9 @@ export async function createRolldownPluginBridge(
 			},
 			resolve(specifier, importer) {
 				return currentScope('resolve', name).resolve(specifier, importer);
+			},
+			exposeImport(specifier) {
+				return currentScope('exposeImport', name).exposeImport(specifier);
 			},
 		};
 

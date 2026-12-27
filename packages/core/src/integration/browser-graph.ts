@@ -11,6 +11,7 @@ export {
 } from '../build/browser-graph/foreign-boundary-plugin.ts';
 export { type ForeignBoundary, foreignBoundaryVariant } from '../build/browser-graph/foreign-boundary.ts';
 export { createForeignModuleReader, type ForeignModule } from '../build/browser-graph/foreign-module.ts';
+export { walkScopedReferences, type ScopedReferenceVisitor } from '../build/browser-graph/scope-walk.ts';
 export type { RequestedExports } from '../build/browser-graph/reachability-export-names.ts';
 export {
 	removeServerOnlyCode,

@@ -70,6 +70,7 @@ describe('content-plugins', () => {
 			transform() {},
 			onEnd() {},
 			addWatchFile() {},
+			async exposeImport() {},
 			resolve: async () => undefined,
 		} as EcoBuildPluginBuilder);
 		await Promise.all(pending);
@@ -92,6 +93,7 @@ describe('content-plugins', () => {
 			transform() {},
 			onEnd() {},
 			addWatchFile() {},
+			async exposeImport() {},
 			resolve: async () => undefined,
 		} as EcoBuildPluginBuilder);
 
@@ -124,6 +126,7 @@ describe('content-plugins', () => {
 			transform() {},
 			onEnd() {},
 			addWatchFile() {},
+			async exposeImport() {},
 			resolve: async () => undefined,
 		} as EcoBuildPluginBuilder);
 		await Promise.all(pending);

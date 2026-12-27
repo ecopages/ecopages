@@ -68,7 +68,7 @@ flowchart LR
 
 `ProcessedAssetLedger`, at `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the asset the build emitted for it. The build fills it from two places:
 
-- **The app-wide browser build** records each script's output under the key of every dependency that declared it, and the names of all emitted files (`browserOutputs`). A digest of those names is the `browserBuildId` ([Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)).
+- **The app-wide browser build** records each script's output under the key of every dependency that declared it, and the names of all emitted files (`browserOutputs`). A digest of those names is the `browserBuildId` ([Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)). It also records the file of each [exposed import](/dev/plugin-pipeline#exposed-imports) (`browserImports`).
 - **Asset processing** records every other dependency it processes in production, stylesheets included. A script the browser build already made resolves to that output.
 
 A script's key names its bundle profile, not the plugins that ran. `ecopages start` can then compute the key without loading a bundler plugin ([Asset processing](/dev/asset-processing#bundle-profiles)). An inline script declared as `content` is never recorded, since it is written as authored.

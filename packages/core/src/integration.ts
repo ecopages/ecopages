@@ -20,6 +20,8 @@ export {
 	type ScriptAsset,
 } from './assets/asset-processing-service/index.ts';
 export type { AppRuntime } from './config/assembly/app-runtime.ts';
+export { resolveBrowserImport, toBrowserImportKey } from './assets/browser-imports.ts';
+export type { BrowserImport } from './assets/asset-processing-service/processed-asset-ledger.ts';
 export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
 export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';
 export { contentHash } from './utils/content-hash.ts';

@@ -80,8 +80,8 @@ function rssMb(pid: number): number | null {
 	return Number.isFinite(kb) && kb > 0 ? Math.round(kb / 1024) : null;
 }
 
-async function drive(baseUrl: string, routePath: string, duration: number): Promise<autocannon.Result> {
-	return autocannon({ url: `${baseUrl}${routePath}`, connections: CONNECTIONS, duration });
+async function drive(url: string, duration: number): Promise<autocannon.Result> {
+	return autocannon({ url, connections: CONNECTIONS, duration });
 }
 
 async function main(): Promise<void> {
@@ -120,8 +120,6 @@ async function main(): Promise<void> {
 			'start',
 			'--runtime',
 			runtime,
-			'--config',
-			configFile,
 			'--dist-dir',
 			distDir,
 			'--port',
@@ -158,8 +156,8 @@ async function main(): Promise<void> {
 			}
 			await probe.arrayBuffer();
 
-			await drive(baseUrl, route.path, WARMUP_SECONDS);
-			const result = await drive(baseUrl, route.path, DURATION_SECONDS);
+			await drive(probe.url, WARMUP_SECONDS);
+			const result = await drive(probe.url, DURATION_SECONDS);
 			results.push({
 				name: route.name,
 				path: route.path,

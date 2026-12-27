@@ -173,7 +173,7 @@ function useNavigationCoordinator(
 	});
 
 	const handleCoordinatorReload = useEffectEvent(async (request?: EcoReloadRequest) => {
-		if (activeNavigationRef.current || isNavigatingRef.current) {
+		if (activeNavigationRef.current || isNavigatingRef.current || request?.documentChanged) {
 			return false;
 		}
 

@@ -15,6 +15,8 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { DEV_CHANGE_META } from '../../../client/navigation-attributes.ts';
 import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
+import { createViewReference } from '../../../build/server/view-reference.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
@@ -1227,6 +1229,89 @@ describe('ServerRequestPipeline endpoint files', () => {
 		);
 		assert.ok(warnings[1]!.includes('GET /blog/:slug and the endpoint file'), warnings[1]);
 	});
+	describe('a view a handler renders that fails', () => {
+		const secret = 'connect ECONNREFUSED postgres://admin:SECRET@db:5432';
+		const failWith = (error: unknown) =>
+			eco.page({
+				integration: 'string',
+				render: () => {
+					throw error;
+				},
+			});
+		const createApp = (error: unknown, errorHandler?: ErrorHandler) =>
+			createEndpointApp(
+				{},
+				{
+					errorHandler,
+					apiHandlers: [
+						{ path: '/report', method: 'GET', handler: (ctx) => ctx.render(failWith(error)) },
+						{ path: '/part', method: 'GET', handler: (ctx) => ctx.renderPartial(failWith(error), {}) },
+						{
+							path: '/missing-view',
+							method: 'GET',
+							handler: (ctx) => ctx.render(createViewReference('/nowhere/SECRET.string.ts', 'string')),
+						},
+					],
+				},
+			);
+
+		test.each(['/report', '/missing-view'])(
+			'answers %s with the 500 page, keeps the reason from the visitor and logs it',
+			async (url) => {
+				vi.stubEnv('NODE_ENV', 'production');
+				const logged = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+				const app = await createApp(new Error(secret));
+
+				const response = await app.fetch(url);
+				const html = await response.text();
+
+				assert.equal(response.status, 500);
+				assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+				expect(html).toContain('Something went wrong');
+				expect(html).not.toContain('SECRET');
+				expect(logged.mock.calls.flat().join('\n')).toContain('SECRET');
+			},
+		);
+
+		test('shows the reason in development', async () => {
+			vi.stubEnv('NODE_ENV', 'development');
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const app = await createApp(new Error(secret));
+
+			expect(await (await app.fetch('/report')).text()).toContain(secret);
+		});
+
+		test('gives app.onError an error whose message no HttpError handler sends on', async () => {
+			const failure = new Error(secret);
+			const errorHandler = vi.fn<ErrorHandler>(() => new Response('handled', { status: 500 }));
+			const app = await createApp(failure, errorHandler);
+
+			assert.equal(await (await app.fetch('/report')).text(), 'handled');
+			const error = errorHandler.mock.calls[0]?.[0];
+			expect(error).not.toBeInstanceOf(HttpError);
+			expect(error).toMatchObject({ cause: failure });
+		});
+
+		test('answers an HttpError the view threw with its status and message', async () => {
+			const app = await createApp(HttpError.NotFound('No report'));
+
+			const response = await app.fetch('/report');
+
+			assert.equal(response.status, 404);
+			assert.deepEqual(await response.json(), { error: 'No report', status: 404 });
+		});
+
+		test('answers a failed partial with a plain 500, no document', async () => {
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const app = await createApp(new Error(secret));
+
+			const response = await app.fetch('/part');
+
+			assert.equal(response.status, 500);
+			assert.equal(await response.text(), 'Internal Server Error');
+		});
+	});
+
 	test('serves the fixed module after a dev save repairs a syntax error', async () => {
 		const errorHandler = vi.fn<ErrorHandler>(() => new Response('load error', { status: 500 }));
 		const app = await createEndpointApp(

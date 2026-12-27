@@ -443,7 +443,7 @@ For any other status, use the constructor: `new HttpError(status, message, detai
 
 ### Global Error Handler
 
-Use `app.onError()` to centralize error handling across all routes. This is useful for logging, transforming errors into consistent API responses, or handling unexpected exceptions. It receives errors thrown by API handlers and their middleware, and unexpected errors that escape request handling. Page render failures render your error page instead and do not reach `onError`.
+Use `app.onError()` to centralize error handling across all routes. This is useful for logging, transforming errors into consistent API responses, or handling unexpected exceptions. It receives errors thrown by API handlers and their middleware, and unexpected errors that escape request handling. A Page or an `app.static()` view that fails to render answers with your error page and does not reach `onError`. A view a handler renders with `ctx.render()` does reach it, as an error that is no `HttpError`; without `onError`, the failure is logged and answered with your 500 page, which never shows the reason in production.
 
 ```typescript
 import { HttpError } from '@ecopages/core/errors';

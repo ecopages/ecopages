@@ -18,6 +18,8 @@ export type ApplyModuleUpdateContext = {
 	findCurrentUrl: (url: string) => Promise<string | undefined>;
 	/** Whether scripts of the document may still be loading, at the version the document named. */
 	isDocumentLoading: () => boolean;
+	/** Whether the document is the answer to a request that failed, so it does not name the modules the page needs. */
+	isFailedDocument: () => boolean;
 	/** Counts an update of a module; see {@link recordUpdate}. */
 	recordUpdate: (url: string) => void;
 	/** Records an update no handler took; see {@link recordUnhandledUpdate}. */
@@ -102,7 +104,8 @@ export async function applyModuleUpdate(
  * A module without a handler is one the page does not show, or one it still loads at an earlier version. The update is
  * therefore recorded whatever happens next, a fallback included, and the module says so itself when it registers its
  * handler ({@link recordUnhandledUpdate}), or the import of an Island Host finds that an update came in between
- * ({@link recordUpdate}). While the document loads, an update without a fallback reloads the page.
+ * ({@link recordUpdate}). While the document loads, an update without a fallback reloads the page. So it does on an
+ * error page: the module may be the one the request failed on.
  */
 async function applyHotUpdate(
 	basePath: string,
@@ -134,7 +137,7 @@ async function applyHotUpdate(
 			return (await context.reloadCurrentPage({ clearCache: false })) ? 'applied' : 'failed';
 		}
 
-		if (context.isDocumentLoading()) return 'failed';
+		if (context.isDocumentLoading() || context.isFailedDocument()) return 'failed';
 		await context.importModule(url);
 		return 'applied';
 	}

@@ -1,30 +1,43 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
-import { findElements, getAttribute, parseHtml } from './html-source-parser.ts';
+import { findCommentEnd, isWhitespaceCode, readTagName, scanTag } from './html-tokenizer.ts';
 
 /**
+ * Writes the identity of the browser build as the first element of `<head>`.
+ *
  * @remarks
- * Runs after the Integration has finalized the document so the build identity takes precedence over
- * any copies in Page or Html markup. The meta opens an implicit head when the Html omits the head tags.
+ * The routers read the first identity in a document and merge none, so a copy in Page or Html markup changes nothing. It is written
+ * after the Integration has finalized the document, so nothing comes before it. In a document without a `<head>` tag
+ * the meta opens an implicit head. Only the markup before the head is read, so the cost does not grow with the Page.
  */
 export function stampBrowserBuildMeta(html: string, browserBuildId: string): string {
-	const nodes = parseHtml(html);
-	const [head] = findElements(nodes, (element) => element.tagName === 'head');
-	const [root] = findElements(nodes, (element) => element.tagName === 'html');
-	const doctype = nodes.find((node) => node.type === 'doctype');
-	const insertAt = head?.contentEnd ?? root?.startTagEnd ?? doctype?.end ?? 0;
+	const headStart = findHeadStart(html);
 	const meta = `<meta name="${BROWSER_BUILD_META}" content="${escapeHtmlAttribute(browserBuildId)}">`;
-	const existing = findElements(
-		nodes,
-		(element) =>
-			element.tagName === 'meta' && getAttribute(element, 'name')?.value.toLowerCase() === BROWSER_BUILD_META,
-	);
-	const edits = existing.map(({ start, end }) => ({ start, end, replacement: '' }));
-	edits.push({ start: insertAt, end: insertAt, replacement: meta });
-	return edits
-		.sort((left, right) => right.start - left.start || right.end - left.end)
-		.reduce(
-			(output, { start, end, replacement }) => `${output.slice(0, start)}${replacement}${output.slice(end)}`,
-			html,
-		);
+	return `${html.slice(0, headStart)}${meta}${html.slice(headStart)}`;
+}
+
+/** The offset where the content of the head starts, explicit or implicit. */
+function findHeadStart(html: string): number {
+	let headStart = 0;
+	let index = 0;
+	while (index < html.length) {
+		if (isWhitespaceCode(html.charCodeAt(index))) {
+			index += 1;
+			continue;
+		}
+		if (html.startsWith('<!--', index)) {
+			const commentEnd = findCommentEnd(html, index);
+			if (commentEnd === -1) return headStart;
+			index = commentEnd;
+			continue;
+		}
+		const tag = html[index] === '<' ? scanTag(html, index) : null;
+		if (!tag) return headStart;
+		const name = readTagName(html, index + 1).toLowerCase();
+		index = tag.end + 1;
+		if (name === 'head') return index;
+		if (name !== '!doctype' && name !== 'html') return headStart;
+		headStart = index;
+	}
+	return headStart;
 }

@@ -48,7 +48,7 @@ export type DevServerGraphOptions = {
 
 /**
  * The server graph `ecopages dev` runs from: `app.ts`'s graph, built at start, and each route added on its first
- * request, every module its own content-hashed file in one folder.
+ * request, every module its own file in one folder, named by its content and the build that wrote it.
  *
  * @remarks
  * A route's entry is built with every module the graph already holds imported from its file
@@ -110,6 +110,8 @@ export class DevServerGraph {
 	private editedDuringBuild: Set<string> | undefined;
 	/** The content hash of each served module's own source when the graph last built it, by source key. */
 	private readonly builtHashes = new Map<string, string>();
+	/** How many builds ran after {@link start}. */
+	private revision = 0;
 	/** Builds run one at a time, in the order they were asked for. */
 	private queue: Promise<unknown> = Promise.resolve();
 	/** The build each route waits for, by absolute path, until it starts; a request made after that queues another. */
@@ -357,7 +359,7 @@ export class DevServerGraph {
 			this.stale.size === 0
 				? this.chunks
 				: new Map([...this.chunks].filter(([source]) => !this.stale.has(source)));
-		const hashes = new Map([[key, fileSystem.hash(key)]]);
+		const hashes = this.hashSources(key);
 		const edited = new Set<string>();
 		this.editedDuringBuild = edited;
 		const readSince = Date.now();
@@ -378,7 +380,21 @@ export class DevServerGraph {
 			const served = this.served.get(source);
 			if (served) this.modules[this.moduleKey(served)] = file;
 		}
-		this.record(built, hashes, edited, readSince);
+		const read = new Map([...hashes].filter(([source]) => source === key || built.chunks.has(source)));
+		this.record(built, read, edited, readSince);
+	}
+
+	/**
+	 * The content hashes of what a build of `key` may read again: its own source, and each stale module that was built
+	 * for an import of its own, such as a client component.
+	 *
+	 * @remarks
+	 * Without the second, such a module keeps the hash of its earlier build when a Page's build emits it, so undoing the
+	 * edit looks like no change ({@link builtFromCurrentSource}).
+	 */
+	private hashSources(key: string): Map<string, string> {
+		const rebuilt = [...this.stale].filter((source) => this.builtHashes.has(source) && fileSystem.exists(source));
+		return new Map([key, ...rebuilt].map((source) => [source, fileSystem.hash(source)]));
 	}
 
 	private addChunk(source: string, file: string): void {
@@ -439,6 +455,7 @@ export class DevServerGraph {
 			commonJsFiles: this.commonJsFiles,
 			sourceConfig: this.options.sourceConfig,
 			ssrScriptEntries: true,
+			revision: ++this.revision,
 			onReusedModule: (file) => {
 				if (this.viewImporters.has(file) && !this.sharedModules.has(file)) reached.add(file);
 			},

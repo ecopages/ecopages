@@ -1,3 +1,4 @@
+import { toPageRenderError } from '../../../errors/page-render-error.ts';
 import { assertViewDeclaredIn } from '../../../eco/page-declaration.ts';
 import type { EcoComponent, RenderContext, RenderOptions, ResponseOptions } from '../../../types/contracts.ts';
 import { isViewReference, type ViewReference } from '../../../types/view-reference.ts';
@@ -110,14 +111,17 @@ export function createRenderContext(options: CreateRenderContextOptions): Render
 			props?: P,
 			renderOptions?: RenderOptions,
 		): Promise<Response> {
-			const resolvedView = await resolveView(view);
-
-			const renderer = await getRendererForView(resolvedView);
-			return renderer.renderExplicitView(
-				resolvedView,
-				props ?? ({} as P),
-				createExplicitViewContext(this, renderOptions, false),
-			);
+			try {
+				const resolvedView = await resolveView(view);
+				const renderer = await getRendererForView(resolvedView);
+				return await renderer.renderExplicitView(
+					resolvedView,
+					props ?? ({} as P),
+					createExplicitViewContext(this, renderOptions, false),
+				);
+			} catch (error) {
+				throw toPageRenderError(error);
+			}
 		},
 
 		async renderPartial<P>(

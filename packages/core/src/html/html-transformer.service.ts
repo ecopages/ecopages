@@ -30,10 +30,9 @@ export type PageAssetInjection = {
  */
 export class HtmlTransformerService {
 	private formatAttributes(attrs?: Record<string, string>): string {
-		if (!attrs) return '';
-		return ` ${Object.entries(attrs)
-			.map(([key, value]) => `${key}="${escapeHtmlAttribute(value)}"`)
-			.join(' ')}`;
+		return Object.entries(attrs ?? {})
+			.map(([key, value]) => ` ${key}="${escapeHtmlAttribute(value)}"`)
+			.join('');
 	}
 
 	private generateScriptTag(dep: ProcessedAsset & { kind: 'script' }, nonce: string | undefined): string {
@@ -44,10 +43,11 @@ export class HtmlTransformerService {
 	}
 
 	private generateStylesheetTag(dep: ProcessedAsset, nonce: string | undefined): string {
-		const attributes = this.formatAttributes(withNonce(dep.attributes, nonce));
+		const { rel = 'stylesheet', ...rest } = withNonce(dep.attributes, nonce) ?? {};
+		const attributes = this.formatAttributes(rest);
 		return dep.inline
 			? `<style${attributes}>${dep.content}</style>`
-			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}>`;
+			: `<link rel="${escapeHtmlAttribute(rel)}" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}>`;
 	}
 
 	/** `modulepreload` links for each preloaded module that stays out of the document, then the chunks it imports. */

@@ -297,6 +297,33 @@ describe('DevServerGraph', () => {
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a]]);
 	});
 
+	it('rebuilds a module that got its first content back after a Page built its edit', async () => {
+		const graph = await startGraph(files.layout, files.a);
+
+		writeFileSync(files.layout, 'export default 2;');
+		graph.markDirty([files.layout]);
+		await graph.importModule(files.a);
+		writeFileSync(files.layout, '');
+		graph.markDirty([files.layout]);
+		await graph.importModule(files.a);
+
+		expect(emittedByBuild).toEqual([
+			[files.a, files.layout],
+			[files.a, files.layout],
+		]);
+	});
+
+	it('still rebuilds an edited module no build has reached since its edit', async () => {
+		const graph = await startGraph(files.onlyA, files.b);
+
+		writeFileSync(files.onlyA, 'export default 2;');
+		graph.markDirty([files.onlyA, files.widget]);
+		await graph.importModule(files.b);
+		await graph.importModule(files.onlyA);
+
+		expect(emittedByBuild).toEqual([[files.b, files.layout, files.widget], [files.onlyA]]);
+	});
+
 	it('serves a module at once after an edit to a file no server module reads', async () => {
 		const graph = await startGraph(files.a);
 

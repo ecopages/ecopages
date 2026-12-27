@@ -52,7 +52,7 @@ import { hasServerTemplate, MissingProductionServerModuleError } from '../../bui
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
-import { HttpError } from '../../errors/http-error.ts';
+import { toPageRenderError } from '../../errors/page-render-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
 import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
@@ -319,8 +319,8 @@ export type IntegrationRendererHooks = {
 	renderCustomElements?: (html: string) => Promise<string> | string;
 	/**
 	 * Optional wrapper around the route render, for scoping such as HMR ownership.
-	 * @remarks Core already wraps whatever this throws with `createRenderError('Error rendering page')`,
-	 * keeping the original error as `cause` and passing an `HttpError` or a `Response` through. Do not catch and re-wrap.
+	 * @remarks Core already wraps whatever this throws as `Error rendering page`, keeping the original error as `cause`
+	 * and passing an `HttpError` or a `Response` through. Do not catch and re-wrap.
 	 */
 	renderRoute?: <C>(
 		renderOptions: IntegrationRendererRenderOptions<C>,
@@ -768,22 +768,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			status: ctx.status ?? 200,
 			headers: this.buildHeaders('text/html; charset=utf-8', ctx.headers),
 		});
-	}
-
-	/**
-	 * What a failed render throws: an HttpError for an unexpected failure.
-	 * @param message - Error message
-	 * @param cause - Original error if available
-	 * @returns The cause itself when it answers the request, otherwise a 500 HttpError that keeps it as `cause`
-	 * @remarks An HttpError from a Page (for example NotFound from content lookup) must keep its status so the request
-	 * matcher can serve a 404 instead of a 500, and a Response, such as a redirect, is the answer.
-	 */
-	protected createRenderError(message: string, cause?: unknown): HttpError | Response {
-		if (cause instanceof HttpError || cause instanceof Response) {
-			return cause;
-		}
-		const errorMessage = cause instanceof Error ? `${message}: ${cause.message}` : message;
-		return HttpError.InternalServerError(errorMessage, { cause });
 	}
 
 	/**
@@ -1628,7 +1612,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			const body = await (this.integrationHooks.renderRoute?.(options, renderRoute) ?? renderRoute());
 			return await this.renderAssignedCustomElements(body, assignedRenderers);
 		} catch (error) {
-			throw this.createRenderError('Error rendering page', error);
+			throw toPageRenderError(error);
 		}
 	}
 

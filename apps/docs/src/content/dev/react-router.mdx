@@ -115,7 +115,7 @@ Scroll inside elements is separate, and needs `data-eco-persist="scroll"` and an
 
 ## Reload and errors
 
-`reloadCurrentPage` returns `false` while a navigation is active. Otherwise it navigates to the current URL as a `replace` without a view transition. HMR passes `moduleUrl`, so the page keeps the hot module instance instead of the document's version of it. `clearCache` invalidates the document and its redirect target in the shared navigation cache.
+`reloadCurrentPage` returns `false` while a navigation is active, and for `documentChanged`, since the router renders only what is inside `<body>`. Otherwise it navigates to the current URL as a `replace` without a view transition. HMR passes `moduleUrl`, so the page keeps the hot module instance instead of the document's version of it. `clearCache` invalidates the document and its redirect target in the shared navigation cache.
 
 An edit to a component module never gets here: React Fast Refresh applies it to the root in place. Only its fallback, for a module that does not export only components, is the Page update ([React](/dev/react#fast-refresh)). There is no server-markup tracking as in browser-router, since React reconciles the new tree and keeps state by position and type.
 

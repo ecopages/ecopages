@@ -57,6 +57,11 @@ export type EcoReloadRequest = {
 	 * cached layouts or route-local module instances.
 	 */
 	clearCache?: boolean;
+	/**
+	 * Whether the document around the page changed too, as after an edit to the Html template in development. A runtime
+	 * that renders only the page returns `false`, and the document loads again.
+	 */
+	documentChanged?: boolean;
 	source?: EcoNavigationOwner;
 };
 

@@ -63,11 +63,13 @@ export function registerIslands(id: string, exports: ClientExports): void {
  * @remarks
  * The default of a CommonJS module is its `exports` or, when that says it was an ES module, the `default` in it. A
  * bundler and a runtime tell the two apart by other rules, and both may miss some of its names, such as a part that
- * hangs on the component a module's `exports` is.
+ * hangs on the component a module's `exports` is. A module without a default is no CommonJS module and is read as it
+ * is: React reads one per component of a page, and a component library has hundreds of exports to copy.
  */
 function readClientModule(id: string): ClientExports | undefined {
 	const exports = modules.get(id);
 	if (!exports) return islands.get(id);
+	if (!('default' in exports)) return exports;
 	const main = exports.default as (ClientExports & { __esModule?: boolean }) | undefined;
 	return { ...main, ...exports, default: main?.__esModule ? main.default : main };
 }

@@ -17,6 +17,7 @@ async function run(
 	const pipeline = new ApiRequestPipeline({
 		getRenderContext: () => ({ render: vi.fn() }) as unknown as RenderContext,
 		getCacheService: () => null,
+		renderPageFailure: async () => new Response(null, { status: 500 }),
 		csrf,
 	});
 	const response = await pipeline.execute(
@@ -154,6 +155,7 @@ describe('default request origin policy', () => {
 		const pipeline = new ApiRequestPipeline({
 			getRenderContext: () => ({ render: vi.fn() }) as unknown as RenderContext,
 			getCacheService: () => null,
+			renderPageFailure: async () => new Response(null, { status: 500 }),
 		});
 		const send = (headers: Record<string, string>) =>
 			pipeline.tryHandle(

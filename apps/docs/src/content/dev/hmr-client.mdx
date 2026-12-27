@@ -55,7 +55,7 @@ HMR is not turned off instead. Scripts would then be bundled one by one, each wi
 | --- | --- |
 | `update` | Applies one module in place ([below](#applying-a-module-update)). |
 | `css-update` | Refetches one stylesheet ([below](#refreshing-a-stylesheet)). |
-| `layout-update` | Soft reload with `clearCache: true`: it fetches the current URL and takes the Page module from that document. If no runtime handles it, a recovery reload. |
+| `layout-update` | Soft reload with `clearCache: true`: it fetches the current URL and takes the Page module from that document. An edit to an include sets `documentChanged`, which React Router declines, since it renders only the page. If no runtime handles it, a recovery reload, or with `documentChanged` a deliberate one. |
 | `reload` without a reason | A deliberate reload, which is not counted. |
 | `reload` with `reason: 'outdated-build'` | A recovery reload. Sent when a vendor rebuild changes a file of the previous build, and on connect to a page of another version. |
 | `reload` with `reason: 'missed-change'` | A recovery reload, for [a change the page could not hear of](#a-change-the-page-could-not-hear-of). |
@@ -89,6 +89,7 @@ An update can carry `fallback` events, which the server chose for the case where
 | Every handler declined | Fallback events | Reload: the page would keep a stale module it shows |
 | No handler, the active Page module | Fallback events | Soft reload with `clearCache: false` |
 | No handler, the document still loads | Fallback events | Reload: the module may be on its way at the old version |
+| No handler, another module, on an error page (`eco-dev-failed`) | Fallback events | Reload: the request may have failed on the module |
 | No handler, another module | Fallback events | Import it, so a tab does not reload for a module it does not show |
 | No handler, not a dev-transform URL | Fallback events | Reload |
 

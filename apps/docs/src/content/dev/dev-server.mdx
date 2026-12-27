@@ -109,6 +109,7 @@ sequenceDiagram
 - **Integration plugins.** The Integration that claims a module through its `DevTransformBundleContributor` adds its own plugins, such as the MDX loader or [React's Fast Refresh transform](/dev/react#fast-refresh). A plugin that reads another file gets the server's file access and must read through `authorize`.
 - **Variants.** An `eco-variant` query asks for another compiled form of the same file, which is cached and served apart. React uses it for the boundary form of a module that other graphs share ([Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree)).
 - **Stylesheets.** One imported with a binding is not bundled. `compileStylesheetModule` answers with the module server builds and browser bundles also give ([Stylesheet imports](/dev/build-pipeline#stylesheet-imports)).
+- **Server-only exports.** The compile sets `serverOnlyExportGuard: false`, since refresh code reads every export of a module. A server-only export then throws when the browser calls it, where a production build fails ([Browser code](/dev/integrations-foreign-children)).
 
 ### When a compile is current
 

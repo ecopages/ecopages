@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Locator, type Page, type TestType } from '@playwright/test';
 import { collectReports } from '../../../e2e/utils/client-reports.ts';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
+import { assertRadiantCounterInteractivity } from './counters.ts';
 import { getPageTestId, getPrimaryLinkTestId, getRouteLinkTestId } from '../src/data/primary-links';
 
 export type StreamingTestOptions = {
@@ -36,6 +37,7 @@ export const streamingDemos: readonly StreamingDemo[] = [
 		parts: ['forecast', 'tides'],
 		interact: async (page) => {
 			const forecast = page.getByTestId('stream-forecast');
+			await expect(forecast.locator('[data-kita-counter="ready"]')).toBeVisible();
 			await forecast.locator('[data-kita-inc]').click();
 			await expect(forecast.locator('[data-kita-value]')).toHaveText('1');
 		},
@@ -55,9 +57,9 @@ export const streamingDemos: readonly StreamingDemo[] = [
 		parts: ['inventory', 'prices'],
 		failingParts: ['prices'],
 		interact: async (page) => {
-			const inventory = page.getByTestId('stream-inventory');
-			await inventory.locator('[data-radiant-inc]').click();
-			await expect(inventory.locator('[data-radiant-value]')).toHaveText('1');
+			await assertRadiantCounterInteractivity(
+				page.getByTestId('stream-inventory').locator('radiant-counter[data-radiant-counter]'),
+			);
 		},
 	},
 	{

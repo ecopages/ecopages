@@ -314,14 +314,25 @@ describe('removeServerOnlyCode', () => {
 	);
 
 	it.each([
-		"import './setup.server';",
-		"await import('./setup.server');",
-		"void import('./setup.server');",
-		"require('./setup.server');",
-	])('removes the server-only side effect %s', (load) => {
+		["import './setup.server';", ''],
+		["await import('./setup.server');", 'await Promise.resolve({});'],
+		["void import('./setup.server');", 'void Promise.resolve({});'],
+		["require('./setup.server');", '({});'],
+		["if (typeof window === 'undefined') require('./setup.server');", "if (typeof window === 'undefined') ({});"],
+		["isServer && import('./setup.server');", 'isServer && Promise.resolve({});'],
+		["isServer && (await import('./setup.server'));", 'isServer && (await Promise.resolve({}));'],
+		["isServer ? require('./setup.server') : start();", 'isServer ? ({}) : start();'],
+		["try { await import('./setup.server'); } catch {}", 'try { await Promise.resolve({}); } catch {}'],
+	])('loads no server-only module for its side effect in %s', (load, left) => {
 		const { transformed } = transform(`${load}\nexport const format = (post) => post.title;`);
 
-		expect(transformed).toBe('\nexport const format = (post) => post.title;');
+		expect(transformed).toBe(`${left}\nexport const format = (post) => post.title;`);
+	});
+
+	it('replaces a function that only loads a server-only module, since it would do nothing', () => {
+		const { transformed } = transform("export async function seed() { await import('./seed.server'); }");
+
+		expect(transformed).toBe(`export const seed = ${createServerOnlyExport('seed')};`);
 	});
 
 	it('fails when a statement uses what a server-only import() gives', () => {

@@ -61,7 +61,7 @@ const TRANSPARENT_EXPRESSION_TYPES = new Set([
 ]);
 
 /** Returns the expression inside parentheses and type-only wrappers such as `as const` and `satisfies`. */
-function unwrapExpression(node: any): any {
+export function unwrapExpression(node: any): any {
 	let current = node;
 	while (current && TRANSPARENT_EXPRESSION_TYPES.has(current.type)) current = current.expression;
 	return current;

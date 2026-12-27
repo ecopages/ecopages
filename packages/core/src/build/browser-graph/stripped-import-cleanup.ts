@@ -4,11 +4,13 @@
  */
 
 import type { SourceEdit } from './source-edits.ts';
+import { walkAstNodes } from './ast-walk.ts';
 import { checkPotentialClientRoot } from './reachability-client-roots.ts';
 import { getExportedName, isExplicitlyRequestedExport } from './reachability-export-names.ts';
 import type { RequestedExports } from './reachability-export-names.ts';
 import { collectLexicalDeclarations, walkScopedReferences } from './scope-walk.ts';
 import { createServerOnlyExport } from './server-only-export.ts';
+import { unwrapExpression } from './server-only-page-options.ts';
 
 export type StrippedImportCleanupInput = {
 	program: any;
@@ -43,12 +45,11 @@ type TopLevelUnit = {
 	keptReferences: Map<string, any>;
 	/** Every free name the statement references, including inside the stripped subtrees. */
 	allReferences: Set<string>;
-	/** The first removed `import()` or `require()` outside the stripped subtrees. */
+	/** The first removed `import()` or `require()` that is not only an effect of loading the module, outside the stripped subtrees. */
 	strippedCall?: any;
-	/** Whether the statement is that call alone, which loads a module for its side effects as `import 'x'` does. */
-	isBareImport: boolean;
 };
 
+const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 const DECLARATION_TYPES = new Set(['VariableDeclaration', 'FunctionDeclaration', 'ClassDeclaration']);
 
 function isBrowserExport(name: string, input: StrippedImportCleanupInput): boolean {
@@ -90,16 +91,39 @@ function classifyStatement(
 	return { kind: 'statement', isRoot: true, rootReferences: [] };
 }
 
-/** The call in `import('x');`, `await import('x');` and `void import('x');`, or whatever else a statement holds. */
-function getLoneExpression(statement: any): unknown {
-	let expression = statement.type === 'ExpressionStatement' ? statement.expression : undefined;
-	while (
-		expression?.type === 'AwaitExpression' ||
-		(expression?.type === 'UnaryExpression' && expression.operator === 'void')
-	) {
-		expression = expression.argument;
+/** Adds the parts of an expression statement whose value nothing uses, such as `import('x')` in `await import('x');`. */
+function addUnusedExpressions(value: any, unused: Set<unknown>): void {
+	const expression = unwrapExpression(value);
+	switch (expression.type) {
+		case 'AwaitExpression':
+			return addUnusedExpressions(expression.argument, unused);
+		case 'LogicalExpression':
+			return addUnusedExpressions(expression.right, unused);
+		case 'ConditionalExpression':
+			addUnusedExpressions(expression.consequent, unused);
+			return addUnusedExpressions(expression.alternate, unused);
+		case 'UnaryExpression':
+			if (expression.operator === 'void') addUnusedExpressions(expression.argument, unused);
+			return;
+		default:
+			unused.add(expression);
 	}
-	return expression;
+}
+
+/**
+ * The expressions a statement evaluates only for their effect while its module loads.
+ *
+ * @remarks
+ * It leaves out function bodies: a function that loads a server-only module does nothing without it, so its call must
+ * fail instead.
+ */
+function collectLoadEffects(statement: any): Set<unknown> {
+	const unused = new Set<unknown>();
+	walkAstNodes(statement, (node) => {
+		if (node.type === 'ExpressionStatement') addUnusedExpressions(node.expression, unused);
+		return FUNCTION_TYPES.has(node.type);
+	});
+	return unused;
 }
 
 function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevelUnit {
@@ -108,6 +132,7 @@ function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevel
 	const keptReferences = new Map<string, any>();
 	const allReferences = new Set<string>();
 	let strippedCall: any;
+	let loadEffects: Set<unknown> | undefined;
 
 	walkScopedReferences(statement, { onReference: (name) => allReferences.add(name) });
 	walkScopedReferences(statement, {
@@ -116,7 +141,10 @@ function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevel
 		},
 		onNode: (node) => {
 			if (input.strippedNodes.has(node)) return true;
-			if (input.strippedCalls.has(node)) strippedCall ??= node;
+			if (!strippedCall && input.strippedCalls.has(node)) {
+				loadEffects ??= collectLoadEffects(statement);
+				if (!loadEffects.has(node)) strippedCall = node;
+			}
 			return false;
 		},
 	});
@@ -127,7 +155,6 @@ function createUnit(statement: any, input: StrippedImportCleanupInput): TopLevel
 		keptReferences,
 		allReferences,
 		strippedCall,
-		isBareImport: strippedCall !== undefined && getLoneExpression(statement) === strippedCall,
 		...classifyStatement(statement, names, input),
 	};
 }
@@ -161,8 +188,8 @@ function collectNeededUnits(
 }
 
 /**
- * Collects the statements to remove: server-only imports for side effects, the declarations only removed code needed, and every declaration the
- * browser module does not need that uses a stripped binding or a removed declaration.
+ * Collects the declarations to remove: those only removed code needed, and every declaration the browser module does
+ * not need that uses a stripped binding or a removed declaration.
  */
 function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanupInput): Set<TopLevelUnit> {
 	const neededBefore = collectNeededUnits(units, (unit) => unit.allReferences);
@@ -170,10 +197,7 @@ function collectRemovedUnits(units: TopLevelUnit[], input: StrippedImportCleanup
 	const candidates = units.filter(
 		(unit) => (unit.kind === 'declaration' || unit.kind === 'exported-declaration') && !neededAfter.has(unit),
 	);
-	const removed = new Set([
-		...units.filter((unit) => unit.isBareImport),
-		...candidates.filter((unit) => unit.kind === 'declaration' && neededBefore.has(unit)),
-	]);
+	const removed = new Set(candidates.filter((unit) => unit.kind === 'declaration' && neededBefore.has(unit)));
 	const removedNames = new Set([...removed].flatMap((unit) => [...unit.names]));
 
 	let changed = true;
@@ -254,7 +278,8 @@ function assertNoStrippedBindingReferences(
  *
  * A declaration that is not needed is removed when only removed code used it, or when it uses a
  * stripped binding, a server-only `import()` or `require()`, or another removed declaration; the check
- * repeats until nothing else changes. A statement that is only such a call is removed like `import 'x'`.
+ * repeats until nothing else changes. At the top level, such a call whose result nothing uses, as in
+ * `if (isServer) import('x')`, loads a module for its side effects and leaves an empty object or promise.
  * Removal ignores side effects of the declaration's initializer, so code that must run in the
  * browser belongs in a statement of its own. An exported name keeps its binding, a function that throws
  * ({@link createServerOnlyExport}). An import only removed code used is removed too, so its module stays out of the

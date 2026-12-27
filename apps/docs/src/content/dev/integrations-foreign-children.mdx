@@ -179,7 +179,7 @@ It throws when browser code needs a server-only import, naming the binding and w
 - a top-level call of a function in `clientRootCallees`, which React sets to `dynamic` and Solid to `lazy`;
 - an `export * from`.
 
-`requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them. Without the option, and for the other exports of a module with client roots, a named export that needs a server-only import becomes a function that throws when it is called (`createServerOnlyExport`), since the module cannot tell whether browser code uses it. The bundler can: once it has dropped what nothing uses, a browser build fails and names such an export if code still reads it (`server-only-export-guard-plugin.ts`). One that an entry, a dynamic `import()` or a namespace object only passes on is left to throw when it is called.
+`requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them. Without the option, and for the other exports of a module with client roots, a named export that needs a server-only import becomes a function that throws when it is called (`createServerOnlyExport`), since the module cannot tell whether browser code uses it. The bundler can: once it has dropped what nothing uses, a production build fails and names such an export if code still reads it (`server-only-export-guard-plugin.ts`). One that an entry, a dynamic `import()` or a namespace object only passes on is left to throw when it is called.
 
 ### Foreign Components in browser modules
 

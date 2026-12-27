@@ -185,7 +185,7 @@ test('collectModuleSpecifiers reads past a generic arrow function', () => {
  * Inside the repository an import resolves through the source manifest, so only an install from npm fails on a subpath
  * the published manifest lacks.
  */
-test('every subpath a published package uses of another is one that the other publishes', () => {
+test('every subpath a published package imports or resolves of another is one that the other publishes', () => {
 	const packages = findPublishablePackageDirs(path.resolve(import.meta.dirname, '../packages')).map((packageDir) => ({
 		packageDir,
 		manifest: readJsonFile<PackageManifest>(path.join(packageDir, 'package.json')),

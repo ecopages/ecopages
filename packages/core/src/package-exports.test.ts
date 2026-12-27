@@ -54,6 +54,7 @@ describe('@ecopages/core package exports', () => {
 			[await import('./internal/server.ts'), await import('./integration.ts')],
 			[await import('./internal/build.ts'), await import('./build.ts')],
 			[await import('./internal/build.ts'), await import('./integration/browser-graph.ts')],
+			[await import('./internal/build.ts'), await import('./processor.ts')],
 		];
 
 		for (const [internal, open] of entries) {

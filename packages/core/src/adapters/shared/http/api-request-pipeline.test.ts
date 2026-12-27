@@ -26,6 +26,7 @@ function createPipeline(maxRequestBodySize?: number) {
 				render: vi.fn(),
 			}) as unknown as RenderContext,
 		getCacheService: () => null,
+		renderPageFailure: async () => new Response(null, { status: 500 }),
 		...(maxRequestBodySize === undefined ? {} : { getMaxRequestBodySize: () => maxRequestBodySize }),
 	});
 }

@@ -9,6 +9,7 @@ import type { AssetResolver } from '../assets/asset-processing-service/asset-res
 import type { IHmrManager } from '../types/contracts.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { HttpError } from '../errors/http-error.ts';
+import { PageRenderError } from '../errors/page-render-error.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoComponent, HtmlTemplateProps, IntegrationRendererRenderOptions } from '../types/contracts.ts';
 import {
@@ -140,8 +141,8 @@ describe('HtmlPageRenderer', () => {
 
 		const wrapped = await renderer.renderRouteBody(routeOptions).catch((error: unknown) => error);
 
-		expect(wrapped).toBeInstanceOf(HttpError);
-		expect(wrapped).toMatchObject({ status: 500, message: 'Error rendering page: shell failed', cause: failure });
+		expect(wrapped).toBeInstanceOf(PageRenderError);
+		expect(wrapped).toMatchObject({ message: 'Error rendering page: shell failed', cause: failure });
 		await expect(renderPage(renderer, file, throwingShell(notFound))).rejects.toBe(notFound);
 	});
 

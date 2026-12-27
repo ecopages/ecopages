@@ -6,6 +6,7 @@ import { eco, type EcoComponent, type HtmlTemplateProps } from '../../index.ts';
 import type { InternalIntegrationRendererRenderOptions } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/contracts.ts';
 import { HttpError } from '../../errors/http-error.ts';
+import { PageRenderError } from '../../errors/page-render-error.ts';
 import { StringMarkupRenderer } from './string-markup-renderer.ts';
 import { testAssetService } from './integration-renderer.test-fixtures.ts';
 import {
@@ -149,10 +150,8 @@ describe('StringMarkupRenderer', () => {
 			})
 			.catch((error: unknown) => error);
 
-		expect(failure instanceof HttpError).toBe(true);
-		expect((failure as HttpError).status).toBe(500);
-		expect((failure as HttpError).cause).toBe(original);
-		expect(((failure as HttpError).cause as Error).stack).toContain('Page failed to render');
+		expect(failure).toBeInstanceOf(PageRenderError);
+		expect((failure as PageRenderError).cause).toBe(original);
 	});
 
 	it('should preserve HttpError.NotFound thrown during page render', async () => {

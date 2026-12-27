@@ -226,6 +226,7 @@ describe('request.signal over the Node server', () => {
 			const pipeline = new ApiRequestPipeline({
 				getRenderContext: () => ({}) as RenderContext,
 				getCacheService: () => null,
+				renderPageFailure: async () => new Response(null, { status: 500 }),
 			});
 			const routes = compileApiRoutes([
 				{ path: '/', method: 'GET', middleware: [async (_context, next) => next()], handler },
@@ -307,6 +308,7 @@ describe('a Page whose visitor leaves', () => {
 		const pipeline = new ApiRequestPipeline({
 			getRenderContext: () => ({}) as RenderContext,
 			getCacheService: () => null,
+			renderPageFailure: async () => new Response(null, { status: 500 }),
 		});
 		const match = {
 			requestedPathname: '/report',

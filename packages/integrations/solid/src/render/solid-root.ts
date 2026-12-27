@@ -4,9 +4,11 @@ import {
 	findLostInJson,
 	type IntegrationRuntimeContext,
 	isDevelopmentRuntime,
+	resolveBrowserImport,
 } from '@ecopages/core/integration';
 import { createComponent, NoHydration } from '@solidjs/web';
 import { renderPart } from '../compose-view.ts';
+import { createLazyModules, type LazyModules } from './lazy-modules.ts';
 import { isRootOfDocument, resolveRootModuleUrl } from '../root/root-assets.ts';
 import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
 import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
@@ -22,6 +24,8 @@ export type PreparedView = {
 	open: string;
 	close: string;
 	hydrates: boolean;
+	/** Only for a root: a view the browser never renders loads no module there. */
+	lazy?: LazyModules;
 	/** Whether the root element is an Island Host. */
 	isIsland?: true;
 };
@@ -58,6 +62,9 @@ function readServerChildren({ props, children }: ComponentRenderInput): string |
 	return value === undefined || value === null ? undefined : String(value);
 }
 
+const lazyModulesOf = (app: AppConfig, options: { preload: boolean }): LazyModules =>
+	createLazyModules((id) => resolveBrowserImport(app, id), options);
+
 /** A view the browser never renders. */
 function prepareStatic(input: ComponentRenderInput): PreparedView {
 	const children = readServerChildren(input);
@@ -72,7 +79,11 @@ function prepareStatic(input: ComponentRenderInput): PreparedView {
 }
 
 /** A Component another Integration rendered around: its children come as HTML, and the browser keeps them. */
-function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'payload'>): PreparedView {
+function prepareIsland(
+	app: AppConfig,
+	input: ComponentRenderInput,
+	root: Omit<Root, 'kind' | 'payload'>,
+): PreparedView {
 	const { children: _, ...props } = input.props;
 	const children = readServerChildren(input);
 	const hasChildren = children !== undefined;
@@ -82,6 +93,7 @@ function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'p
 	return {
 		isIsland: true,
 		hydrates: true,
+		lazy: lazyModulesOf(app, { preload: typeof island !== 'object' }),
 		view: () => renderPart({ component: input.component, props }, readChildren),
 		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
 	};
@@ -105,7 +117,7 @@ async function prepareComponent(
 	const { children: _, ...props } = input.props;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (component.config?.island || isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
-	return moduleUrl ? prepareIsland(input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
+	return moduleUrl ? prepareIsland(app, input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
 }
 
 /**
@@ -136,6 +148,7 @@ export async function prepareView(
 	assertPropsReachBrowser(component, payload);
 	return {
 		hydrates: true,
+		lazy: lazyModulesOf(app, { preload: true }),
 		view: () => renderPart({ component: input.component, props: input.props }),
 		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }),
 	};

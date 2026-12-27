@@ -127,13 +127,13 @@ const createHooks = (
 
 	return {
 		renderComponent: async (input) => {
-			const { view, renderId, hydrates, open, close, isIsland } = await prepare(input);
+			const { view, renderId, hydrates, lazy, open, close, isIsland } = await prepare(input);
 			const componentInstanceId = input.integrationContext?.componentInstanceId;
-			const html = await renderFinished({ view, renderId, hydrates, delivery: input.delivery });
+			const html = await renderFinished({ view, renderId, hydrates, lazy, delivery: input.delivery });
 			if (input.documentPart === 'page') assertLeavesDocumentToHtml(html, getPageFiles(input.component));
 			return {
 				...RESULT,
-				html: `${open}${html}${close}`,
+				html: `${open}${html}${close}${lazy?.links() ?? ''}`,
 				...(isIsland &&
 					componentInstanceId && {
 						rootAttributes: buildIslandHostAttributes({
@@ -144,10 +144,10 @@ const createHooks = (
 			};
 		},
 		streamComponent: async (input, delivery) => {
-			const { view, renderId, hydrates, open, close } = await prepare({ ...input, delivery });
+			const { view, renderId, hydrates, lazy, open, close } = await prepare({ ...input, delivery });
 			const isDocument = input.documentPart === 'html';
-			const { shell, frames } = await streamView({ view, renderId, hydrates, delivery, isDocument });
-			const result = { ...RESULT, shell: `${open}${shell}${close}`, frames };
+			const { shell, frames } = await streamView({ view, renderId, hydrates, lazy, delivery, isDocument });
+			const result = { ...RESULT, shell: `${open}${shell}${close}${lazy?.links() ?? ''}`, frames };
 			if (input.documentPart !== 'page') return result;
 			const files = getPageFiles(input.component);
 			assertLeavesDocumentToHtml(shell, files);

@@ -114,6 +114,7 @@ async function loadMdx(plugin: EcoBuildPlugin, filePath: string): Promise<string
 		transform() {},
 		onEnd() {},
 		addWatchFile() {},
+		exposeImport: async () => {},
 		resolve: async () => undefined,
 	});
 	if (!load) throw new Error('Expected the MDX loader plugin to register an onLoad callback.');
@@ -133,6 +134,7 @@ function getMdxLoaderFilter(plugin: EcoBuildPlugin): RegExp {
 		transform() {},
 		onEnd() {},
 		addWatchFile() {},
+		exposeImport: async () => {},
 		resolve: async () => undefined,
 	});
 

@@ -97,6 +97,7 @@ export class RolldownBuildAdapter implements BuildAdapter {
 					options.entrypoints,
 					options.naming,
 					options.writeToDisk === false,
+					records.exposed.imports,
 				),
 				warnings,
 			};

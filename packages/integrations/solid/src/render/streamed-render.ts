@@ -106,7 +106,7 @@ class SolidOutput {
  * @throws What failed outside every boundary before the shell was ready, or the reason of the disconnect.
  */
 export async function streamView(input: SolidStreamInput): Promise<StreamedRender> {
-	const { view, renderId, delivery } = input;
+	const { view, renderId, lazy, delivery } = input;
 	delivery.clientSignal?.throwIfAborted();
 	const { signal, abort, stop } = watchDelivery(delivery);
 	return new Promise((resolve, reject) => {
@@ -160,6 +160,10 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 		renderToStream(markFragments(guarded, output.fragmentMarks), {
 			renderId,
 			nonce: delivery.nonce,
+			...lazy?.options((error) => {
+				if (hasShell) delivery.onError(error, { retriesInBrowser: false });
+				else fail(error);
+			}),
 			signal,
 			onError,
 			onCompleteShell: ({ write }) => write(output.mark),

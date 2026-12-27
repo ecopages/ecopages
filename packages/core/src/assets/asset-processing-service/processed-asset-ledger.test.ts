@@ -27,6 +27,19 @@ function createAsset(rootDir: string): ProcessedAsset {
 }
 
 describe('ProcessedAssetLedger', () => {
+	it('restores the browser files of imports, and forgets them with the browser build', () => {
+		const browserImport = { url: '/assets/panel.js', imports: ['/assets/shared.js'] };
+		const built = ledgerAt(buildRoot);
+		built.recordBrowserImport('src/a.tsx?import=./panel', browserImport);
+		const deployed = ledgerAt(deployRoot);
+
+		deployed.restore(JSON.parse(JSON.stringify(built.serialize())));
+
+		expect(deployed.lookupBrowserImport('src/a.tsx?import=./panel')).toEqual(browserImport);
+		built.clearBuildOutputs();
+		expect(built.lookupBrowserImport('src/a.tsx?import=./panel')).toBeUndefined();
+	});
+
 	it('finds a recorded dependency after the app root moves', () => {
 		const built = ledgerAt(buildRoot);
 		built.record(createDependency(buildRoot), createAsset(buildRoot));

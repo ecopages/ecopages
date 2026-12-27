@@ -1,15 +1,16 @@
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { SourceMap } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './compiler-plugins.ts';
+import { createLazyImportPlugin, createServerOnlyCodePlugin, createSolidCompilerPlugin } from './compiler-plugins.ts';
 
 type Transformed = { code: string; map?: unknown };
 type Transform = (code: string, id: string) => Promise<Transformed | string | undefined>;
 
 /** Runs the transform a plugin registers, for the ids its filter takes. */
-function transformOf(plugin: EcoBuildPlugin): Transform {
+function transformOf(plugin: EcoBuildPlugin, builder: object = {}): Transform {
 	const transforms: Transform[] = [];
 	void plugin.setup({
+		...builder,
 		transform: ({ filter, exclude }: { filter: RegExp; exclude?: RegExp }, callback: Transform) => {
 			transforms.push(async (code, id) =>
 				filter.test(id) && !exclude?.test(id) ? callback(code, id) : undefined,
@@ -72,5 +73,19 @@ describe('Solid compiler plugins', () => {
 		const column = code.split('\n')[line]!.indexOf('markHere');
 		const payload = typeof map === 'string' ? JSON.parse(map) : JSON.parse(JSON.stringify(map));
 		expect(new SourceMap(payload).findEntry(line, column)).toMatchObject({ originalLine: 4 });
+	});
+
+	it('exposes each import of lazy it can read to the browser build, also from a module without JSX and from a package', async () => {
+		const exposed: string[] = [];
+		const transform = transformOf(createLazyImportPlugin(), {
+			exposeImport: async (specifier: string) => void exposed.push(specifier),
+		});
+
+		await transform(
+			"import { lazy } from 'solid-js';\nlazy(() => import('./a'));\nlazy(load);\nlazy(() => import('./b'));",
+			'/app/node_modules/pkg/routes.js',
+		);
+
+		expect(exposed).toEqual(['./a', './b']);
 	});
 });

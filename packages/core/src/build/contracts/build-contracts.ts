@@ -69,6 +69,15 @@ export interface BuildSuccess {
 	entryOutputs: Record<string, string>;
 	/** All emitted chunks keyed by absolute output path; local external edges remain leaves. */
 	outputGraph: Record<string, BuildChunk>;
+	/** Each import a plugin exposed, with the output of the module it loads; see {@link BuildOptions.exposedImports}. */
+	exposedImports?: ExposedImportOutput[];
+}
+
+/** An `import(specifier)` in the module `importer`, and the absolute path of the file it loads. */
+export interface ExposedImportOutput {
+	importer: string;
+	specifier: string;
+	output: string;
 }
 
 /** The result of a build that failed: it emitted nothing and says why. */
@@ -245,6 +254,15 @@ export interface BuildOptions {
 	 * `minSize` source bytes. Development vendor builds leave this option unset.
 	 */
 	packageChunks?: { minSize: number };
+	/**
+	 * Lets the plugins give the module of an `import()` an output of its own with `build.exposeImport`. Browser builds
+	 * with code splitting only; defaults to `false`.
+	 *
+	 * @remarks
+	 * Such a module still loads on demand: it does not count as an entry for `packageChunks` or for the stylesheets an
+	 * entry must deliver.
+	 */
+	exposedImports?: boolean;
 }
 
 /**

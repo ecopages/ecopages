@@ -628,7 +628,7 @@ function validatePackedFiles(distDir: string): void {
 }
 
 /**
- * Collects statically named module dependencies from emitted JavaScript.
+ * Collects statically named module dependencies of a source, a declaration file or emitted JavaScript.
  *
  * @remarks
  * Parsing with TypeScript ignores import-like text inside comments and generated source strings. It
@@ -637,7 +637,8 @@ function validatePackedFiles(distDir: string): void {
  */
 function collectModuleSpecifiers(file: string, source: string): string[] {
 	const specifiers = new Set<string>();
-	using parsed = compiler.createSourceFile(file, source, { scriptKind: ScriptKind.JS });
+	const scriptKind = tsSourceExtensions.has(path.extname(file)) ? ScriptKind.TSX : ScriptKind.JS;
+	using parsed = compiler.createSourceFile(file, source, { scriptKind });
 	const collectSpecifiers = (node: Node): void => {
 		if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier) {
 			if (isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
@@ -660,6 +661,57 @@ export function findUnresolvedRelativeImports(file: string, source: string, pack
 		if (!packed.has(target)) unresolved.add(target);
 	}
 	return [...unresolved];
+}
+
+/**
+ * The specifiers each publishable package exports once it is built, by package name.
+ */
+export function readPublishedSpecifiers(): Map<string, ReadonlySet<string>> {
+	return new Map(
+		findPublishablePackageDirs(packagesRoot).map((packageDir) => {
+			const manifest = readJsonFile<PackageManifest>(path.join(packageDir, 'package.json'));
+			const { exports } = createDistManifest(manifest, manifest.version ?? '0.0.0');
+			const subpaths = isRecord(exports) && !isConditionalExportObject(exports) ? Object.keys(exports) : ['.'];
+			return [manifest.name, new Set(subpaths.map((subpath) => path.posix.join(manifest.name, subpath)))];
+		}),
+	);
+}
+
+/**
+ * Lists the imports of a published package that its published `exports` do not have.
+ *
+ * @remarks
+ * Inside the repository such an import resolves through the source manifest, so only an install from npm fails.
+ */
+export function findUnpublishedImports(
+	file: string,
+	source: string,
+	published: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+	return collectModuleSpecifiers(file, source).filter((specifier) => {
+		const packageName = specifier.split('/', 2).join('/');
+		return published.get(packageName)?.has(specifier) === false;
+	});
+}
+
+/**
+ * Fails the build when a packed file imports a subpath that another package does not publish.
+ */
+function validatePublishedImports(distDir: string): void {
+	const published = readPublishedSpecifiers();
+	const offenders = readdirSync(distDir, { recursive: true, encoding: 'utf8' })
+		.map(toPosix)
+		.filter((file) => /\.[cm]?js$|\.d\.ts$/.test(file))
+		.flatMap((file) =>
+			findUnpublishedImports(file, readFileSync(path.join(distDir, file), 'utf-8'), published).map(
+				(specifier) => `${file} imports ${specifier}`,
+			),
+		);
+	if (offenders.length > 0) {
+		throw new Error(
+			`${toPosix(path.relative(repoRoot, distDir))} would publish imports its packages do not export: ${offenders.join('; ')}.`,
+		);
+	}
 }
 
 /**
@@ -891,19 +943,8 @@ function transpileJavaScriptSource(sourceFile: string, source: string, compilerO
  * through the changesets `fixed` group, so the consuming package version is the
  * dependency version.
  */
-/**
- * Drops `./internal/*` subpaths, which only workspace packages and tests may import.
- */
-function omitInternalExports(exportsField: unknown): unknown {
-	if (!isRecord(exportsField) || isConditionalExportObject(exportsField)) {
-		return exportsField;
-	}
-
-	return Object.fromEntries(Object.entries(exportsField).filter(([key]) => !key.startsWith('./internal/')));
-}
-
 export function createDistManifest(manifest: PackageManifest, version: string): PackageManifest {
-	const rewrittenExports = normalizeExportTarget(rewriteExportMap(omitInternalExports(manifest.exports)));
+	const rewrittenExports = normalizeExportTarget(rewriteExportMap(manifest.exports));
 	const distManifest: PackageManifest = {
 		...manifest,
 		version,
@@ -1051,6 +1092,7 @@ async function buildPackage(packageDir: string): Promise<void> {
 	validateDistManifest(distManifest, distDir);
 	writeTextFile(path.join(distDir, 'package.json'), `${JSON.stringify(distManifest, null, 2)}\n`);
 	validatePackedFiles(distDir);
+	validatePublishedImports(distDir);
 	validateNoTestRunnerImports(distDir);
 	validateNoFixtures(distDir);
 

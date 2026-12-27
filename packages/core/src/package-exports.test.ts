@@ -48,6 +48,19 @@ describe('@ecopages/core package exports', () => {
 		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
 	});
 
+	it('exports an internal helper from its internal entry only', async () => {
+		const entries = [
+			[await import('./internal/client.ts'), await import('./client.ts')],
+			[await import('./internal/server.ts'), await import('./integration.ts')],
+			[await import('./internal/build.ts'), await import('./build.ts')],
+			[await import('./internal/build.ts'), await import('./integration/browser-graph.ts')],
+		];
+
+		for (const [internal, open] of entries) {
+			expect(Object.keys(internal).filter((name) => name in open)).toEqual([]);
+		}
+	});
+
 	it('publishes no way to run dev outside ecopages dev', () => {
 		expect(corePackage.exports).not.toHaveProperty('./dev-server');
 	});

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'vitest';
 import {
 	createDistManifest,
 	findDeclarationClashes,
 	findFixtureFiles,
 	findTestRunnerImports,
+	findUnpublishedImports,
 	findUnresolvedRelativeImports,
+	readPublishedSpecifiers,
 } from './build-npm-packages.ts';
+import { findPublishablePackageDirs } from './package-utils.ts';
 
 test('findUnresolvedRelativeImports reports relative targets missing from the tarball', () => {
 	const packed = new Set(['src/a.js', 'src/lib/b.js', 'src/lib/c.js', 'src/data.json']);
@@ -169,25 +174,42 @@ test('createDistManifest rewrites workspace ranges but preserves publish metadat
 	});
 });
 
-test('createDistManifest drops internal subpaths from the published exports', () => {
-	const distManifest = createDistManifest(
-		{
-			name: '@ecopages/example',
-			exports: {
-				'.': './src/index.ts',
-				'./config': './src/config/index.ts',
-				'./internal/finalize-config': './src/config/assembly/finalize-config.ts',
-			},
-		},
-		'1.2.3',
-	);
+test('findUnpublishedImports reports a subpath another package does not publish', () => {
+	const published = new Map([['@ecopages/example', new Set(['@ecopages/example', '@ecopages/example/build'])]]);
+	const source = [
+		`import { a } from '@ecopages/example';`,
+		`import type { B } from '@ecopages/example/build';`,
+		`import type { C } from '@ecopages/example/hidden';`,
+		`const lazy = () => import('@ecopages/example/lazy');`,
+		`import { d } from '@ecopages/private-package/anything';`,
+		"const generated = `import '@ecopages/example/generated';`;",
+	].join('\n');
 
-	const exportKeys = Object.keys(distManifest.exports as Record<string, unknown>);
-	assert.equal(exportKeys.includes('./config'), true);
-	assert.equal(
-		exportKeys.some((key) => key.startsWith('./internal/')),
-		false,
+	assert.deepEqual(findUnpublishedImports('src/a.ts', source, published), [
+		'@ecopages/example/hidden',
+		'@ecopages/example/lazy',
+	]);
+});
+
+test('every import between the published packages is one that the target publishes', () => {
+	const packagesRoot = path.resolve(import.meta.dirname, '../packages');
+	const published = readPublishedSpecifiers();
+	const sources = findPublishablePackageDirs(packagesRoot).flatMap((packageDir) =>
+		globSync('**/*.{ts,tsx,js}', { cwd: packageDir, exclude: ['**/node_modules', 'dist', '**/*.test.*'] }).map(
+			(file) => path.join(packageDir, file),
+		),
 	);
+	const offenders = sources.flatMap((file) => {
+		const source = readFileSync(file, 'utf8');
+		return source.includes('@ecopages/')
+			? findUnpublishedImports(file, source, published).map(
+					(specifier) => `${path.relative(packagesRoot, file)} imports ${specifier}`,
+				)
+			: [];
+	});
+
+	assert.ok(sources.length > 500);
+	assert.deepEqual(offenders, []);
 });
 
 test('createDistManifest keeps a stylesheet export as a path, with no types', () => {

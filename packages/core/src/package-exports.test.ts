@@ -1,9 +1,19 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
+import { path } from '@ecopages/file-system/path';
 import { describe, expect, it } from 'vitest';
 
 const corePackage = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
 	exports: Record<string, unknown>;
 };
+
+const sourceRoot = path.dirname(path.fromFileUrl(import.meta.url));
+
+/** An exported declaration whose TSDoc has `@internal`. */
+const INTERNAL_DECLARATION =
+	/\/\*\*(?:(?!\*\/)[^])*@internal(?:(?!\*\/)[^])*\*\/\s*export (?:async )?(?:const|let|function|class) (\w+)/g;
+
+/** Public on the server from `@ecopages/core/integration`, an entry browser code cannot import. */
+const SHARED_WITH_BROWSER_CODE = 'findLostInJson';
 
 describe('@ecopages/core package exports', () => {
 	it('publishes the selected role entries and runtime-loaded entries only', () => {
@@ -48,18 +58,31 @@ describe('@ecopages/core package exports', () => {
 		expect(integration.AssetFactory).toHaveProperty('createInlineScript');
 	});
 
-	it('exports an internal helper from its internal entry only', async () => {
-		const entries = [
-			[await import('./internal/client.ts'), await import('./client.ts')],
-			[await import('./internal/server.ts'), await import('./integration.ts')],
-			[await import('./internal/build.ts'), await import('./build.ts')],
-			[await import('./internal/build.ts'), await import('./integration/browser-graph.ts')],
-			[await import('./internal/build.ts'), await import('./processor.ts')],
-		];
+	it('exports no helper marked internal, or shared through an internal entry, from a public entry', async () => {
+		const shared = [
+			await import('./internal/build.ts'),
+			await import('./internal/client.ts'),
+			await import('./internal/server.ts'),
+		].flatMap(Object.keys);
+		const marked = globSync('**/*.ts', { cwd: sourceRoot }).flatMap((file) =>
+			[...readFileSync(path.join(sourceRoot, file), 'utf8').matchAll(INTERNAL_DECLARATION)].map(
+				(match) => match[1],
+			),
+		);
+		const open = [
+			await import('./index.ts'),
+			await import('./build.ts'),
+			await import('./client.ts'),
+			await import('./dev-client.ts'),
+			await import('./integration.ts'),
+			await import('./integration/browser-graph.ts'),
+			await import('./integration/build.ts'),
+			await import('./processor.ts'),
+		].flatMap(Object.keys);
 
-		for (const [internal, open] of entries) {
-			expect(Object.keys(internal).filter((name) => name in open)).toEqual([]);
-		}
+		expect(marked).toContain('placeLazyTriggers');
+		expect(open.filter((name) => marked.includes(name))).toEqual([]);
+		expect(open.filter((name) => shared.includes(name))).toEqual([SHARED_WITH_BROWSER_CODE]);
 	});
 
 	it('publishes no way to run dev outside ecopages dev', () => {

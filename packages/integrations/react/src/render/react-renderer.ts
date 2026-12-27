@@ -33,11 +33,10 @@ import {
 } from '@ecopages/core/integration';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
-import { EARLY_CLICKS_ATTRIBUTE } from '@ecopages/core/internal/server';
+import { EARLY_CLICKS_ATTRIBUTE, placeLazyTriggers } from '@ecopages/core/internal/server';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,
-	placeLazyTriggers,
 	requireAppRuntime,
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';

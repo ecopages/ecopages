@@ -1,4 +1,5 @@
-import { isHiddenTag, type ContentWrapper } from '@ecopages/core/integration';
+import type { ContentWrapper } from '@ecopages/core/integration';
+import { isHiddenTag } from '@ecopages/core/internal/server';
 import type { ReactElement, ReactNode } from 'react';
 import type { ReactRuntimeModules } from './react-runtime.ts';
 

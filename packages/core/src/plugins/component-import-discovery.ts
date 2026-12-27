@@ -123,7 +123,8 @@ function stylesheetReach({ projectRoot, pathPrefixes, stylesheets, integrationOf
 			const module = resolvePackageLoad(importer, specifier, { projectRoot, pathPrefixes });
 			if (module === undefined) return undefined;
 			if (stylesheets.isStylesheet(module)) return true;
-			return isWalkedPackageModule(module, projectRoot) && !isDeclaration(module) ? module : undefined;
+			if (!isWalkedPackageModule(module, projectRoot)) return undefined;
+			return isDeclaration(module) ? { stoppedAt: module } : module;
 		},
 	}));
 }
@@ -820,7 +821,6 @@ function resolveStylesheetImportPath(source: string, ownerFile: string, state: D
 		const candidate = path.resolve(path.dirname(ownerFile), source);
 		return fileSystem.exists(candidate) ? candidate : undefined;
 	}
-	if (isPackageOwnImport(source, ownerFile, state.projectRoot)) return resolvePackageLoad(ownerFile, source, state);
 	return resolveProjectModulePath(state.projectRoot, ownerFile, source, { preserveBarrel: true });
 }
 

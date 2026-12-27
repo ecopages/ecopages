@@ -24,13 +24,23 @@ export function describeUnloadedImage(file: string): string {
  * its files.
  */
 export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'>): BuildAssets | undefined {
-	const loaders = [...(appConfig.processors?.values() ?? [])].filter((processor) => processor.loadAsset);
-	const extensions = new Set(loaders.flatMap(imageExtensionsOf));
+	const loaders = [...(appConfig.processors?.values() ?? [])]
+		.filter((processor) => processor.loadAsset)
+		.map((processor) => ({ processor, capabilities: imageCapabilitiesOf(processor) }));
+	const extensions = new Set(
+		loaders.flatMap(({ capabilities }) => capabilities.flatMap((capability) => [...capability.extensions])),
+	);
 	if (extensions.size === 0) return undefined;
-	const loadersOf = (file: string) =>
-		extensions.has(path.extname(file).toLowerCase())
-			? loaders.filter((processor) => processor.canProcessAsset('image', file))
-			: [];
+	const loadersOf = (file: string) => {
+		const extension = path.extname(file).toLowerCase();
+		return loaders
+			.filter(({ capabilities }) =>
+				capabilities.some(
+					({ extensions: own, filter }) => own.has(extension) && (!filter || filter.test(file)),
+				),
+			)
+			.map(({ processor }) => processor);
+	};
 	return {
 		extensions: [...extensions],
 		loads: (file) => loadersOf(file).length > 0,
@@ -47,14 +57,22 @@ export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'
 	};
 }
 
-/** The extensions the `image` capabilities of `processor` name; one that names none, or `*`, stands for every image. */
-function imageExtensionsOf(processor: Processor): string[] {
+type ImageCapability = { extensions: ReadonlySet<string>; filter?: RegExp };
+
+/**
+ * The files each `image` capability of `processor` takes.
+ *
+ * @remarks
+ * One that names no extension, or `*`, stands for {@link IMAGE_EXTENSIONS} and what it names beside `*`, not for the
+ * extensions other capabilities name.
+ */
+function imageCapabilitiesOf(processor: Processor): ImageCapability[] {
 	return processor
 		.getAssetCapabilities()
 		.filter(({ kind }) => kind === 'image')
-		.flatMap(({ extensions = [] }) =>
-			extensions.length === 0 || extensions.some((pattern) => pattern.trim() === '*')
-				? IMAGE_EXTENSIONS
-				: extensions.flatMap(extensionsOfPattern),
-		);
+		.map(({ extensions = [], filter }) => {
+			const named = extensions.flatMap(extensionsOfPattern);
+			const isEveryImage = extensions.length === 0 || extensions.some((pattern) => pattern.trim() === '*');
+			return { filter, extensions: new Set(isEveryImage ? [...IMAGE_EXTENSIONS, ...named] : named) };
+		});
 }

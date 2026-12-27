@@ -340,11 +340,11 @@ export class DevelopmentStylesheetService {
 	 * only referencing it.
 	 *
 	 * @remarks
-	 * A Processor reports both as dependencies, so the `@import`s of the source decide. Another syntax than CSS counts
-	 * as importing, since only its Processor can read it.
+	 * A Processor reports both as dependencies, so the `@import`s of the source decide. A stylesheet in another
+	 * language, such as Sass, counts as importing, since only its Processor can read it.
 	 */
 	private imports(reader: string, file: string): boolean {
-		if (path.extname(reader).toLowerCase() !== '.css' || !fileSystem.exists(reader)) return true;
+		if (!isImportableStylesheet(reader) || !fileSystem.exists(reader)) return true;
 		const source = fileSystem.readFileSync(reader);
 		return listImportedStylesheets(this.appConfig.rootDir, source, reader, 'imports').includes(file);
 	}

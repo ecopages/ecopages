@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -47,7 +47,11 @@ describe('getPackageReach', () => {
 			clearLookups: () => {},
 			follow: (importer, { specifier }) => {
 				reads++;
-				return specifier.endsWith('.css') || path.resolve(path.dirname(importer), specifier);
+				if (specifier.endsWith('.css')) return true;
+				const module = path.resolve(path.dirname(importer), specifier);
+				return existsSync(module) && readFileSync(module, 'utf8').includes('stop')
+					? { stoppedAt: module }
+					: module;
 			},
 		}));
 	const reaches = (file: string) => reach().reaches(path.join(root, file));
@@ -121,6 +125,21 @@ describe('getPackageReach', () => {
 		expect(reaches('linked/a.js')).toBe(false);
 		expect(reads).toBe(1);
 		expect(readsOfAll).toBe(4);
+	});
+
+	it('asks an installed module again after a change to the linked one that stopped the walk', () => {
+		write({
+			'node_modules/kit/a.js': "import '../../linked/card.js';",
+			'linked/card.js': "/* stop */ import './card.css';",
+		});
+		expect(reaches('node_modules/kit/a.js')).toBe(false);
+		expect(collect('node_modules/kit/a.js')).toEqual([['a.js']]);
+		write({ 'linked/card.js': "import './card.css';" });
+
+		forgetPackageReach('linked');
+
+		expect(reaches('node_modules/kit/a.js')).toBe(true);
+		expect(collect('node_modules/kit/a.js')).toEqual([['a.js'], ['card.js', './card.css']]);
 	});
 
 	it('keeps an answer until a linked package changes, or for an installed one until an install', () => {

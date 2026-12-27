@@ -64,9 +64,10 @@ export function readModuleLoads(file: string, source: string): readonly ModuleLo
 /**
  * How a walk through package modules goes on from one load.
  *
- * @returns `true` when the load is what the walk looks for, the module to walk next, or `undefined` to stop there.
+ * @returns `true` when the load is what the walk looks for, the module to walk next, or `undefined` to stop there. When
+ * it stops because of what a module holds, it names the module, since another content could lead the walk on.
  */
-export type FollowLoad = (importer: string, load: ModuleLoad) => string | true | undefined;
+export type FollowLoad = (importer: string, load: ModuleLoad) => string | true | { stoppedAt: string } | undefined;
 
 /** A module on the way to what a walk looks for, with the loads of it that are what the walk looks for. */
 export type ReachingModule = { module: string; loads: readonly ModuleLoad[] };
@@ -138,6 +139,7 @@ function createPackageReach(follow: FollowLoad, clearLookups: () => void): Regis
 		const next = follow(module, load);
 		if (next === undefined) return undefined;
 		if (next === true) return { value: true, linked: false };
+		if (typeof next === 'object') return { value: false, linked: !isInstalled(next.stoppedAt) };
 		const known = answers.get(next);
 		if (known) return known;
 		const loadedBy = importers.get(next);
@@ -178,7 +180,8 @@ function createPackageReach(follow: FollowLoad, clearLookups: () => void): Regis
 			for (const load of readLoads(module)) {
 				const next = follow(module, load);
 				if (next === true) loads.push(load);
-				if (next === true || next === undefined) continue;
+				if (typeof next === 'object') linked ||= !isInstalled(next.stoppedAt);
+				if (typeof next !== 'string') continue;
 				const nextAnswer = answer(next);
 				linked ||= nextAnswer.linked;
 				if (nextAnswer.value) children.push(next);

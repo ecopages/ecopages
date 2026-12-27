@@ -185,6 +185,39 @@ describe('importing an asset file', () => {
 		expect(processor.load).toHaveBeenCalledWith(photo);
 	});
 
+	it.each([[{}], [{ extensions: ['*'] }], [{ extensions: ['*'], filter: /plant/ }]] as const)(
+		'leaves the extension another Processor names to it, for a capability of %o',
+		async (matching) => {
+			const heic = new PhotoProcessor('heic', { extensions: ['.heic'] });
+			const photos = new PhotoProcessor('photos', matching as Omit<ProcessorAssetCapability, 'kind'>);
+			const file = write('src/plant.heic', 'heic');
+			fs.writeFileSync(importer, "import plant from './plant.heic';\nconsole.log(plant);\n");
+
+			expect(messagesOf(await build('server', { processors: [photos, heic] }))).toEqual([]);
+			expect(heic.load).toHaveBeenCalledWith(file);
+			expect(photos.load).not.toHaveBeenCalled();
+		},
+	);
+
+	it('loads the extensions a capability names beside *', async () => {
+		const photos = new PhotoProcessor('photos', { extensions: ['*', '.heic'] });
+		const file = write('src/plant.heic', 'heic');
+		fs.writeFileSync(importer, "import plant from './plant.heic';\nimport './plant.jpg';\nconsole.log(plant);\n");
+
+		expect(messagesOf(await build('server', { processors: [photos] }))).toEqual([]);
+		expect(photos.load).toHaveBeenCalledWith(file);
+		expect(photos.load).toHaveBeenCalledWith(photo);
+	});
+
+	it('leaves a file the filter does not take to the build, as JSON beside animations in JSON', async () => {
+		const animations = new PhotoProcessor('animations', { extensions: ['.json'], filter: /animations\// });
+		write('src/names.json', '{"plant":"Fern"}');
+		fs.writeFileSync(importer, "import names from './names.json';\nconsole.log(names.plant);\n");
+
+		expect(messagesOf(await build('server', { processors: [animations] }))).toEqual([]);
+		expect(animations.load).not.toHaveBeenCalled();
+	});
+
 	it('gives each file to the Processor whose filter takes it, and an image no filter takes to none', async () => {
 		const plants = new PhotoProcessor('plants', { extensions: ['.jpg'], filter: /plant/ });
 		const createAnimals = () => new PhotoProcessor('animals', { extensions: ['.jpg'], filter: /animal/ });

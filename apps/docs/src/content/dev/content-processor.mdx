@@ -66,7 +66,7 @@ A path is relative to the content file and starts with `./` or `../`. The import
 
 ## Resolving in server and browser builds
 
-`plugins()` returns a resolver for each environment, declared separately so registration order cannot pick the wrong one, and the image check for both.
+`plugins()` returns a resolver for each environment, declared separately so registration order cannot pick the wrong one, and, when a collection lists `images`, the image check for both.
 
 - **Server.** All three specifiers resolve to the generated files. The server graph includes every entry's MDX, in development and production alike, so a collection shares the graph's instance of each module it imports. Production emits the files to `dist/server/`.
 - **Browser.** Entries and `/component` resolve to files on disk. A virtual module would leave the relative MDX imports without a directory to resolve from. `/server` has no resolver; `createContentServerBoundaryPlugin` fails the build when it is reached and says to move the import into a server-only Page option.

@@ -137,7 +137,7 @@ order: 1
 	});
 
 	test('a build names the content file whose image does not exist', async () => {
-		const rootDir = createTempRoot('ecopages-content-processor-image-');
+		const rootDir = fileSystem.realpath(createTempRoot('ecopages-content-processor-image-'));
 		tempRoots.push(rootDir);
 		const contentFile = path.join(rootDir, 'src/content/posts/first.mdx');
 		const entry = path.join(rootDir, 'src/list.ts');
@@ -162,19 +162,37 @@ order: 1
 		});
 		await setupContentProcessor(plugin, appConfig);
 
-		const result = await requireBuildRuntime(appConfig).buildAdapter.build({
-			entrypoints: { list: entry },
-			root: rootDir,
-			outdir: path.join(rootDir, 'out'),
-			environment: 'server',
-			writeToDisk: false,
-			plugins: plugin.plugins(),
-			assets: { extensions: ['.jpg'], loads: () => true, load: async () => null },
-		});
+		const messagesOf = async () => {
+			const result = await requireBuildRuntime(appConfig).buildAdapter.build({
+				entrypoints: { list: entry },
+				root: rootDir,
+				outdir: path.join(rootDir, 'out'),
+				environment: 'server',
+				writeToDisk: false,
+				plugins: plugin.plugins(),
+				assets: { extensions: ['.jpg'], loads: () => true, load: async () => null },
+			});
+			return result.success ? [] : result.logs.map(({ message }) => message);
+		};
+		const missing = `${contentFile} names the image ${path.join(path.dirname(contentFile), 'gone.jpg')}, which does not exist.`;
 
-		expect(result.success ? [] : result.logs.map(({ message }) => message)).toEqual([
-			`${contentFile} names the image ${path.join(path.dirname(contentFile), 'gone.jpg')}, which does not exist.`,
-		]);
+		expect(await messagesOf()).toEqual([missing]);
+
+		fileSystem.write(contentFile, '---\ntitle: First\ncover: ./plant.jpg\n---\n# First\n');
+		await applyWatchChanges(plugin.getWatchConfig(), { changed: [contentFile] });
+		fileSystem.write(entry, "import gone from './content/posts/gone.jpg';\nconsole.log(gone);\n");
+		expect(await messagesOf()).not.toContain(missing);
+	});
+
+	test('checks the images of content files only when a collection lists image fields', () => {
+		const checks = (images: string[]) =>
+			contentProcessorPlugin({
+				options: { collections: { posts: { contentDir: 'content/posts', schema: testContentSchema, images } } },
+			})
+				.plugins()
+				.some(({ name }) => name === 'ecopages:content-images');
+
+		expect([checks([]), checks(['cover'])]).toEqual([false, true]);
 	});
 
 	test('a build takes content files whose names hold a quote, a backslash or a line break', async () => {

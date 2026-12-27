@@ -3,7 +3,7 @@ import os from 'node:os';
 import { crc32 } from 'node:zlib';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
+import { createPath, path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageSource } from '../attributes.ts';
@@ -137,6 +137,26 @@ describe('imageProcessorPlugin', () => {
 		await (await createPlugin(options)).loadAsset(photo);
 
 		expect(encoder.encodeImage).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps no entry for an image that changes before it is read', async () => {
+		const old = fs.readFileSync(photo);
+		vi.mocked(encoder.encodeImage).mockImplementationOnce(async (file, options) => {
+			await createPhoto('src/plant.jpg', 1200, 800, '#aa0000');
+			const { encodeImage } = await vi.importActual<typeof encoder>('../image-encoder.ts');
+			return encodeImage(file, options);
+		});
+		const changed = await (await createPlugin()).loadAsset(photo);
+		fs.writeFileSync(photo, old);
+
+		expect(await (await createPlugin()).loadAsset(photo)).not.toEqual(changed);
+	});
+
+	it('names an image on another Windows drive by its absolute path, so it stays in the cache', () => {
+		const windows = createPath('win32');
+		const source = windows.relative('C:/app', 'D:/photos/plant.jpg');
+
+		expect(windows.resolve('C:/app', source)).toBe('D:/photos/plant.jpg');
 	});
 
 	it('drops the cached files of images that are gone when it is set up', async () => {

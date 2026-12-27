@@ -175,6 +175,44 @@ export const Card = () => <EcoImage src={plantJpg2} alt={plantJpg} />;
 `);
 	});
 
+	it('migrates optional reads of a namespace and of an image', () => {
+		const { output, reports } = migrateSource(`import * as images from 'ecopages:images';
+export const cover = images?.plantJpg;
+export const url = images.plantJpg?.attributes?.src;
+`);
+
+		expect(output).toBe(`import plantJpg from '../images/plant.jpg';
+export const cover = plantJpg;
+export const url = plantJpg?.src;
+`);
+		expect(reports).toEqual([
+			'line 2: plantJpg is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.',
+		]);
+	});
+
+	it('migrates a namespace beside a key and an attribute with its name', () => {
+		const { output, reports } = migrateSource(`import * as images from 'ecopages:images';
+const gallery = { images: [images.plantJpg.attributes.src] };
+export const Page = () => <Gallery images={[images.plantJpg.attributes.src]} {...gallery} />;
+`);
+
+		expect(output).toBe(`import plantJpg from '../images/plant.jpg';
+const gallery = { images: [plantJpg.src] };
+export const Page = () => <Gallery images={[plantJpg.src]} {...gallery} />;
+`);
+		expect(reports).toEqual([]);
+	});
+
+	it('finds the default folder of the images in the source folder the config names', () => {
+		const config = "export default defineConfig({ srcDir: 'app', processors: [imageProcessorPlugin()] });\n";
+		const file = 'app/pages/index.ts';
+		const root = createApp({ 'eco.config.ts': config, [file]: "import { plantJpg } from 'ecopages:images';\n" }, [
+			'app/public/assets/images/plant.jpg',
+		]);
+
+		expect(migrate(root, file).output).toBe("import plantJpg from '../public/assets/images/plant.jpg';\n");
+	});
+
 	it('leaves and reports a namespace read by a computed name', () => {
 		const source = `import * as images from 'ecopages:images';\nexport const pick = (name: string) => images[name];\n`;
 
@@ -460,6 +498,9 @@ export const own = () => plantJpg.attributes.src;
 		["the app's root", pages, ['.']],
 		['a file, the only module', { 'src/a.ts': PAGE }, ['src/a.ts']],
 		['a module with another extension', { 'src/a.mts': PAGE }, []],
+		['an option whose value is apart from it', pages, ['src', '--ignore-pattern', '**/legacy/**']],
+		['the folder of the images apart from its option', pages, ['--images', 'src/images']],
+		['extensions that name the modules only', { 'src/a.tsx': PAGE }, ['--extensions=tsx,mdx']],
 		[
 			'modules that only name ecopages:images',
 			{
@@ -500,12 +541,12 @@ export const own = () => plantJpg.attributes.src;
 		COMMAND_TIMEOUT_MS,
 	);
 
-	it(
-		'says in a dry run that the config change does not show',
-		() => {
+	it.each(['--dry', '--dry=true'])(
+		'says in a dry run that the config change does not show, with %s',
+		(flag) => {
 			const root = createApp(pages);
 
-			const run = runCommand(root, '--dry');
+			const run = runCommand(root, flag);
 
 			expect(run.status, run.stderr).toBe(0);
 			expect(run.stderr).toContain('it does not show whether the config would change');

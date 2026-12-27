@@ -1,5 +1,5 @@
 import { fileSystem } from '@ecopages/file-system';
-import type { Sharp } from 'sharp';
+import type { OutputInfo, Sharp } from 'sharp';
 
 /** How the plugin encodes every image. */
 export interface EncodingOptions {
@@ -90,6 +90,17 @@ export function encodeImage(file: string, options: EncodingOptions): Promise<Enc
 	return limited(() => encodeWidths(file, options));
 }
 
+/**
+ * What sharp needs to read raw pixels it wrote.
+ *
+ * @remarks
+ * Its `info` also says that the resize worked on premultiplied pixels. Passed on, that makes sharp divide them by their
+ * alpha once more, which brightens every pixel that is partly clear.
+ */
+function shapeOf({ width, height, channels }: OutputInfo): Pick<OutputInfo, 'width' | 'height' | 'channels'> {
+	return { width, height, channels };
+}
+
 async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
 	const { default: sharp } = await import('sharp');
 	const input = fileSystem.readFileAsBuffer(file);
@@ -112,7 +123,9 @@ async function encodeWidths(file: string, options: EncodingOptions): Promise<Enc
 		? undefined
 		: await upright.resize({ width: largest }).raw().toBuffer({ resolveWithObject: true });
 	const encodeAt = async (width: number): Promise<EncodedImage> => {
-		let image: Sharp = (decoded ? sharp(decoded.data, { raw: decoded.info }) : upright.clone()).resize({ width });
+		let image: Sharp = (decoded ? sharp(decoded.data, { raw: shapeOf(decoded.info) }) : upright.clone()).resize({
+			width,
+		});
 		if (hasAlpha && options.format === 'jpeg') image = image.flatten({ background: '#ffffff' });
 		const { data, info } = await image
 			.toFormat(options.format, options.format === 'png' ? {} : { quality: options.quality })

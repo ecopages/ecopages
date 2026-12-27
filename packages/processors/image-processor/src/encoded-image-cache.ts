@@ -66,14 +66,18 @@ export class EncodedImageCache {
 	 * The server and the browser build import the same image at once, so calls for the same bytes share one encode.
 	 */
 	load(file: string): Promise<ImageSource> {
-		const { widths, quality, format } = this.options;
-		const key = JSON.stringify([ENCODER_VERSION, fileSystem.hash(file), format, quality, widths]);
+		const key = this.keyOf(file);
 		const id = `${file}\0${key}`;
 		const pending = this.pending.get(id);
 		if (pending) return pending;
 		const loading = this.loadOnce(file, key).finally(() => this.pending.delete(id));
 		this.pending.set(id, loading);
 		return loading;
+	}
+
+	private keyOf(file: string): string {
+		const { widths, quality, format } = this.options;
+		return JSON.stringify([ENCODER_VERSION, fileSystem.hash(file), format, quality, widths]);
 	}
 
 	/** Removes the entries of images that are gone, and the files no entry has named for {@link UNNAMED_FILE_LIFETIME_MS}. */
@@ -102,13 +106,16 @@ export class EncodedImageCache {
 		return !fileSystem.exists(file) || Date.now() - fileSystem.stat(file).mtimeMs > UNNAMED_FILE_LIFETIME_MS;
 	}
 
+	/** An image that changed while it waited for its encode gets no entry, since `key` names its old bytes. */
 	private async loadOnce(file: string, key: string): Promise<ImageSource> {
 		const source = path.relative(this.locations.rootDir, file);
 		const entryPath = path.join(this.locations.cacheDir, `${contentHash(source)}.json`);
 		const cached = this.readEntry(entryPath);
 		const isFresh = cached?.key === key && cached.files.every(({ name }) => fileSystem.exists(this.cached(name)));
 		const files = isFresh ? cached.files : await this.encode(file);
-		if (!isFresh) this.write(entryPath, JSON.stringify({ source, key, files } satisfies CacheEntry));
+		if (!isFresh && this.keyOf(file) === key) {
+			this.write(entryPath, JSON.stringify({ source, key, files } satisfies CacheEntry));
+		}
 		return this.publish(files);
 	}
 

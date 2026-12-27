@@ -11,7 +11,7 @@
 - Each MDX document imports the interactive components it renders (`CodeTabs` from `@ecopages/docs-kit/code-tabs`, `RuiAlert`, `ApiField`, and so on). Extraction recognises `CodeTabs` by that import, so import it from the kit, never through a site re-export.
 - `src/layouts/site-layout.tsx` holds `siteLayout`, what every layout adds to the kit's: the Home crumb and the version chip after the brand. The docs route passes it to `docsPage()`, the homepage to `docsBaseLayout()`, the 404 to `docsErrorPage()`, and `src/layouts/dev-layout.ts` builds `DevLayout` from it with `docsLayout()`. `src/includes/html.tsx` renders the kit's `DocsHtml` and loads its scripts by package specifier: `@ecopages/docs-kit/elements` and `@ecopages/radiant-ui/chip` (the version chip), both `ssr: true`, and the browser-only `@ecopages/docs-kit/client`. Radiant and Lit hosts of the site's own register scripts the same way; guard `document` listeners with `isServer` from `@ecopages/radiant/is-server`.
 - Prose styles must exclude `.unstyled` / `.unstyled *` so alerts, code tabs, and other chrome are not restyled by `.prose`.
-- Prose `<table>` elements scroll horizontally in CSS (`display: block`, `max-width: 100%`, `overflow-x: auto`). Do not wrap them in MDX or rehype markup.
+- The kit's `rehypeTableScroll` wraps each Markdown table in a `div.docs-table-scroll` that scrolls horizontally. Do not wrap one yourself.
 
 ## Recipes
 

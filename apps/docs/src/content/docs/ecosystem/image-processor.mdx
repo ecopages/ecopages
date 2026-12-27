@@ -97,7 +97,7 @@ An image loads lazily unless it has `priority`. The browser picks the file by th
 <EcoImage src={hero} alt="" priority sizes="(min-width: 60rem) 50vw, 100vw" />
 ```
 
-An attribute you pass replaces the one `EcoImage` writes, and `null` leaves it out.
+An attribute you pass replaces the one `EcoImage` writes. `null` leaves out `loading`, `decoding`, `sizes` or `fetchpriority`; the size is always there.
 
 ### Size and crop
 

@@ -73,6 +73,21 @@ it('keeps every colour of an image it writes as png', async () => {
 	expect(await sharp(encoded!.bytes).raw().toBuffer()).toEqual(pixels);
 });
 
+it('keeps the colour of partly clear pixels in every width', async () => {
+	const file = path.join(path.dirname(photo), 'glow.png');
+	const background = { r: 100, g: 100, b: 100, alpha: 0.5 };
+	await sharp({ create: { width: 400, height: 100, channels: 4, background } })
+		.png()
+		.toFile(file);
+
+	const files = await encodeImage(file, { widths: [100, 200], quality: 80, format: 'png' });
+
+	for (const { bytes } of files) {
+		const [red] = await sharp(bytes).raw().toBuffer();
+		expect(Math.abs(red! - 100)).toBeLessThanOrEqual(5);
+	}
+});
+
 it('gives the place of an image that fails to the next one', async () => {
 	const broken = path.join(path.dirname(photo), 'broken.jpg');
 	fs.writeFileSync(broken, 'not an image');

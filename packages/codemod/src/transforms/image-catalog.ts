@@ -11,8 +11,8 @@ import path from 'node:path';
 import type { JSCodeshift } from 'jscodeshift';
 import { isNode, keyName, stringValue, type NodeLike } from './source-edits.ts';
 
-/** The folder the image Processor read when its options named none. */
-const DEFAULT_SOURCE_DIR = 'src/public/assets/images';
+/** The folder in the source folder of the app that the image Processor read when its options named none. */
+const DEFAULT_SOURCE_DIR = 'public/assets/images';
 
 const APP_CONFIG_FILES = ['js', 'ts', 'cjs', 'mjs', 'cts', 'mts'].map((extension) => `eco.config.${extension}`);
 const CONFIG_FILE = /\.[cm]?[jt]s$/;
@@ -139,8 +139,15 @@ function evaluatePaths(nodes: unknown, scope: PathScope): string[] | undefined {
 	return parts.every((part) => part !== undefined) ? parts : undefined;
 }
 
+/** The `srcDir` a config gives `defineConfig()`. */
+function findSrcDir(j: JSCodeshift, root: ReturnType<JSCodeshift>): unknown {
+	const [call] = root.find(j.CallExpression, { callee: { type: 'Identifier', name: 'defineConfig' } }).nodes();
+	return propertyValue(call?.arguments[0], 'srcDir');
+}
+
 /** The folder the images of an app were in, or the reason why its config does not show it. */
 function readSourceDir(j: JSCodeshift, appRoot: string): { directory: string } | { problem: string } {
+	let srcDir: string | undefined;
 	for (const file of findImageConfigFiles(appRoot)) {
 		const root = j.withParser('ts')(readFileSync(file, 'utf-8'));
 		const constants = new Map<string, unknown>();
@@ -157,8 +164,9 @@ function readSourceDir(j: JSCodeshift, appRoot: string): { directory: string } |
 			}
 			return { directory: path.resolve(appRoot, directory) };
 		}
+		srcDir ??= evaluatePath(findSrcDir(j, root), { folder: appRoot, constants });
 	}
-	return { directory: path.join(appRoot, DEFAULT_SOURCE_DIR) };
+	return { directory: path.resolve(appRoot, srcDir ?? 'src', DEFAULT_SOURCE_DIR) };
 }
 
 function createCatalog(directory: string): ImageCatalog {

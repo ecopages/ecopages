@@ -8,12 +8,12 @@ order: 4
 
 Go up one minor version at a time. For each one:
 
-1. Set every `@ecopages/*` package that follows the Ecopages version to the new version. [Packages](/docs/ecosystem/packages) lists them. `@ecopages/jsx`, `@ecopages/radiant`, `@ecopages/signals`, `@ecopages/radiant-ui` and `@ecopages/radiant-themes` have their own versions.
+1. Set every `@ecopages/*` package that follows the Ecopages version to the new version. [Packages](/docs/ecosystem/packages) lists the packages. These have versions of their own: `@ecopages/jsx`, `@ecopages/radiant`, `@ecopages/signals`, `@ecopages/radiant-ui`, `@ecopages/radiant-themes`, `@ecopages/logger` and `@ecopages/scripts-injector`.
 2. Commit, then run the codemods the section below names. Each one rewrites what it can and prints the file and line of the rest.
 3. Make the other changes by hand.
 4. Run `ecopages build`, and open each Page with `cache: 'dynamic'` and each view of `ctx.render()` in `ecopages dev`, since a build does not render those.
 
-This page lists what most apps have to change. The [changelogs](https://github.com/ecopages/ecopages/blob/main/packages/core/CHANGELOG.md) have every change, those for custom Integrations and Processors included.
+This page lists what most apps have to change. The `CHANGELOG.md` of each package has its every change, those for custom Integrations and Processors included. Start with the [one of `@ecopages/core`](https://github.com/ecopages/ecopages/blob/main/packages/core/CHANGELOG.md).
 
 ## 0.18
 
@@ -39,14 +39,14 @@ import plant from '../images/plant.jpg';
 
 - `EcoImage` writes no styles. If your CSS has no such rule, add `img { max-width: 100%; height: auto; }`.
 - An image with both `width` and `height` was cropped to that box, and is now stretched to it. Give one of the two, or add `object-fit: cover`.
-- The options of `imageProcessorPlugin()` are `widths`, `quality` and `format`.
+- The options of `imageProcessorPlugin()` are `widths`, `quality` and `format`. The largest of `widths` is also the largest file: 1920 px by default, where an app without `sizes` got its images at their own width. Add a larger one for images that need more detail.
 
 See [Image Processor](/docs/ecosystem/image-processor).
 
 ### Options and dependencies
 
 - In `reactPlugin()`, rename `explicitGraph: true` to `hydratePages: true`. Remove it if you set a `router`, which hydrates Pages by itself.
-- Set `@ecopages/jsx` and `@ecopages/radiant` to 0.17, and `@ecopages/radiant-ui` to 0.11, all in the same install.
+- Set `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` to 0.17, and `@ecopages/radiant-ui` and `@ecopages/radiant-themes` to 0.11, all in the same install.
 - If your `package.json` lists `@ecopages/scripts-injector`, set it to `^0.2.0`.
 - A `postcss.config` file in the app root replaces the plugins of the PostCSS processor's options, a preset included. One that does not load, or exports no `plugins`, fails the build. Move it out of the app root if it belongs to another tool.
 

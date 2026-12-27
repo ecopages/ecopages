@@ -213,6 +213,24 @@ describe('HtmlTransformerService', () => {
 		);
 	});
 
+	it('writes the rel a stylesheet declares once, and none on an inline one', () => {
+		const stylesheet = (asset: object) => ({ kind: 'stylesheet', position: 'head', ...asset }) as ProcessedAsset;
+		const html = new HtmlTransformerService().transform('<html><head></head></html>', {
+			pagePackage: createPagePackage([
+				stylesheet({ inline: false, srcUrl: '/a.css', attributes: { rel: 'stylesheet' } }),
+				stylesheet({
+					inline: false,
+					srcUrl: '/b.css',
+					attributes: { rel: 'alternate stylesheet', title: 'B' },
+				}),
+				stylesheet({ inline: true, content: 'a{}', attributes: { rel: 'stylesheet' } }),
+			]),
+		});
+		expect(html).toBe(
+			'<html><head><link rel="stylesheet" href="/a.css"><link rel="alternate stylesheet" href="/b.css" title="B"><style>a{}</style></head></html>',
+		);
+	});
+
 	it('skips head injection when the document has no head element', async () => {
 		expect(
 			await injectPageAssets('<body><main>M</main></body>', {

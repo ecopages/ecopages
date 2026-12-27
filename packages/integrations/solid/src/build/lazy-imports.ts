@@ -1,5 +1,5 @@
 import { parseModuleSource } from '@ecopages/core/build';
-import { walkScopedReferences } from '@ecopages/core/integration/browser-graph';
+import { walkScopedReferences } from '@ecopages/core/internal/build';
 import MagicString, { type SourceMap } from 'magic-string';
 import type { CallExpression, Expression, Program } from 'oxc-parser';
 

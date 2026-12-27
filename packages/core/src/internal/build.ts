@@ -1,5 +1,5 @@
 /**
- * Build helpers `@ecopages/react` and the Tailwind presets of the official stylesheet Processors share with core. They
+ * Build helpers the official Integrations and the Tailwind presets of the official stylesheet Processors share with core. They
  * are not public API and change without notice.
  *
  * @remarks

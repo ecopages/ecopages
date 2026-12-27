@@ -22,7 +22,7 @@ The model: the server writes each hydrating tree inside a **root** element that 
 | Plugin name / extensions | `solid` / `['.tsx']` by default; `extensions` replaces it |
 | Renderer | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry |
 | `bundlesPageDependencies` | `true` |
-| Build plugins | server-only removal and Foreign Boundaries for the browser, then the module ids of `lazy` and `@solidjs/compiler`, for each environment |
+| Build plugins | server-only removal and Foreign Boundaries for the browser, then the `lazy` plugins (exposed imports for the browser, module ids for the server) and `@solidjs/compiler`, for each environment |
 | Global dependencies | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
 
 An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`). `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is imported.

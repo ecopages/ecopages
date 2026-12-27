@@ -14,18 +14,22 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 - `serverComponent()` declares a component that renders on the server only. The browser gets its HTML and none of its code.
 - `serverFunction()` declares a function that browser code calls and the server runs.
 
-<RuiAlert variant="warning">
+<RuiAlert variant="warning" layout="banner" class="unstyled">
 	<RuiAlertTitle>What a guard does not protect</RuiAlertTitle>
 	<RuiAlertDescription>
-		A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it. And a guard on a function knows who calls, not what they ask for, so check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` run only for a refresh: when a Page renders the component, the Page itself decides who sees it.
+		<p>
+			A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it. And a guard on a function knows who calls, not what they ask for, so check in the handler that the record belongs to the caller. The guard and <code>check</code> of a component's <code>refresh</code> run only for a refresh: when a Page renders the component, the Page itself decides who sees it.
+		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 
 They are optional. A component you declare with neither works as before: it renders on the server, and hydrates with its Page.
 
-<RuiAlert variant="warning">
+<RuiAlert variant="warning" layout="banner" class="unstyled">
 	<RuiAlertTitle>Experimental</RuiAlertTitle>
-	<RuiAlertDescription>The API may change in a minor version.</RuiAlertDescription>
+	<RuiAlertDescription>
+		<p>The API may change in a minor version.</p>
+	</RuiAlertDescription>
 </RuiAlert>
 
 ## Installation

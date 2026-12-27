@@ -55,6 +55,8 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	let docsLayoutFile: string;
 	let docsLayoutSidebarLinkFile: string;
 	let baseLayoutFile: string;
+	let htmlTemplateFile: string;
+	let originalHtmlTemplate: string;
 	let originalBaseLayout: string;
 	let originalDocsPage: string;
 	let originalDocsLayout: string;
@@ -73,6 +75,8 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		originalDocsLayoutSidebarLink = fs.readFileSync(docsLayoutSidebarLinkFile, 'utf-8');
 		baseLayoutFile = path.join(app.dir, 'src/layouts/base-layout.tsx');
 		originalBaseLayout = fs.readFileSync(baseLayoutFile, 'utf-8');
+		htmlTemplateFile = path.join(app.dir, 'src/includes/html.tsx');
+		originalHtmlTemplate = fs.readFileSync(htmlTemplateFile, 'utf-8');
 	});
 
 	/**
@@ -101,6 +105,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 			[docsLayoutFile, originalDocsLayout],
 			[docsLayoutSidebarLinkFile, originalDocsLayoutSidebarLink],
 			[baseLayoutFile, originalBaseLayout],
+			[htmlTemplateFile, originalHtmlTemplate],
 		]);
 
 		runtimeErrorTracker.assertClean();
@@ -116,6 +121,38 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		await expect(page.locator('h1')).toHaveText('Documentation (updated)', { timeout: 10000 });
 
 		await expect(page.locator('[data-testid="docs-layout"]')).toBeVisible();
+	});
+
+	test('shows an edit to the HTML template around the page', async ({ page }) => {
+		await openDocsPage(page, '/docs');
+
+		fs.writeFileSync(
+			htmlTemplateFile,
+			originalHtmlTemplate.replace('<body>', '<body data-template="edited">'),
+			'utf-8',
+		);
+
+		await expect(page.locator('body[data-template="edited"]')).toHaveCount(1, { timeout: 10_000 });
+		await expect(page.locator('[data-testid="docs-layout"]')).toBeVisible();
+	});
+
+	test('shows the page again once the error it failed with is fixed', async ({ page }) => {
+		await openDocsPage(page, '/docs');
+
+		const errorPageConnected = waitForHmrConnected(page);
+		fs.writeFileSync(
+			docsPageFile,
+			originalDocsPage.replace(
+				'const queryClient = useQueryClient();',
+				"if (Boolean(true)) throw new Error('page failed');\n\t\tconst queryClient = useQueryClient();",
+			),
+			'utf-8',
+		);
+		await expect(page.locator('.eco-error-page__title')).toBeVisible({ timeout: 10_000 });
+		await errorPageConnected;
+		fs.writeFileSync(docsPageFile, patchDocsHeading(originalDocsPage, '(fixed)'), 'utf-8');
+
+		await expect(page.locator('h1')).toHaveText('Documentation (fixed)', { timeout: 10_000 });
 	});
 
 	test('same-layout navigation does not reinitialize shared React layout client modules', async ({ page }) => {

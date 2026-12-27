@@ -51,7 +51,7 @@ A router registers an `EcoNavigationRuntimeRegistration` with its owner name and
 | --- | --- |
 | `navigate` | Navigate to a request routed to this owner. |
 | `handoffNavigation` | Accept a document another runtime already fetched. |
-| `reloadCurrentPage` | Render the current URL again in place. `clearCache` discards cached client state. |
+| `reloadCurrentPage` | Render the current URL again in place. `clearCache` discards cached client state. `documentChanged` says that the document around the page changed too: return `false` when the runtime renders only the page. |
 | `cleanupBeforeHandoff` | Release client state before another runtime replaces the document. |
 | `enableReloadStatePreservation` | Start keeping what `reloadCurrentPage` needs to preserve state. Called at once on a runtime that registers after development HMR asked for it. |
 | `persistAttribute` | The attribute that keeps an element across updates, when it is not `data-eco-persist`. `getOwnerState()` reports it, so a head update that another runtime applies, such as the refetch after a hot update, keeps the same elements. |

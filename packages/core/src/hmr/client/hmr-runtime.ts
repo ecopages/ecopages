@@ -27,6 +27,7 @@ import { resetBuildErrors, reportBuildError } from './build-error-presentation.t
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
 import {
 	DEV_CHANGE_META,
+	DEV_FAILED_DOCUMENT_META,
 	ECO_HMR_HREF_ATTRIBUTE,
 	ECO_HMR_INLINE_ATTRIBUTE,
 } from '../../client/navigation-attributes.ts';
@@ -39,6 +40,7 @@ interface HMRPayload {
 	moduleUrl?: string;
 	reason?: 'outdated-build' | 'missed-change';
 	fallback?: HMRPayload[];
+	documentChanged?: boolean;
 	batch?: number;
 	change?: number;
 }
@@ -190,7 +192,7 @@ const STABLE_CONNECTION_MS = 1_000;
 				break;
 			case 'layout-update': {
 				await waitForNavigationToSettle(navigationRuntime);
-				await reloadPage();
+				await reloadPage(payload.documentChanged);
 				break;
 			}
 			case 'error':
@@ -232,6 +234,7 @@ const STABLE_CONNECTION_MS = 1_000;
 				reloadPage,
 				findCurrentUrl,
 				isDocumentLoading: () => document.readyState !== 'complete',
+				isFailedDocument: () => document.querySelector(`meta[name="${DEV_FAILED_DOCUMENT_META}"]`) !== null,
 				recordUpdate,
 				recordUnhandledUpdate,
 				graphVersion: readBrowserBuild(document),
@@ -251,8 +254,11 @@ const STABLE_CONNECTION_MS = 1_000;
 	 * whose updates keep failing stops reloading, and says so, instead of looping. The
 	 * soft reload takes the Page module from the document it fetches, whose URL the importers of the Page name too.
 	 */
-	async function reloadPage() {
-		const handled = await getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true });
+	async function reloadPage(documentChanged?: boolean) {
+		const handled = await getEcoNavigationRuntime().reloadCurrentPage({
+			clearCache: true,
+			...(documentChanged ? { documentChanged } : {}),
+		});
 		if (!handled) {
 			window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
 		}

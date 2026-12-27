@@ -401,6 +401,8 @@ export type ClientBridgeEvent = {
 	 * every handler of the module declined it, or the module has none.
 	 */
 	fallback?: ClientBridgeEvent[];
+	/** For a `layout-update`, that the Html template changed, and with it the document around the page. */
+	documentChanged?: boolean;
 	/**
 	 * The number of the batch of file changes the event belongs to, the same for every event of one batch and higher
 	 * for a later one.

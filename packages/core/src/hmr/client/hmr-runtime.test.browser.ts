@@ -67,6 +67,10 @@ it('lets the navigation owner take the Page module from the document it fetches,
 			timestamp: 5,
 		});
 		await vi.waitFor(() => expect(reloadCurrentPage).toHaveBeenNthCalledWith(2, { clearCache: false }));
+		socket.receive({ type: 'layout-update', documentChanged: true });
+		await vi.waitFor(() =>
+			expect(reloadCurrentPage).toHaveBeenNthCalledWith(3, { clearCache: true, documentChanged: true }),
+		);
 	} finally {
 		setActivePageModule(undefined);
 		unregister();

@@ -4,7 +4,8 @@
  * An explicit view is a file the server entry imports as a View Reference, wherever it lives. These files affect
  * SSR output (head, layout shell, explicit views) but are not
  * client HMR entrypoints. Broadcast a layout-update so the active navigation
- * runtime can refresh the current page without a full document reload.
+ * runtime can refresh the current page without a full document reload. An include also changes the document around the
+ * page, which the event says, so a runtime that renders only the page declines it.
  */
 
 import { HmrStrategy, HmrStrategyType, type HmrAction } from '../hmr-strategy.ts';
@@ -30,6 +31,7 @@ export class ServerRenderedTemplateHmrStrategy extends HmrStrategy {
 	}
 
 	async process(filePath: string): Promise<HmrAction> {
+		const documentChanged = this.invalidationService.isIncludeSourceFile(filePath);
 		return {
 			type: 'broadcast',
 			events: [
@@ -37,6 +39,7 @@ export class ServerRenderedTemplateHmrStrategy extends HmrStrategy {
 					type: 'layout-update',
 					path: filePath,
 					timestamp: Date.now(),
+					...(documentChanged ? { documentChanged } : {}),
 				},
 			],
 		};

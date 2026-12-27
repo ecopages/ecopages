@@ -36,3 +36,6 @@ export const BROWSER_BUILD_META = 'eco-browser-build';
 
 /** The `<meta>` that names the newest change of the source a development document can hold; see `ClientBridgeEvent.change`. */
 export const DEV_CHANGE_META = 'eco-dev-change';
+
+/** The name of the `<meta>` element that marks a development document as the answer to a request that failed. */
+export const DEV_FAILED_DOCUMENT_META = 'eco-dev-failed';

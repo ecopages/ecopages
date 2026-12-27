@@ -33,6 +33,24 @@ describe('injectDevClientRuntimes', () => {
 		expect(document).not.toContain('old.0');
 	});
 
+	it.each([
+		{ status: 200, failed: false },
+		{ status: 404, failed: false },
+		{ status: 500, failed: true },
+	])('marks a $status document as failed: $failed', async ({ status, failed }) => {
+		const document = await (
+			await injectDevClientRuntimes(new Response('<html><head></head></html>', { status }), {
+				change: 0,
+				resolveRuntimes,
+				isCurrentSnapshot,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
+		).text();
+
+		expect(document.includes('<meta name="eco-dev-failed" content="" data-eco-dev>')).toBe(failed);
+	});
+
 	it('gives its scripts the nonce of the policy the response carries, beside the attribute that blocks rendering', async () => {
 		const response = new Response('<html><head></head></html>', {
 			headers: { 'Content-Security-Policy': "script-src 'nonce-YWJj' 'strict-dynamic'" },

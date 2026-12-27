@@ -196,7 +196,15 @@ The page receives the status and the error's message as props, in production too
 
 ### Redirects
 
-To redirect, throw a `Response`: `throw new Response(null, { status: 307, headers: { Location: '/sign-in' } })`. A Page that needs one has `cache: 'dynamic'`, since a static file cannot redirect and its build fails. When a Page with `revalidate` starts to throw a redirect or a 4xx, its stored HTML goes with the next revalidation, and later requests get the answer.
+To redirect, throw a `Response`:
+
+```ts
+import { toPagePath, withBasePath } from '@ecopages/core';
+
+throw new Response(null, { status: 307, headers: { Location: withBasePath(toPagePath('/sign-in')) } });
+```
+
+Ecopages adds no `basePath` or trailing slash to a `Location` you set, so build it with `withBasePath()` and, for a Page, `toPagePath()`. A Page that needs one has `cache: 'dynamic'`, since a static file cannot redirect and its build fails. When a Page with `revalidate` starts to throw a redirect or a 4xx, its stored HTML goes with the next revalidation, and later requests get the answer.
 
 An `HttpError` or a `Response` that a React Page throws inside a `<Suspense>` boundary answers nothing: the boundary shows its fallback and the status stays `200`. Check first, outside the boundary.
 

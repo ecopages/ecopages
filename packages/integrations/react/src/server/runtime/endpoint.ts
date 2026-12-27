@@ -36,7 +36,8 @@ const refuse = (status: number, error: string, extra: Record<string, unknown> = 
  * order: a caller of this site, a known id, a JSON request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
  * time limit covers all of it, so a call always ends, and no step starts after that: a write must not follow a `504`.
  * Nothing a caller sent is read before the guard allows it. An error a handler throws goes to the app's own error
- * handling, which hides its message.
+ * handling: `app.onError` answers it when set. Otherwise the status, message and `details` of an `HttpError` reach the
+ * browser, so write a message the caller may read, and any other error answers a plain 500 and is logged.
  */
 export function createServerFunctionRoute(options: ServerFunctionRouteOptions): ApiHandler {
 	const maxBodySize = Math.min(options.maxBodySize ?? DEFAULT_MAX_BODY_SIZE, options.appMaxBodySize);

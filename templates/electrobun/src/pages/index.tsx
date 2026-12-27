@@ -1,22 +1,15 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeadline } from '@ecopages/radiant-ui/headline';
 import { RuiLabel } from '@ecopages/radiant-ui/label';
 import { RuiInput } from '@ecopages/radiant-ui/input';
 import { ShellLayout } from '../layouts/shell-layout';
-import { withSession } from '../lib/auth.server';
-import { githubEnabled, origin } from '../lib/settings';
+import { requireAnonymous } from '../lib/auth.server';
+import { githubEnabled } from '../lib/settings';
 
 export default eco.page({
 	cache: 'dynamic',
-	middleware: [
-		(ctx, next) =>
-			withSession(
-				ctx,
-				() => Response.redirect(new URL(toPagePath('/dashboard'), origin)),
-				() => next(),
-			),
-	],
+	middleware: [requireAnonymous],
 	dependencies: { scripts: [{ src: '../lib/github-sign-in.ts' }] },
 	metadata: () => ({ title: 'Sign in', description: 'Sign in to your workspace.' }),
 	layout: ShellLayout,

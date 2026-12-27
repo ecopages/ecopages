@@ -96,7 +96,7 @@ export interface ProcessorAssetCapability {
 	/**
 	 * Supported patterns:
 	 * - `*`, as with none listed: `.css` for a `stylesheet` capability, the common image formats for an `image` one, and
-	 *   nothing for a `script` one
+	 *   nothing for a `script` one; a list without `*` takes only what it names
 	 * - `.css` or `css`
 	 * - `*.css`
 	 * - `*.{css,scss,sass}`

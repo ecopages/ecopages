@@ -61,9 +61,17 @@ export default defineConfig({
 
 ## Creating Pages with KitaJS
 
-Create routes with a `.kita.tsx` suffix so the Kita integration can claim them.
+Create routes with a `.kita.tsx` suffix so the Kita integration can claim them. Kita owns `.kita.tsx` files only, so give its Layouts and Components that suffix too.
 
-A [Layout](/docs/core/layouts) wraps the content of a Page. Create `src/layouts/base-layout.tsx`:
+Set Kita's JSX types in `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@kitajs/html" } }
+```
+
+In an app whose `tsconfig.json` names another runtime, start each Kita file with `/** @jsxImportSource @kitajs/html */`.
+
+A [Layout](/docs/core/layouts) wraps the content of a Page. Create `src/layouts/base-layout.kita.tsx`:
 
 ```tsx
 import type { LayoutProps } from '@ecopages/core';
@@ -76,7 +84,7 @@ export function BaseLayout({ children }: LayoutProps<JSX.Element>) {
 Then use it in a Page, such as `src/pages/index.kita.tsx`:
 
 ```tsx
-import { BaseLayout } from '@/layouts/base-layout';
+import { BaseLayout } from '@/layouts/base-layout.kita';
 import { eco } from '@ecopages/core';
 
 export default eco.page({

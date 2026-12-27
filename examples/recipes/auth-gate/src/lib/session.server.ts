@@ -1,4 +1,4 @@
-import { createMiddleware, toPagePath } from '@ecopages/core';
+import { createGuard, createMiddleware, redirect, toPagePath, withBasePath } from '@ecopages/core';
 
 export const SESSION_COOKIE = 'session';
 
@@ -24,10 +24,10 @@ export function readSession(request: Request): Session | null {
 export const loadSession = createMiddleware((ctx, next) => next({ session: readSession(ctx.request) }));
 
 /** Redirects a request without a session to the sign-in page, and provides the session to the page otherwise. */
-export const requireSession = createMiddleware((ctx, next) => {
+export const requireSession = createGuard((ctx, next) => {
 	const session = readSession(ctx.request);
 	if (!session) {
-		return ctx.response.redirect(toPagePath('/sign-in'));
+		return redirect(withBasePath(toPagePath('/sign-in')));
 	}
 	return next({ session });
 });

@@ -1961,19 +1961,18 @@ export type CrossSitePolicy = false | 'allow-non-browser';
  * });
  * ```
  *
- * @example With middleware
+ * @example With a guard
  * ```typescript
- * const authMiddleware = async (ctx, next) => {
- *   if (!ctx.request.headers.get('authorization')) {
- *     return ctx.response.status(401).json({ error: 'Unauthorized' });
- *   }
- *   return next();
- * };
+ * const requireUser = createGuard(async (ctx, next) => {
+ *   const user = await findUser(ctx.request.headers);
+ *   if (!user) return ctx.response.status(401).json({ error: 'Unauthorized' });
+ *   return next({ user });
+ * });
  *
  * app.get('/protected', async (ctx) => {
  *   return ctx.json({ message: 'Secret data' });
  * }, {
- *   middleware: [authMiddleware]
+ *   middleware: [requireUser]
  * });
  * ```
  *

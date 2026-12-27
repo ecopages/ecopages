@@ -133,7 +133,7 @@ app.group('/api/v1', (r) => {
 app.group('/api/admin', (r) => {
 	r.get('/stats', getStats);
 	r.post('/config', updateConfig);
-}, { middleware: [authMiddleware] });
+}, { middleware: [requireSession] });
 ```
 
 Routes within a group inherit the prefix and middleware. You can also add per-route middleware:
@@ -141,7 +141,7 @@ Routes within a group inherit the prefix and middleware. You can also add per-ro
 ```typescript
 app.group('/api', (r) => {
 	r.get('/public', publicHandler);
-	r.get('/protected', protectedHandler, { middleware: [authMiddleware] });
+	r.get('/protected', protectedHandler, { middleware: [requireSession] });
 }, { middleware: [loggingMiddleware] });
 ```
 
@@ -154,31 +154,32 @@ Middleware functions intercept requests before they reach the handler.
 ```typescript
 import type { Middleware } from '@ecopages/core';
 
-const authMiddleware: Middleware = async (ctx, next) => {
-	const token = ctx.request.headers.get('Authorization');
-	if (!token) {
-		return ctx.response.status(401).json({ error: 'Unauthorized' });
-	}
-	return next();
-};
-
 const logMiddleware: Middleware = async (ctx, next) => {
 	console.log(`${ctx.request.method} ${ctx.request.url}`);
 	return next();
 };
+
+const noStore: Middleware = async (_ctx, next) => {
+	const response = await next();
+	const headers = new Headers(response.headers);
+	headers.set('Cache-Control', 'no-store');
+	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
 ```
+
+Such a function runs before and after the handler. It returns a new `Response`, since the headers of a `Response.redirect()` and of a `fetch()` answer cannot be changed. To decide who may go on, or to pass typed values to the handler, use the helpers of the next section.
 
 ### Providing Locals with Middleware
 
-Middleware can provide typed values (session data, user info, etc.) to the handlers after it. `createMiddleware` continues with `next(locals)`, and a guard answers by returning a `Response` without calling `next`:
+Middleware can provide typed values (session data, user info, etc.) to the handlers after it: `createMiddleware` continues with `next(locals)`. To refuse a request, use [`createGuard`](/docs/core/request-locals#guard-a-route), which provides locals the same way:
 
 ```typescript
-import { createMiddleware } from '@ecopages/core';
+import { createGuard, redirect, toPagePath, withBasePath } from '@ecopages/core';
 
-const authMiddleware = createMiddleware(async (ctx, next) => {
+const requireSession = createGuard(async (ctx, next) => {
 	const session = await getSession(ctx.request.headers);
 	if (!session) {
-		return Response.redirect(new URL('/login', ctx.request.url));
+		return redirect(withBasePath(toPagePath('/login')));
 	}
 	return next({ session });
 });
@@ -202,7 +203,7 @@ app.group(
 			return ctx.json(post);
 		});
 	},
-	{ middleware: [authMiddleware] }
+	{ middleware: [requireSession] }
 );
 ```
 
@@ -212,7 +213,7 @@ Every handler in the group reads the same locals. A later middleware that provid
 
 ```typescript
 app.post('/api/posts', createPost, {
-	middleware: [authMiddleware, logMiddleware]
+	middleware: [requireSession, logMiddleware]
 });
 ```
 
@@ -223,13 +224,13 @@ import type { Middleware } from '@ecopages/core';
 
 // The inline function hides session from the handler: Property 'session' does not exist on type '{}'
 app.get('/me', (ctx) => ctx.json(ctx.locals.session), {
-	middleware: [authMiddleware, async (_ctx, next) => next()],
+	middleware: [requireSession, async (_ctx, next) => next()],
 });
 
 // Declared as a constant, it leaves session typed
 const passThrough: Middleware = async (_ctx, next) => next();
 app.get('/me', (ctx) => ctx.json(ctx.locals.session), {
-	middleware: [authMiddleware, passThrough],
+	middleware: [requireSession, passThrough],
 });
 ```
 
@@ -241,7 +242,7 @@ import { defineGet } from '@ecopages/core';
 app.add(
 	defineGet({
 		path: '/me',
-		middleware: [authMiddleware, async (_ctx, next) => next()],
+		middleware: [requireSession, async (_ctx, next) => next()],
 		handler: (ctx) => ctx.json(ctx.locals.session),
 	}),
 );
@@ -326,7 +327,7 @@ app.group('/api', (r) => {
 			})
 		}
 	});
-}, { middleware: [authMiddleware] });
+}, { middleware: [requireSession] });
 ```
 
 ### Query Validation
@@ -562,11 +563,11 @@ import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
 import PostListView from './src/views/post-list.tsx';
 import PostView from './src/views/post-view.tsx';
-import { createMiddleware } from '@ecopages/core';
+import { createGuard } from '@ecopages/core';
 
 const app = await createApp();
 
-const authMiddleware = createMiddleware(async (ctx, next) => {
+const requireSession = createGuard(async (ctx, next) => {
 	const session = await getSession(ctx.request.headers);
 	if (!session) throw HttpError.Unauthorized();
 	return next({ session });
@@ -601,7 +602,7 @@ app.group('/api/v1/admin', (r) => {
 			})
 		}
 	});
-}, { middleware: [authMiddleware] });
+}, { middleware: [requireSession] });
 
 // Global error handler
 app.onError((error, ctx) => {

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { createMiddleware } from '@ecopages/core';
+import { createGuard, createMiddleware } from '@ecopages/core';
 
 const defaultFlags = ['semantic-shells', 'explicit-routes', 'request-locals'];
 
@@ -19,7 +19,7 @@ export const requestInfoMiddleware = createMiddleware(async (ctx, next) => {
 	});
 });
 
-export const adminOnlyMiddleware = createMiddleware(async (ctx, next) => {
+export const adminOnlyMiddleware = createGuard(async (ctx, next) => {
 	if (ctx.request.headers.get('x-kitchen-role') !== 'admin') {
 		return ctx.response.status(403).json({
 			error: 'Admin access required',

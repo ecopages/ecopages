@@ -151,7 +151,7 @@ super({
 });
 ```
 
-Supported `kind` values: `script`, `stylesheet`, `image`. Extension patterns support `.css`, `*.css`, and grouped forms such as `*.{css,scss}`. With `*`, or without `extensions`, a `stylesheet` capability takes `.css`, an `image` one the common image formats, and a `script` one nothing.
+Supported `kind` values: `script`, `stylesheet`, `image`. Extension patterns support `.css`, `*.css`, and grouped forms such as `*.{css,scss}`. With `*`, or without `extensions`, a `stylesheet` capability takes `.css`, an `image` one the common image formats, and a `script` one nothing. A list without `*` takes only what it names, so write `['*', '*.scss']` to take other files too.
 
 `filter` is an optional regular expression tested against the full file path after the extension patterns match. Core clones it for each capability and removes the stateful `g` and `y` flags, so repeated asset checks do not depend on a previous match.
 

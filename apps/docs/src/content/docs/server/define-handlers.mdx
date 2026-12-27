@@ -178,14 +178,14 @@ A plain `<form method="post">` sends `application/x-www-form-urlencoded`, or `mu
 
 ```typescript
 import { z } from 'zod';
-import { definePost } from '@ecopages/core';
+import { definePost, toPagePath, withBasePath } from '@ecopages/core';
 
 export const addToCart = definePost({
   path: '/cart/add',
   schema: {
     body: z.object({ slug: z.string(), quantity: z.coerce.number().int().min(1) }),
   },
-  handler: ({ body, response }) => response.redirect(`/products/${body.slug}`, 303),
+  handler: ({ body, response }) => response.redirect(withBasePath(toPagePath(`/products/${body.slug}`)), 303),
 });
 ```
 
@@ -196,11 +196,14 @@ Posting `slug=chair&quantity=2` gives the handler `{ slug: 'chair', quantity: 2 
 A request that fails `schema.params`, `query`, `headers` or `body` answers HTTP 400 with `{ error: 'Validation failed', issues }`, which suits a JSON client. A route that serves an HTML form can answer in its own way with `onInvalid(issues, context)`, which receives every issue of the part that failed (`{ message, path }`) and returns the response. It works on `app.get()` and the other route options, in a group, and on a define helper or an endpoint file export:
 
 ```typescript
+import { z } from 'zod';
+import { definePost, toPagePath, withBasePath } from '@ecopages/core';
+
 export const addToCart = definePost({
   path: '/cart/add',
   schema: { body: z.object({ slug: z.string(), quantity: z.coerce.number().int().min(1) }) },
-  onInvalid: (issues, { response }) => response.redirect('/cart?notice=invalid', 303),
-  handler: ({ body, response }) => response.redirect(`/products/${body.slug}`, 303),
+  onInvalid: (issues, { response }) => response.redirect(withBasePath(toPagePath('/cart?notice=invalid')), 303),
+  handler: ({ body, response }) => response.redirect(withBasePath(toPagePath(`/products/${body.slug}`)), 303),
 });
 ```
 
@@ -236,11 +239,11 @@ Use `defineGroupHandler` when you have multiple routes that share a URL prefix a
 ```typescript
 // handlers/admin.ts
 import { defineGroupHandler } from '@ecopages/core';
-import { authMiddleware } from '../middleware/auth';
+import { requireSession } from '../middleware/auth';
 
 export const adminGroup = defineGroupHandler({
   prefix: '/admin',
-  middleware: [authMiddleware],
+  middleware: [requireSession],
   routes: (api) => [
     api.get({
       path: '/',
@@ -308,7 +311,7 @@ const createPostSchema = {
 
 export const adminGroup = defineGroupHandler({
   prefix: '/admin',
-  middleware: [authMiddleware],
+  middleware: [requireSession],
   routes: (api) => [
     api.post({
       path: '/posts',
@@ -327,7 +330,7 @@ export const adminGroup = defineGroupHandler({
 Import `json`, `html`, and `redirect` from `@ecopages/core` when a handler returns a body without using `context.response`:
 
 ```typescript
-import { defineGet, json, html, redirect } from '@ecopages/core';
+import { defineGet, json, html, redirect, toPagePath, withBasePath } from '@ecopages/core';
 
 export const health = defineGet({
   path: '/api/health',
@@ -341,7 +344,7 @@ export const landing = defineGet({
 
 export const loginRedirect = defineGet({
   path: '/login',
-  handler: async () => redirect('/sign-in', 303),
+  handler: async () => redirect(withBasePath(toPagePath('/sign-in')), 303),
 });
 ```
 
@@ -375,13 +378,13 @@ Params that fail the schema get a 400 response before the handler runs. A field 
 
 ### Middleware Locals
 
-`createMiddleware` makes a middleware that provides typed locals with `next(locals)`. A guard answers by returning a `Response` without calling `next`:
+`createMiddleware` makes a middleware that provides typed locals with `next(locals)`. A middleware that refuses a request is a guard, made with [`createGuard`](/docs/core/request-locals#guard-a-route), which provides locals the same way:
 
 ```typescript
 // middleware/auth.ts
-import { createMiddleware } from '@ecopages/core';
+import { createGuard } from '@ecopages/core';
 
-export const authMiddleware = createMiddleware(async (ctx, next) => {
+export const requireSession = createGuard(async (ctx, next) => {
   const token = ctx.request.headers.get('Authorization') ?? '';
   const user = await validateToken(token);
 
@@ -400,7 +403,7 @@ Handlers read the value from `ctx.locals.session`, typed from the route's or gro
 ```typescript
 // handlers/blog.ts
 import { defineGet, defineGroupHandler } from '@ecopages/core';
-import { authMiddleware } from '../middleware/auth';
+import { requireSession } from '../middleware/auth';
 import { z } from 'zod';
 
 const createPostSchema = {
@@ -439,7 +442,7 @@ export const detail = defineGet({
 // Protected routes
 export const protectedGroup = defineGroupHandler({
   prefix: '/api/posts',
-  middleware: [authMiddleware],
+  middleware: [requireSession],
   routes: (api) => [
     api.post({
       path: '/',

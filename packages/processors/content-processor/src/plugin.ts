@@ -122,6 +122,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	}
 
 	override plugins(): EcoBuildPlugin[] {
+		const hasImages = Object.values(this.options?.collections ?? {}).some(({ images }) => images?.length);
 		return [
 			{
 				...createContentPlugin(this.collectionModules, this.collectionServerModules, () =>
@@ -130,7 +131,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 				environments: ['server'],
 			},
 			...this.browserPlugins,
-			createEntryImagePlugin(this.contentFilesByImage),
+			...(hasImages ? [createEntryImagePlugin(this.contentFilesByImage)] : []),
 		];
 	}
 

@@ -44,7 +44,7 @@ export function createEntryImagePlugin(contentFilesByImage: ReadonlyMap<string, 
 		name: 'ecopages:content-images',
 		setup(build) {
 			build.onResolve({ filter: /^\.\.?\/.*\.\w+$/u }, ({ path: specifier, importer }) => {
-				if (!importer || contentFilesByImage.size === 0) return undefined;
+				if (!importer) return undefined;
 				const image = path.resolve(path.dirname(importer), specifier);
 				const contentFile = contentFilesByImage.get(image);
 				if (contentFile && !fileSystem.exists(image)) {

@@ -5,7 +5,7 @@ import type { Sharp } from 'sharp';
 export interface EncodingOptions {
 	/** Widths to encode, in pixels, for the browser to pick from; none is larger than the image itself. */
 	widths: readonly number[];
-	/** Quality from 1 to 100. */
+	/** Quality from 1 to 100; `png` is lossless and has none. */
 	quality: number;
 	format: 'webp' | 'avif' | 'jpeg' | 'png';
 }
@@ -76,7 +76,7 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * A photo is turned as its EXIF orientation says, and its sizes are those of the turned photo. A transparent image gets
  * a white background in a format without transparency (`jpeg`). An animation stays one as `webp` and fails in the other
  * formats, which would keep only its first frame. An animated PNG always fails, since sharp reads no more than that
- * frame. sharp loads on the first call, so a process that finds every image in
+ * frame. A `png` is written without a quality, for which sharp would cut its colours to 256. sharp loads on the first call, so a process that finds every image in
  * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
  * from deleting it, and may reuse what it read before an edit.
  *
@@ -115,7 +115,7 @@ async function encodeWidths(file: string, options: EncodingOptions): Promise<Enc
 		let image: Sharp = (decoded ? sharp(decoded.data, { raw: decoded.info }) : upright.clone()).resize({ width });
 		if (hasAlpha && options.format === 'jpeg') image = image.flatten({ background: '#ffffff' });
 		const { data, info } = await image
-			.toFormat(options.format, { quality: options.quality })
+			.toFormat(options.format, options.format === 'png' ? {} : { quality: options.quality })
 			.toBuffer({ resolveWithObject: true });
 		return { bytes: data, width: info.width, height: info.pageHeight ?? info.height };
 	};

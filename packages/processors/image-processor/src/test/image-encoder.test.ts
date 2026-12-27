@@ -58,6 +58,21 @@ it('gives every width the pixels and the shape of the image, turned as its EXIF 
 	}
 });
 
+it('keeps every colour of an image it writes as png', async () => {
+	const [width, height] = [64, 32];
+	const pixels = Buffer.from(
+		Array.from({ length: width * height }, (_, index) => [index & 255, (index >> 8) * 30, 90]).flat(),
+	);
+	const file = path.join(path.dirname(photo), 'gradient.png');
+	await sharp(pixels, { raw: { width, height, channels: 3 } })
+		.png()
+		.toFile(file);
+
+	const [encoded] = await encodeImage(file, { widths: [width], quality: 80, format: 'png' });
+
+	expect(await sharp(encoded!.bytes).raw().toBuffer()).toEqual(pixels);
+});
+
 it('gives the place of an image that fails to the next one', async () => {
 	const broken = path.join(path.dirname(photo), 'broken.jpg');
 	fs.writeFileSync(broken, 'not an image');

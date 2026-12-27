@@ -6,7 +6,7 @@ import type { ImageSource } from './attributes.ts';
 import { encodeImage, type EncodingOptions } from './image-encoder.ts';
 
 /** Raise it when {@link encodeImage} gives other bytes for the same image and options. */
-const ENCODER_VERSION = 2;
+const ENCODER_VERSION = 3;
 
 /**
  * How long a file no entry names is kept: another build of the app writes the files of an image before the entry that
@@ -16,7 +16,10 @@ const UNNAMED_FILE_LIFETIME_MS = 60 * 60 * 1000;
 
 /** The files one image was encoded into. */
 interface CacheEntry {
-	/** The image, relative to the app's root, so a cache restored in another folder is still valid. */
+	/**
+	 * The image, relative to the app's root, so a cache restored in another folder is still valid; absolute for one on
+	 * another Windows drive.
+	 */
 	source: string;
 	/** What the files depend on: the bytes of the image and the encoding options. */
 	key: string;
@@ -81,7 +84,7 @@ export class EncodedImageCache {
 			if (!name.endsWith('.json')) continue;
 			const entryPath = path.join(this.locations.cacheDir, name);
 			const entry = this.readEntry(entryPath);
-			if (entry && fileSystem.exists(path.join(this.locations.rootDir, entry.source))) {
+			if (entry && fileSystem.exists(path.resolve(this.locations.rootDir, entry.source))) {
 				for (const file of entry.files) used.add(file.name);
 			} else {
 				fileSystem.remove(entryPath);

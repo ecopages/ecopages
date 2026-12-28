@@ -26,7 +26,12 @@ export type ServerGraphBuildOptions = {
 	/** The server entry (`app.ts`). */
 	entryPath: string;
 	/**
-	 * The modules of the server entry's import graph, found by a scan of the entry that stops at views. A view any of
+	 * Endpoint route entries (`pages/**\/*.api.*`) that join the server entry's import graph scan so views they import
+	 * become View References without being treated as page routes that mark themselves shared.
+	 */
+	endpointEntries?: readonly string[];
+	/**
+	 * The modules of the server entry and Endpoint import graphs, found by a scan that stops at views. A view any of
 	 * them imports becomes a View Reference, unless the module is in `sharedModules`.
 	 */
 	entryGraph?: ReadonlySet<string>;
@@ -324,8 +329,9 @@ function createViewReferencePlugin(
 	emittedViews: Set<string> = new Set(),
 ): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
+	const endpointEntries = new Set((options.endpointEntries ?? []).map(realpathOf));
 	const scanning = options.scanEntryGraph !== undefined;
-	const entryGraph = new Set([entryPath, ...[...(options.entryGraph ?? [])].map(realpathOf)]);
+	const entryGraph = new Set([entryPath, ...endpointEntries, ...[...(options.entryGraph ?? [])].map(realpathOf)]);
 	const shared = new Map([...(options.sharedModules ?? [])].map(([module, route]) => [realpathOf(module), route]));
 	const integrations = collectViewIntegrations(options.integrations);
 	const compilesPageModules = new Set(
@@ -423,9 +429,12 @@ function createViewReferencePlugin(
 		},
 		buildEnd(error) {
 			if (scanning || error || !options.routeEntries) return;
+			const nonEndpointRouteEntries = options
+				.routeEntries()
+				.filter((route) => !endpointEntries.has(realpathOf(route)));
 			const found = findRouteReachedModules(
 				this,
-				[...options.routeEntries(), ...emittedViews],
+				[...nonEndpointRouteEntries, ...emittedViews],
 				importsView,
 				referenceFile,
 			);

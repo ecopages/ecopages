@@ -30,6 +30,7 @@ import { SERVE_CONFIG_MODULE_ID, type ServerGraphPackageImport } from '../rolldo
 import { createServeConfigData, createServeConfigSource } from '../serve-config-projection.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
+import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
@@ -157,26 +158,32 @@ type ServerEntryGraphScan = {
 };
 
 /**
- * Scans the server entry's import graph.
+ * Scans the import graph of the server entry and Endpoint files.
  *
  * @remarks
- * A scan of the entry alone with the same resolution as the graph build, stopping at every view. It runs before the
- * build, so whether an import is a reference never depends on the order the build reaches a module that the entry's
- * graph and a route share.
+ * A scan of the server entry and `pages/**\/*.api.*` Endpoints with the same resolution as the graph build, stopping at
+ * every view. It runs before the build, so whether an import is a reference never depends on the order the build
+ * reaches a module that the entry's graph and a route share.
  */
 async function scanServerEntryGraph(
 	appConfig: EcoPagesAppConfig,
 	entryPath: string,
 	outdir: string,
+	endpointEntries: readonly string[] = [],
 ): Promise<ServerEntryGraphScan> {
 	const scan: ServerEntryGraphScan = { modules: new Set(), views: new Set() };
+	const entrypoints: Record<string, string> = { app: path.resolve(entryPath) };
+	for (const endpoint of endpointEntries) {
+		entrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
+	}
 	appLogger.debugTime('serverEntryGraphScan');
 	await scanRolldownBuild(
 		createServerBuildRequest(appConfig, {
-			entrypoints: { app: path.resolve(entryPath) },
+			entrypoints,
 			outdir,
 			serverGraph: {
 				entryPath: path.resolve(entryPath),
+				endpointEntries,
 				appRoot: appConfig.rootDir,
 				cwd: graphRelativeLocation({ entryPath }, outdir).cwd,
 				integrations: serverGraphIntegrations(appConfig),
@@ -291,8 +298,9 @@ export async function buildServerGraph(
 	const views = new Set<string>();
 	const ssrScripts = new Set<string>();
 	const viewImporters = new Set<string>();
+	const endpointEntries = input.entryPaths.filter((file) => matchRoleSuffix(file)?.role === 'api');
 	const entryGraph = serverEntry
-		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir)).modules
+		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir, endpointEntries)).modules
 		: undefined;
 	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
 	const routeEntries = () => [
@@ -326,6 +334,7 @@ export async function buildServerGraph(
 								requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set(output, warning),
 							serverGraph: {
 								entryPath: path.resolve(serverEntry.entryPath),
+								endpointEntries,
 								appRoot: appConfig.rootDir,
 								...(serverEntry.serveConfig
 									? {

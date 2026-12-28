@@ -419,6 +419,92 @@ describe('production server-module graph', () => {
 		assert.deepEqual(manifest.views, ['src/views/card.ts']);
 	});
 
+	it('A view imported only by an Endpoint file is planned and built for production', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/pages/api'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/preview.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "preview" });\n',
+		);
+		const endpointPath = path.join(appDir, 'src/pages/api/preview.api.ts');
+		writeFileSync(endpointPath, "import Preview from '../../views/preview.ts';\nexport const GET = Preview;\n");
+		writeFileSync(path.join(appDir, 'graph-app.ts'), 'export const app = 1;\n');
+		const queue = requireBuildRuntime(appConfig).buildQueue;
+		const build = vi.spyOn(queue, 'build');
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: endpointPath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		const graphBuilds = build.mock.calls.filter(([options]) => options.serverGraph !== undefined).length;
+		assert.equal(graphBuilds, 1);
+		assert.deepEqual(manifest.views, ['src/views/preview.ts']);
+		const written = JSON.parse(readFileSync(path.join(manifest.outdir, 'server-modules.json'), 'utf8')) as {
+			views?: string[];
+		};
+		assert.deepEqual(written.views, ['src/views/preview.ts']);
+		assert.ok(manifest.modules['src/views/preview.ts']);
+	});
+
+	it('marks a helper shared when both an Endpoint and a Page reach a view through it', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/pages/api'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/views/preview.ts'),
+			'const eco = { page: (options) => options };\nexport default eco.page({ render: () => "preview" });\n',
+		);
+		writeFileSync(
+			path.join(appDir, 'src/components/barrel.ts'),
+			"export { default as Preview } from '../views/preview.ts';\n",
+		);
+		const endpointPath = path.join(appDir, 'src/pages/api/preview.api.ts');
+		writeFileSync(
+			endpointPath,
+			"import { Preview } from '../../components/barrel.ts';\nexport const GET = Preview;\n",
+		);
+		const pagePath = path.join(appDir, 'src/pages/shared-page.ts');
+		writeFileSync(pagePath, "import { Preview } from '../components/barrel.ts';\nexport default Preview;\n");
+		writeFileSync(path.join(appDir, 'graph-app.ts'), 'export const app = 1;\n');
+		const queue = requireBuildRuntime(appConfig).buildQueue;
+		const build = vi.spyOn(queue, 'build');
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: endpointPath }, { filePath: pagePath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		const graphBuilds = build.mock.calls.filter(([options]) => options.serverGraph !== undefined).length;
+		assert.equal(graphBuilds, 2);
+		assert.deepEqual(manifest.views, ['src/views/preview.ts']);
+	});
+
+	it('turns an HTML view imported only by an Endpoint file into a View Reference and compiles it', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/pages/api'), { recursive: true });
+		writeFileSync(path.join(appDir, 'src/pages/_snippet.html'), '<p>snippet</p>\n');
+		const endpointPath = path.join(appDir, 'src/pages/api/snippet.api.ts');
+		writeFileSync(endpointPath, "import Snippet from '../_snippet.html';\nexport const GET = Snippet;\n");
+		writeFileSync(path.join(appDir, 'graph-app.ts'), 'export const app = 1;\n');
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: endpointPath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		assert.deepEqual(manifest.views, ['src/pages/_snippet.html']);
+		assert.ok(manifest.modules['src/pages/_snippet.html']);
+	});
+
 	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });

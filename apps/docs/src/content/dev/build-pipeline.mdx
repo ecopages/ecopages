@@ -130,7 +130,7 @@ The graph is one Rolldown build with `preserveModules` (`buildServerGraph()`), w
 
 #### Views the server entry imports
 
-A module of `app.ts`'s own import graph imports a View Reference in place of a view: a virtual module of its own, while the view is emitted once as its own chunk. `scanServerEntryGraph()` finds those modules before the build, so the result never depends on the order modules are reached in.
+A module of `app.ts`'s or an Endpoint file's (`pages/**/*.api.*`) import graph imports a View Reference in place of a view: a virtual module of its own, while the view is emitted once as its own chunk and recorded in `server-modules.json`'s `views[]`. `scanServerEntryGraph()` finds those modules before the build, so the result never depends on the order modules are reached in.
 
 A route, or a view emitted for a reference, may reach one of those modules too, such as a barrel that a Page and a handler both import. One ESM module cannot import both a reference and the view, so a shared module imports the real view, which `ctx.render` accepts. Which modules are shared is known only once everything is loaded. When the build finds one, it stops before it emits anything and runs once more with those modules shared. A second build that finds another fails, because the build is then not deterministic.
 

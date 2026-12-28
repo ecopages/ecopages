@@ -16,7 +16,7 @@ export type ProductionServerModulesManifest = {
 	outdir: string;
 	buildId?: string;
 	modules: Record<string, string>;
-	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
+	/** Source keys of the views the server entry or Endpoint files imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
 	/** See {@link ServerModulesManifestFile.templates}. */
 	templates?: Record<string, RecordedTemplate>;
@@ -168,7 +168,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 }
 
 /**
- * Absolute paths of the views the server entry imported, from the emitted server graph.
+ * Absolute paths of the views the server entry or Endpoint files imported, from the emitted server graph.
  *
  * @remarks
  * For the build that emitted the graph, which keyed every view and so resolves each key.

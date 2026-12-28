@@ -149,6 +149,21 @@ function DocsSectionLink({
 	);
 }
 
+function DocsSidebarNavLink({ docs, page }: { docs: Docs; page: DocsNavItem }): JsxRenderable {
+	return (
+		<RuiSidebarMenuButton as="a" href={docs.urls.href(page.href)}>
+			{page.badge ? (
+				<span class="docs-nav-label">
+					<span>{page.title}</span>
+					<DocsBadge docs={docs} badge={page.badge} compact />
+				</span>
+			) : (
+				page.title
+			)}
+		</RuiSidebarMenuButton>
+	);
+}
+
 /**
  * @remarks
  * A section with a landing page links its title there, marked as the current page on the landing page itself. The
@@ -190,16 +205,19 @@ function DocsSidebarNav({
 						<RuiSidebarMenu aria-label={`${section.title} links`}>
 							{section.items.map((page) => (
 								<RuiSidebarMenuItem>
-									<RuiSidebarMenuButton as="a" href={docs.urls.href(page.href)}>
-										{page.badge ? (
-											<span class="docs-nav-label">
-												<span>{page.title}</span>
-												<DocsBadge docs={docs} badge={page.badge} compact />
-											</span>
-										) : (
-											page.title
-										)}
-									</RuiSidebarMenuButton>
+									<DocsSidebarNavLink docs={docs} page={page} />
+									{page.children?.length ? (
+										<RuiSidebarMenu
+											class="docs-layout__sub-menu"
+											aria-label={`${page.title} links`}
+										>
+											{page.children.map((child) => (
+												<RuiSidebarMenuItem>
+													<DocsSidebarNavLink docs={docs} page={child} />
+												</RuiSidebarMenuItem>
+											))}
+										</RuiSidebarMenu>
+									) : null}
 								</RuiSidebarMenuItem>
 							))}
 						</RuiSidebarMenu>

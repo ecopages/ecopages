@@ -1,18 +1,22 @@
 export type AdjacentNavLink = {
 	href: string;
 	title: string;
+	children?: readonly AdjacentNavLink[];
 };
 
-export type AdjacentNav = {
-	sections: Array<{ landing?: AdjacentNavLink; items: AdjacentNavLink[] }>;
+export type AdjacentNav<T extends AdjacentNavLink = AdjacentNavLink> = {
+	sections: Array<{ landing?: T; items: Array<T & { children?: readonly T[] }> }>;
 };
 
 /**
  * Every page of a docs nav in sidebar order, the sequence previous and next links follow: each section's landing
- * page, when it has one, then its pages.
+ * page, when it has one, then each page followed by its nested children.
  */
-export function flattenDocsNav<T extends AdjacentNavLink>(nav: { sections: Array<{ landing?: T; items: T[] }> }): T[] {
-	return nav.sections.flatMap((section) => (section.landing ? [section.landing, ...section.items] : section.items));
+export function flattenDocsNav<T extends AdjacentNavLink>(nav: AdjacentNav<T>): T[] {
+	return nav.sections.flatMap((section) => {
+		const pages = section.items.flatMap((item) => (item.children?.length ? [item, ...item.children] : [item]));
+		return section.landing ? [section.landing, ...pages] : pages;
+	});
 }
 
 /**
@@ -23,7 +27,7 @@ export function flattenDocsNav<T extends AdjacentNavLink>(nav: { sections: Array
  * so the links follow the route without client code.
  */
 export function findAdjacentNavItems<T extends AdjacentNavLink>(
-	nav: { sections: Array<{ landing?: T; items: T[] }> },
+	nav: AdjacentNav<T>,
 	href: string,
 ): { prev: T | null; next: T | null } | null {
 	const pages = flattenDocsNav(nav);

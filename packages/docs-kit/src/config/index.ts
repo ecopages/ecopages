@@ -51,7 +51,14 @@ export {
 	type DocsVersionsPer,
 	type DocsVersionStatus,
 } from './versions.ts';
-export { AGENT_SKILLS_ROOT, docsEntryPath, isDocsLanding, type DocsUrlEntry, type DocsUrls } from './urls.ts';
+export {
+	AGENT_SKILLS_ROOT,
+	docsEntryPath,
+	isDocsGroupIndex,
+	isDocsLanding,
+	type DocsUrlEntry,
+	type DocsUrls,
+} from './urls.ts';
 export {
 	alertToMarkdown,
 	codeTabsToMarkdown,

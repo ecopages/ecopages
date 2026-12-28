@@ -1,7 +1,13 @@
+import { createTestAppConfig } from '@ecopages/testing';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { SourceMap } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { createLazyImportPlugin, createServerOnlyCodePlugin, createSolidCompilerPlugin } from './compiler-plugins.ts';
+import {
+	createLazyImportPlugin,
+	createLazyModuleIdPlugin,
+	createServerOnlyCodePlugin,
+	createSolidCompilerPlugin,
+} from './compiler-plugins.ts';
 
 type Transformed = { code: string; map?: unknown };
 type Transform = (code: string, id: string) => Promise<Transformed | string | undefined>;
@@ -87,5 +93,37 @@ describe('Solid compiler plugins', () => {
 		);
 
 		expect(exposed).toEqual(['./a', './b']);
+	});
+
+	it('parses preserved JSX in Solid MDX modules to strip server-only code and wire lazy() calls', async () => {
+		const ownsMdx = (file: string) => file.endsWith('.mdx');
+		const mdxJsx = [
+			"import { lazy } from 'solid-js';",
+			"import { readSecret } from './secret.server.ts';",
+			"const Chart = lazy(() => import('./chart'));",
+			'export function unused() { return readSecret(); }',
+			'export default function MDXContent() { return <section><Chart /></section>; }',
+		].join('\n');
+
+		const stripped = codeOf(
+			await transformOf(createServerOnlyCodePlugin({ owns: ownsMdx, mdxExtensions: ['.mdx'] }))(
+				mdxJsx,
+				'/app/src/pages/guide.mdx',
+			),
+		);
+		expect(stripped).not.toContain('readSecret');
+		expect(stripped).toContain('<Chart />');
+
+		const exposed: string[] = [];
+		await transformOf(createLazyImportPlugin(['.mdx']), {
+			exposeImport: async (specifier: string) => void exposed.push(specifier),
+		})(mdxJsx, '/app/src/pages/guide.mdx');
+		expect(exposed).toEqual(['./chart']);
+
+		const appConfig = await createTestAppConfig({ rootDir: '/app' });
+		const stamped = codeOf(
+			await transformOf(createLazyModuleIdPlugin(appConfig, ['.mdx']))(mdxJsx, '/app/src/pages/guide.mdx'),
+		);
+		expect(stamped).toContain('"src/pages/guide.mdx?import=./chart"');
 	});
 });

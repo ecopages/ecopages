@@ -70,6 +70,16 @@ describe('MDXPlugin', () => {
 		).toThrow(/ecopagesJsxPlugin/);
 	});
 
+	it.each(['@solidjs/web', 'solid-js'])('rejects Solid jsxImportSource %s', (jsxImportSource) => {
+		expect(() =>
+			mdxPlugin({
+				compilerOptions: {
+					jsxImportSource,
+				} as StandaloneMdxCompilerOptions,
+			}),
+		).toThrow(/solidPlugin/);
+	});
+
 	it('initializes the shared MDX route renderer', async () => {
 		const plugin = mdxPlugin({
 			compilerOptions: {

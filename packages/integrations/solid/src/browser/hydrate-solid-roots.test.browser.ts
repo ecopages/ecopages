@@ -193,3 +193,43 @@ it('fails when a listed module does not load', async () => {
 
 	await expect(loadLazyModules('a-')).rejects.toThrow();
 });
+
+it('hydrates a Page root whose config declares config.layout (MDX page shape)', async () => {
+	const layoutComponent = (props: { children?: unknown }) => {
+		const main = getNextElement() as HTMLElement;
+		void props.children;
+		return main;
+	};
+	const pageComponent = Object.assign(
+		() => {
+			const button = getNextElement() as HTMLElement & { _$$click?: () => void };
+			button._$$click = () => void clicks.push('mdx-page');
+			delegateEvents(['click']);
+			runHydrationEvents();
+			return button;
+		},
+		{ config: { identity: { id: 'mdx-page' }, layout: layoutComponent } },
+	);
+	(scope.testComponents ??= {})['mdx-page'] = pageComponent;
+	const url = URL.createObjectURL(
+		new Blob([`export default globalThis.testComponents['mdx-page'];`], { type: 'text/javascript' }),
+	);
+	modules.push(url);
+	const { open, close } = renderRootElement({
+		kind: 'page',
+		moduleUrl: url,
+		componentId: 'mdx-page',
+		renderId: 'mdx-',
+		payload: { props: {}, layouts: [{}] },
+	});
+	document.body.innerHTML = `${open}<main _hk="mdx-0"><button _hk="mdx-1" id="mdx-btn">Go</button></main>${close}`;
+
+	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
+	hydrateSolidRoots();
+	await vi.waitFor(() =>
+		expect(document.querySelector('eco-solid-root')!.hasAttribute(HYDRATED_ATTRIBUTE)).toBe(true),
+	);
+
+	document.getElementById('mdx-btn')!.click();
+	expect(clicks).toEqual(['mdx-page']);
+});

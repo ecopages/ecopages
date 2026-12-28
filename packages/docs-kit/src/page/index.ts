@@ -99,13 +99,17 @@ function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] 
  * It lists a path per entry, renders the entry's MDX in `docsLayout()` with the collection's nav, and gives the page
  * its title, description, URL, Markdown twin and breadcrumb trail as {@link DocsPageMetadata}. The route file keeps
  * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404. A docs page lives at
- * `<root>/<section>/<page>`, and `content/docs/<section>/index.mdx` is its section's landing page, at
- * `<root>/<section>`. A section without one gets a generated landing page there instead, which lists the section's
- * pages with their badges and descriptions, so the section's URL never answers 404; the sidebar still links the
- * section's first page, as before. Under the root `/` the route matches every path no other route claims, but core
- * ranks it last: an exact route such as `/` or `/404`, a dynamic route and a more specific catch-all each win over it.
+ * `<root>/<section>/<page>`, `content/docs/<section>/index.mdx` is its section's landing page at `<root>/<section>`,
+ * and one sub-level of nested pages (`content/docs/<section>/<group>/index.mdx` plus sibling `<page>.mdx` files)
+ * serves at `<root>/<section>/<group>/` and `<root>/<section>/<group>/<page>/`. A section without a landing page gets
+ * a generated one there instead, which lists the section's pages (and nested children) with their badges and
+ * descriptions, so the section's URL never answers 404; the sidebar still links the section's first page, as before.
+ * Under the root `/` the route matches every path no other route claims, but core ranks it last: an exact route such
+ * as `/` or `/404`, a dynamic route and a more specific catch-all each win over it.
  *
- * @throws When an entry's slug has one segment, `content/docs/<page>.mdx`: a page belongs to a section.
+ * @throws When an entry's slug has one segment (`content/docs/<page>.mdx`: a page belongs to a section), or when
+ * `docs.nav(entries)` rejects nesting deeper than one sub-level, an orphan child without `<section>/<group>/index.mdx`,
+ * or a flat page colliding with `<section>/<group>/index.mdx`.
  */
 export function docsPage(
 	docs: Docs,

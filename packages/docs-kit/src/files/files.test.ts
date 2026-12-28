@@ -113,6 +113,47 @@ describe('llmsTxtFile', () => {
 		);
 	});
 
+	it('lists nested group pages in sidebar order with clean parent twin URLs', async () => {
+		const docs = defineDocs(base);
+		const nested = [
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+			{
+				slug: 'guides/react/server-components',
+				segments: ['guides', 'react', 'server-components'],
+				title: 'Server components',
+			},
+			{ slug: 'guides/react/index', segments: ['guides', 'react', 'index'], title: 'React' },
+			{ slug: 'guides/solid', segments: ['guides', 'solid'], title: 'Solid' },
+		];
+		const text = String(await llmsTxtFile(docs, nested).content({ params: {}, appConfig }));
+
+		expect(text).toContain(
+			[
+				'## Guides',
+				'',
+				'- [Guides](https://docs.example.test/docs/guides.md)',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md)',
+				'- [React](https://docs.example.test/docs/guides/react.md)',
+				'- [Server components](https://docs.example.test/docs/guides/react/server-components.md)',
+				'- [Solid](https://docs.example.test/docs/guides/solid.md)',
+			].join('\n'),
+		);
+
+		const hiddenParent = [
+			{ slug: 'guides/react/index', segments: ['guides', 'react', 'index'], title: 'React', llms: false },
+			{
+				slug: 'guides/react/server-components',
+				segments: ['guides', 'react', 'server-components'],
+				title: 'Server components',
+			},
+		];
+		const hiddenParentText = String(await llmsTxtFile(docs, hiddenParent).content({ params: {}, appConfig }));
+		expect(hiddenParentText).toContain(
+			'- [Server components](https://docs.example.test/docs/guides/react/server-components.md)',
+		);
+		expect(hiddenParentText).not.toContain('/docs/guides/react.md');
+	});
+
 	it("adds a page's badge label to its link text", async () => {
 		const docs = defineDocs({ ...base, badges: { beta: { label: 'Beta' } } });
 		const badged = [
@@ -159,6 +200,49 @@ describe('markdownTwinFile', () => {
 		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
 
 		expect(await markdownTwinFile(docs, [landing]).paths!({} as never)).toEqual([{ params: { slug: ['guides'] } }]);
+	});
+
+	it('serves a nested group parent twin at /docs/<section>/<group>.md, child twin underneath, and lists them in generated section index twins', async () => {
+		const docs = defineDocs(base);
+		const nested = [
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro', description: 'Start here.' },
+			{
+				slug: 'guides/react/server-components',
+				segments: ['guides', 'react', 'server-components'],
+				title: 'Server components',
+				description: 'Render on the server.',
+			},
+			{
+				slug: 'guides/react/index',
+				segments: ['guides', 'react', 'index'],
+				title: 'React',
+				description: 'React integration.',
+			},
+		];
+		const twin = markdownTwinFile(docs, nested);
+
+		expect(await twin.paths?.({ appConfig, runtimeOrigin: 'http://localhost' })).toEqual([
+			{ params: { slug: ['guides', 'intro'] } },
+			{ params: { slug: ['guides', 'react', 'server-components'] } },
+			{ params: { slug: ['guides', 'react'] } },
+			{ params: { slug: ['guides'] } },
+		]);
+		expect(await twin.content({ params: { slug: ['guides', 'react'] }, appConfig })).toContain(
+			'## From docs/guides/react/index',
+		);
+		expect(await twin.content({ params: { slug: ['guides', 'react', 'server-components'] }, appConfig })).toContain(
+			'## From docs/guides/react/server-components',
+		);
+		expect(await twin.content({ params: { slug: ['guides'] }, appConfig })).toBe(
+			[
+				'# Guides',
+				'',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md): Start here.',
+				'- [React](https://docs.example.test/docs/guides/react.md): React integration.',
+				'  - [Server components](https://docs.example.test/docs/guides/react/server-components.md): Render on the server.',
+				'',
+			].join('\n'),
+		);
 	});
 
 	it('lists a twin for each page without llms: false, and for each generated section landing page', async () => {
@@ -358,6 +442,25 @@ describe('searchIndexFile', () => {
 		expect(pages).toContain('/docs/guides/hidden/');
 		expect(pages).toContain('/docs/extras/faq/');
 		expect(pages).not.toContain('/docs/guides/unlisted/');
+	});
+
+	it('indexes nested group parent and child pages at their clean URLs under the section title', async () => {
+		const nested = [
+			{ slug: 'guides/react/index', segments: ['guides', 'react', 'index'], title: 'React' },
+			{
+				slug: 'guides/react/server-components',
+				segments: ['guides', 'react', 'server-components'],
+				title: 'Server components',
+			},
+		];
+		const write = vi.fn((records: readonly SearchRecord[]) => JSON.stringify(records));
+		const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };
+
+		await searchIndexFile(docs, nested, { provider }).content({ params: {}, appConfig });
+
+		const urlsAndSections = write.mock.calls[0]![0].map(({ url, section }) => ({ url, section }));
+		expect(urlsAndSections).toContainEqual({ url: '/docs/guides/react/', section: 'Guides' });
+		expect(urlsAndSections).toContainEqual({ url: '/docs/guides/react/server-components/', section: 'Guides' });
 	});
 
 	it('fails naming the mismatch when the route file exists but search is off', () => {

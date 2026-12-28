@@ -131,6 +131,179 @@ describe('buildDocsCrumbs', () => {
 	});
 });
 
+describe('nested child pages', () => {
+	/**
+	 * Child entries appear before their parent here, as happens when `compareBySection` sorts by a local `order`
+	 * smaller than the parent's.
+	 */
+	const nestedNav = buildDocsNav(
+		[
+			{ slug: 'integrations/overview', segments: ['integrations', 'overview'], title: 'Overview' },
+			{
+				slug: 'integrations/react/router',
+				segments: ['integrations', 'react', 'router'],
+				title: 'Router',
+				description: 'Client routing.',
+			},
+			{
+				slug: 'integrations/react/server-components',
+				segments: ['integrations', 'react', 'server-components'],
+				title: 'Server components',
+				badge: 'experimental',
+			},
+			{
+				slug: 'integrations/react/index',
+				segments: ['integrations', 'react', 'index'],
+				title: 'React',
+				description: 'Use React 19.',
+			},
+			{ slug: 'integrations/solid/index', segments: ['integrations', 'solid', 'index'], title: 'Solid' },
+			{ slug: 'integrations/lit', segments: ['integrations', 'lit'], title: 'Lit' },
+		],
+		{
+			sections: { integrations: { title: 'Integrations' } },
+			href: (entry) =>
+				entry.segments.length === 3 && entry.segments[2] === 'index'
+					? `/docs/${entry.segments[0]}/${entry.segments[1]}/`
+					: `/docs/${entry.slug}/`,
+		},
+	);
+
+	it('nests sibling group entries under <section>/<group>/index in parent order and omits children when empty', () => {
+		expect(nestedNav.sections[0]!.items).toEqual([
+			{ title: 'Overview', href: '/docs/integrations/overview/' },
+			{
+				title: 'React',
+				href: '/docs/integrations/react/',
+				description: 'Use React 19.',
+				children: [
+					{ title: 'Router', href: '/docs/integrations/react/router/', description: 'Client routing.' },
+					{
+						title: 'Server components',
+						href: '/docs/integrations/react/server-components/',
+						badge: 'experimental',
+					},
+				],
+			},
+			{ title: 'Solid', href: '/docs/integrations/solid/' },
+			{ title: 'Lit', href: '/docs/integrations/lit/' },
+		]);
+		expect(nestedNav.sections[0]!.items[2]).not.toHaveProperty('children');
+	});
+
+	it('includes the parent crumb for an active child page and keeps the 3-step trail for the parent', () => {
+		expect(buildDocsCrumbs(nestedNav, '/docs/integrations/react/')).toEqual([
+			{ label: 'Docs', href: '/docs/integrations/overview/' },
+			{ label: 'Integrations', href: '/docs/integrations/overview/' },
+			{ label: 'React', href: '/docs/integrations/react/' },
+		]);
+		expect(
+			buildDocsCrumbs(nestedNav, '/docs/integrations/react/server-components/', {
+				home: { label: 'Home', href: '/' },
+			}),
+		).toEqual([
+			{ label: 'Home', href: '/' },
+			{ label: 'Docs', href: '/docs/integrations/overview/' },
+			{ label: 'Integrations', href: '/docs/integrations/overview/' },
+			{ label: 'React', href: '/docs/integrations/react/' },
+			{ label: 'Server components', href: '/docs/integrations/react/server-components/' },
+		]);
+	});
+
+	it('flattens and steps through parent and child pages in sidebar order', () => {
+		expect(flattenDocsNav(nestedNav).map((item) => item.href)).toEqual([
+			'/docs/integrations/overview/',
+			'/docs/integrations/react/',
+			'/docs/integrations/react/router/',
+			'/docs/integrations/react/server-components/',
+			'/docs/integrations/solid/',
+			'/docs/integrations/lit/',
+		]);
+		expect(findAdjacentNavItems(nestedNav, '/docs/integrations/react/server-components/')).toMatchObject({
+			prev: { href: '/docs/integrations/react/router/' },
+			next: { href: '/docs/integrations/solid/' },
+		});
+	});
+
+	it('rejects entries nested deeper than one sub-level with a clear error', () => {
+		expect(() =>
+			buildDocsNav(
+				[
+					{
+						slug: 'integrations/react/server/deep',
+						segments: ['integrations', 'react', 'server', 'deep'],
+						title: 'Deep',
+					},
+				],
+				{ sections: { integrations: { title: 'Integrations' } }, href: (entry) => `/docs/${entry.slug}/` },
+			),
+		).toThrow('The docs entry "integrations/react/server/deep" is nested too deeply');
+	});
+
+	it('rejects a nested child without a sibling <section>/<group>/index parent page', () => {
+		expect(() =>
+			buildDocsNav(
+				[
+					{
+						slug: 'integrations/react/server-components',
+						segments: ['integrations', 'react', 'server-components'],
+						title: 'Server components',
+					},
+				],
+				{ sections: { integrations: { title: 'Integrations' } }, href: (entry) => `/docs/${entry.slug}/` },
+			),
+		).toThrow('The docs entry "integrations/react/server-components" has no parent page');
+	});
+
+	it('rejects a flat page and a group index that map to the same path', () => {
+		expect(() =>
+			buildDocsNav(
+				[
+					{ slug: 'integrations/react', segments: ['integrations', 'react'], title: 'React flat' },
+					{ slug: 'integrations/react/index', segments: ['integrations', 'react', 'index'], title: 'React' },
+				],
+				{ sections: { integrations: { title: 'Integrations' } }, href: (entry) => `/docs/${entry.slug}/` },
+			),
+		).toThrow('Both "integrations/react" and "integrations/react/index" map to the same page path');
+	});
+
+	it('keys groups by their full folder path when sectionOf groups different top-level folders together', () => {
+		const entries = [
+			{ slug: 'a/react/index', segments: ['a', 'react', 'index'], title: 'React A', area: 'shared' },
+			{ slug: 'a/react/router', segments: ['a', 'react', 'router'], title: 'Router A', area: 'shared' },
+			{ slug: 'b/react', segments: ['b', 'react'], title: 'React B', area: 'shared' },
+		];
+		const built = buildDocsNav(entries, {
+			sections: { shared: { title: 'Shared' } },
+			sectionOf: (entry) => entry.area,
+			href: (entry) => `/docs/${entry.slug}/`,
+		});
+
+		expect(built.sections[0]!.items).toEqual([
+			{
+				title: 'React A',
+				href: '/docs/a/react/index/',
+				children: [{ title: 'Router A', href: '/docs/a/react/router/' }],
+			},
+			{ title: 'React B', href: '/docs/b/react/' },
+		]);
+
+		expect(() =>
+			buildDocsNav(
+				[
+					{ slug: 'a/react/index', segments: ['a', 'react', 'index'], title: 'React A', area: 'shared' },
+					{ slug: 'b/react/child', segments: ['b', 'react', 'child'], title: 'Child B', area: 'shared' },
+				],
+				{
+					sections: { shared: { title: 'Shared' } },
+					sectionOf: (entry) => entry.area,
+					href: (entry) => `/docs/${entry.slug}/`,
+				},
+			),
+		).toThrow('add "b/react/index.mdx" to create its parent page, or move it directly under "b/"');
+	});
+});
+
 describe('breadcrumbListJsonLd', () => {
 	it('lists every crumb in order as a schema.org ListItem with an absolute URL', () => {
 		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');

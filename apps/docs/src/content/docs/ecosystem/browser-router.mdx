@@ -322,7 +322,7 @@ The router keeps the last 50 pages it fetched or prefetched in memory, so a link
 
 Hovering a link to a `no-store` page still prefetches it once, because the header is known only from the response, but the router never shows that copy: the click fetches the page again, starting as soon as the prefetch's headers arrive if the hover's request is still in flight, so a cart shows what it holds at the moment of the click. Set `data-eco-no-prefetch` on links to pages that are costly to render, so a hover does not render them for nothing.
 
-The page the visitor lands on is not kept, because a script cannot read the headers of its own document and so cannot tell whether it may be reused. The first link back to it fetches it, and later visits reuse that copy when its response allows. With `prefetch: false` the router keeps no pages at all. A call of a React [server function](/docs/integrations/react-server#a-server-function) drops every kept page.
+The page the visitor lands on is not kept, because a script cannot read the headers of its own document and so cannot tell whether it may be reused. The first link back to it fetches it, and later visits reuse that copy when its response allows. With `prefetch: false` the router keeps no pages at all. A call of a React [server function](/docs/integrations/react/server-components#a-server-function) drops every kept page.
 
 ### GET forms
 
@@ -388,7 +388,17 @@ document.addEventListener('eco:after-swap', () => {
 });
 ```
 
-> **Client-Only Scripts:** Scripts listening to client navigation events (`eco:after-swap`, `eco:page-load`) should be registered as client scripts (e.g., using `scripts: ['./component.script.ts']`) or guarded by `isServer` from `@ecopages/radiant/is-server` when used in Radiant projects where `document` is defined during SSR.
+<RuiAlert variant="info" layout="banner" class="unstyled">
+	<RuiAlertTitle>Client-Only Scripts</RuiAlertTitle>
+	<RuiAlertDescription>
+		<p>
+			Scripts listening to client navigation events (<code>eco:after-swap</code>, <code>eco:page-load</code>) should
+			be registered as client scripts (e.g., using <code>scripts: ['./component.script.ts']</code>) or guarded by{' '}
+			<code>isServer</code> from <code>@ecopages/radiant/is-server</code> when used in Radiant projects where{' '}
+			<code>document</code> is defined during SSR.
+		</p>
+	</RuiAlertDescription>
+</RuiAlert>
 
 ### Example: Navigation-Aware Components
 

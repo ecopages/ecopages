@@ -1,5 +1,6 @@
 import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
 import {
+	type BrowserImport,
 	type ComponentRenderInput,
 	findLostInJson,
 	type IntegrationRuntimeContext,
@@ -9,8 +10,9 @@ import {
 import { createComponent, NoHydration } from '@solidjs/web';
 import { renderPart } from '../compose-view.ts';
 import { createLazyModules, type LazyModules } from './lazy-modules.ts';
-import { isRootOfDocument, resolveRootModuleUrl } from '../root/root-assets.ts';
+import { isRootOfDocument, resolveModuleEntryImport, resolveRootModuleUrl } from '../root/root-assets.ts';
 import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
+import { COLLECTION_ENTRY_PREFIX } from '../solid.constants.ts';
 import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -62,8 +64,21 @@ function readServerChildren({ props, children }: ComponentRenderInput): string |
 	return value === undefined || value === null ? undefined : String(value);
 }
 
+async function resolveCollectionEntry(app: AppConfig, file: string): Promise<BrowserImport> {
+	const entry = await resolveModuleEntryImport(app, file);
+	if (entry) return entry;
+	throw new Error(
+		`[ecopages] The browser build has no entry for the Solid MDX file ${file}. Return getEntryDependencies(slug) from the Page's dependencies hook so the build emits its browser module for hydration.`,
+	);
+}
+
+function resolveLazyEntry(app: AppConfig, id: string): BrowserImport | Promise<BrowserImport> {
+	if (!id.startsWith(COLLECTION_ENTRY_PREFIX)) return resolveBrowserImport(app, id);
+	return resolveCollectionEntry(app, id.slice(COLLECTION_ENTRY_PREFIX.length));
+}
+
 const lazyModulesOf = (app: AppConfig, options: { preload: boolean }): LazyModules =>
-	createLazyModules((id) => resolveBrowserImport(app, id), options);
+	createLazyModules((id) => resolveLazyEntry(app, id), options);
 
 /** A view the browser never renders. */
 function prepareStatic(input: ComponentRenderInput): PreparedView {

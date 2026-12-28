@@ -1,18 +1,26 @@
-import { buildIslandHostAttributes, type EcoComponent, getComponentOwner } from '@ecopages/core';
+import {
+	buildIslandHostAttributes,
+	type EcoComponent,
+	type EcoComponentConfig,
+	type EcoPageFile,
+	getComponentOwner,
+} from '@ecopages/core';
 import {
 	type ComponentRenderInput,
 	type ForeignChildInterceptionInput,
 	createIntegrationRenderer,
+	ensurePageConfigLayouts,
 	type IntegrationRendererHookFactory,
 	type IntegrationRendererOptions,
 	LayoutChildrenNotRenderedError,
+	moveMdxMetadataOntoPage,
 	type PageClientPlan,
 	type PageClientPlanIslandEntry,
 	selectHydrationIslandEntries,
 } from '@ecopages/core/integration';
 import { isHydratable } from 'solid-js';
 import { composeView, type ViewPart } from '../compose-view.ts';
-import { createRootAssets, type RootBootstraps, type RootSource } from '../root/root-assets.ts';
+import { createModuleEntryAsset, createRootAssets, type RootBootstraps, type RootSource } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
 import { foreignSubtree, openForeignSubtree, wrapContent } from '../solid-internals/server-markup.ts';
 import {
@@ -98,12 +106,30 @@ function rendersInPlace(input: ForeignChildInterceptionInput, around: ComponentR
 }
 
 /** With `hydratePages: false` a Page is HTML, and only its Islands hydrate. */
-export type SolidRendererSettings = { hydratePages: boolean };
+export type SolidRendererSettings = { hydratePages: boolean; mdxExtensions?: readonly string[] };
+
+function isMdxFile(file: string, mdxExtensions: readonly string[]): boolean {
+	return mdxExtensions.some((extension) => file.endsWith(extension));
+}
+
+function normalizeMdxPageModule<TPageModule extends EcoPageFile>(pageModule: TPageModule): TPageModule {
+	const mdxModule = pageModule as TPageModule & { config?: EcoComponentConfig };
+	const { default: Page, config } = mdxModule;
+	if (typeof Page !== 'function') {
+		throw new TypeError('MDX file must export a callable default component.');
+	}
+	const attributedConfig = config ?? Page.config;
+	if (attributedConfig) {
+		ensurePageConfigLayouts(attributedConfig);
+		Page.config = attributedConfig;
+	}
+	return { ...moveMdxMetadataOntoPage(mdxModule), default: Page, config: attributedConfig } as unknown as TPageModule;
+}
 
 let rendersOutsideRoutes = 0;
 
 const createHooks = (
-	{ hydratePages }: SolidRendererSettings,
+	{ hydratePages, mdxExtensions = [] }: SolidRendererSettings,
 	{ appConfig, assetResolver, assetProcessingIntegration }: Parameters<IntegrationRendererHookFactory>[0],
 ): ReturnType<IntegrationRendererHookFactory> => {
 	const composedPages = new WeakMap<EcoComponent, ComposedPageRoot>();
@@ -126,6 +152,8 @@ const createHooks = (
 		);
 
 	return {
+		normalizePageModule: <TPageModule extends EcoPageFile>(file: string, pageModule: TPageModule): TPageModule =>
+			isMdxFile(file, mdxExtensions) ? normalizeMdxPageModule(pageModule) : pageModule,
 		renderComponent: async (input) => {
 			const { view, renderId, hydrates, lazy, open, close, isIsland } = await prepare(input);
 			const componentInstanceId = input.integrationContext?.componentInstanceId;
@@ -187,8 +215,27 @@ const createHooks = (
 				processedAssets: await assetResolver.processDependencies(dependencies, assetProcessingIntegration),
 			};
 		},
-		collectAppBrowserClientBuildEntries: async (plan) =>
-			(await createIslandAssets(plan)).map((dependency) => ({ dependency })),
+		collectAppBrowserClientBuildEntries: async (plan) => {
+			const islandEntries = selectHydrationIslandEntries(plan, SOLID_PLUGIN_NAME);
+			const islandAssets = await createRootAssets(appConfig, islandEntries.map(toRootSource), BOOTSTRAPS);
+			if (!hydratePages && islandEntries.length === 0) {
+				return [];
+			}
+			const islandFiles = new Set(islandEntries.map(({ file }) => file));
+			const mdxFiles = new Set(
+				(plan.sourceComponents ?? [])
+					.map((component) => component.config?.identity)
+					.filter(
+						(identity): identity is NonNullable<typeof identity> =>
+							identity?.integration === SOLID_PLUGIN_NAME &&
+							isMdxFile(identity.file, mdxExtensions) &&
+							!islandFiles.has(identity.file),
+					)
+					.map((identity) => identity.file),
+			);
+			const mdxAssets = [...mdxFiles].map((file) => createModuleEntryAsset(appConfig, file, BOOTSTRAP_SCRIPT_ID));
+			return [...islandAssets, ...mdxAssets].map((dependency) => ({ dependency }));
+		},
 	};
 };
 

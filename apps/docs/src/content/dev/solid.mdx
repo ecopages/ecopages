@@ -19,10 +19,11 @@ The model: the server writes each hydrating tree inside a **root** element that 
 
 | Contract | Solid |
 | --- | --- |
-| Plugin name / extensions | `solid` / `['.tsx']` by default; `extensions` replaces it |
-| Renderer | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry |
+| Plugin name / extensions | `solid` / `['.tsx']` by default; `extensions` replaces it, and `mdx` appends `mdx.extensions` (`['.mdx']` by default) |
+| Renderer | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry; normalizes MDX Page modules (`config.layout` and `getMetadata`) |
 | `bundlesPageDependencies` | `true` |
-| Build plugins | server-only removal and Foreign Boundaries for the browser, then the `lazy` plugins (exposed imports for the browser, module ids for the server) and `@solidjs/compiler`, for each environment |
+| `appTypes()` | Declares Solid `JSX.Element` module types for `mdxExtensions` when `mdx` is configured |
+| Build plugins | optional `solid-mdx-loader` (when `mdx` is configured), server-only removal and Foreign Boundaries for the browser, then the `lazy` plugins (exposed imports for the browser, module ids for the server) and `@solidjs/compiler`, for each environment |
 | Global dependencies | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
 
 An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`). `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is imported.
@@ -33,7 +34,8 @@ An app chooses the extension, so each plugin asks core who owns a file (`findInt
 | --- | --- |
 | `root/` | the root element, its payload, its assets and the static bootstrap; nothing in it knows Solid |
 | `solid-internals/` | everything that reads what Solid writes, or its `_$HY` state |
-| `build/` | compiler plugins |
+| `build/` | compiler and MDX loader plugins |
+| `content/` | `createLazyCollectionComponents` for Solid MDX content collections |
 | `render/` | the renderer |
 | `browser/` | the modules the browser loads |
 | `dev/` | HMR and the development build |
@@ -42,11 +44,12 @@ Solid documents little of what `solid-internals/` reads. Each reader checks the 
 
 ## Compiling
 
-- `removeServerOnlyCode` runs first, on the source as written, with `lazy` as a client root.
+- When `mdx` is set, `solid-mdx-loader` (`build/mdx-loader-plugin.ts`) runs first as an `onLoad` plugin over `@ecopages/mdx/core/loader` with `jsx: true`, `jsxImportSource: '@solidjs/web'`, `elementAttributeNameCase: 'html'`, `stylePropertyNameCase: 'css'`, and `loader: 'jsx'`. Its `recmaSolidMdxComponents` recma plugin wraps MDX's `_components` and `MDXLayout` wrapper values with `resolveMdxComponents` from `@ecopages/solid/mdx-runtime`, turning string tag names into `dynamic(() => tag, { static: true })` from `@solidjs/web` (Solid's compiler treats member-expression JSX tags like `<_components.h1>` as component calls rather than intrinsic tags, so raw strings would throw) while passing function components through unchanged.
+- `removeServerOnlyCode` runs next, on the source as written (or the preserved JSX of compiled MDX, parsed with `lang: 'jsx'`), with `lazy` as a client root.
 - `createForeignBoundaryPlugin` runs next: it has to see the imports before the compiler changes the JSX that reads them.
-- The [`lazy` plugins](#components-of-lazy) run next, on every module that imports `lazy` from `solid-js`, packages included.
-- The compiler runs with `hydratable` for both environments, so server and browser number elements alike. Source maps go through both steps.
-- `@solidjs/compiler` is a native build tool. It loads at the first compile, and `build-only-packages.json` keeps it out of a production start.
+- The [`lazy` plugins](#components-of-lazy) run next, on every module that imports `lazy` from `solid-js`, packages and MDX modules included.
+- The compiler runs with `hydratable` for both environments, so server and browser number elements alike. Because `@solidjs/compiler` requires a JS/TS file extension on `filename`, MDX files pass `${filename}.jsx` and remap their source map `sources` back to `filename`. Source maps go through both steps.
+- `@solidjs/compiler` and `@mdx-js/mdx` are build-only packages. `./serve` imports neither; `build-only-packages.json` keeps them out of a production start.
 
 ## Roots
 
@@ -55,7 +58,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **Which Pages.** The `hydratePages` setting of the renderer decides whether a Page is a root. Otherwise it renders like a static Layout.
 - **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
 - **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks declared Islands and Pages or Components a document of this process has as a root (`isRootOfDocument`); a non-island Component only `ctx.renderPartial` renders is static in production and takes any prop.
-- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
+- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. On the browser, `hydrateSolidRoots` calls `ensurePageConfigLayouts` so MDX Pages exporting `config.layout` compose the same Layout stack as the server. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
 
@@ -73,7 +76,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 Solid renders one on the server only when its asset manifest names the browser files of the module, and hydrates it only when that module is loaded.
 
 - **Compile.** `findLazyCalls` reads `lazy(() => import('...'))` from the syntax tree. For the browser, the plugin [exposes](/dev/plugin-pipeline#exposed-imports) the import. For the server, it passes a module id as the third argument of `lazy`: the key of `toBrowserImportKey`. A call it cannot read gets its file and line in place of a key, and the manifest throws with them. A call it does not see, such as one of a `lazy` exported again from another module, gets nothing, and Solid renders the component anew in the browser.
-- **Render.** Only a root gets a manifest (`createLazyModules`), which answers with `resolveBrowserImport`. Solid drops what a manifest rejects with, so the render fails through `onError`. Solid writes `modulepreload` links into a `<head>` only, so a root takes them from `onHead` and core gets them after the root element. An Island with a trigger takes none.
+- **Render.** Only a root gets a manifest (`createLazyModules`), which answers with `resolveBrowserImport`, or with the entry's browser module for `@ecopages/solid/lazy-collection-components` (`COLLECTION_ENTRY_PREFIX` via `$$moduleUrl`, paired with MDX `sourceComponents` built in `collectAppBrowserClientBuildEntries`). Solid drops what a manifest rejects with, so the render fails through `onError`. Solid writes `modulepreload` links into a `<head>` only, so a root takes them from `onHead` and core gets them after the root element. An Island with a trigger takes none.
 - **Browser.** Solid lists the modules under `_$HY.r[<id>_assets]`, for the root and for each `<Loading>`. It would load them inside `hydrate`, which then returns before it hydrated, and it renders the root anew when one fails. `loadLazyModules` loads them all first, as part of loading the root, and `forgetHydrationData` drops them.
 
 ## Islands and Foreign Children
@@ -117,7 +120,7 @@ Solid renders one on the server only when its asset manifest names the browser f
 `createSolidDevTransformContributor` claims Solid's modules and any module in the variant of the Foreign Boundary. It declares the packages the bootstraps and compiled modules import, so the dev server builds them together and the browser loads one Solid.
 
 - **Uncompiled packages.** A workspace or linked package may ship `.tsx`. The dev server [prebundles](/dev/dev-server#the-vendor-graph) packages without the app's plugins, so the contributor adds Solid's browser plugins there.
-- **An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place and keeps outside state. A Page, a Layout or a module that exports anything else reloads. A Page that does not hydrate reloads too.
+- **An edit** goes to `SolidHmrStrategy`. A script module that exports only components updates in place and keeps outside state. A Page, a Layout, an MDX file, or a module that exports anything else reloads. A Page that does not hydrate reloads too.
 - **React module on a Solid Page.** An edit reloads a Page that shows it as static HTML, a core rule ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
 - **Refreshable.** `exportsOnlyComponents` reads the exports from the syntax tree. A component is a function with a capitalized name or an `eco.component`.
 - **`eco.component`.** `prepareRefresh` moves its `render` to a named function, which Solid's refresh registers, and calls it through `createComponent`, which its runtime can replace. The transform and compiler run after it.

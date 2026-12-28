@@ -30,7 +30,7 @@ Strategies extend `HmrStrategy` and are tried by descending `priority`, which is
 | --- | --- | --- | --- | --- |
 | `ServerRenderedTemplateHmrStrategy` | core | 150 | files in the includes directory and the views the server entry imported (View References) | `layout-update`, with `documentChanged` for an include |
 | `ReactHmrStrategy` | React | 100 | React entrypoints, files React-owned entrypoints import, and React modules the browser loaded | `update` of a changed component module with the Page update as `fallback`; otherwise `update` per module URL, or `layout-update` for a Layout |
-| `SolidHmrStrategy` | Solid | 100 | the files Solid compiles | `update` of a module that exports only components, with `reload` as `fallback`; `reload` for a Page, a Layout or any other module |
+| `SolidHmrStrategy` | Solid | 100 | the files Solid compiles | `update` of a script module that exports only components, with `reload` as `fallback`; `reload` for a Page, a Layout, an MDX file, or any other module |
 | `EcopagesJsxHmrStrategy` | Ecopages JSX | 100 | JSX Pages and Layouts, and files rendered under JSX ownership | `layout-update` |
 | `JsHmrStrategy` | core | 25 | watched JS/TS entrypoints and their JS, TS, stylesheet and JSON dependencies in the source directory | `update` per entrypoint URL, or `reload` |
 | `TemplateSourceHmrStrategy` | core | 0 | any unclaimed template-extension file that is not a registered script entrypoint | `layout-update` |
@@ -64,7 +64,7 @@ Before the batch reaches a strategy, the invalidation plan asks two questions th
 | Method | Question | Default | Who answers otherwise |
 | --- | --- | --- | --- |
 | `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React: yes for the Pages it hydrates, and for every page when the edit sends a `layout-update`. Solid: yes for its own Pages, and for every page when the edit reloads. `JsHmrStrategy`: only for a Page that is itself an entrypoint it updates |
-| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid: `true` for a module that exports only components and is no Page or Layout, and, for React, only where React Refresh runs and not for an MDX module |
+| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid: `true` for a script module that exports only components and is no Page, Layout or MDX module (and, for React, only where React Refresh runs) |
 
 A strategy asks its context whether a file is a Page or a Layout and never reads a folder name:
 

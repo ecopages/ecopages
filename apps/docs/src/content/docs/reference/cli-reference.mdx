@@ -4,6 +4,7 @@ description: 'Command-line reference for ecopages init, dev, build, and related 
 order: 2
 ---
 
+import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
 import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # CLI Reference
@@ -109,7 +110,15 @@ Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules suc
 - It loads `eco.config.ts` (or the file given with `--config`), as `astro sync` does, and sets the processors up, so image optimization and the first stylesheet pass run too. Your entry file (`app.ts`) does not run.
 - Run it before the type checker: `"typecheck": "ecopages types && tsc --noEmit"`. The official templates ship that script. An app that [types its CSS Module classes](/docs/ecosystem/lightningcss-processor#type-the-class-names) also passes `--runExternalCode` to `tsc`.
 
-> **Note:** The entry file defaults to `app.ts`; override it with `--entry-file <file>`. A positional entry argument is refused.
+<RuiAlert variant="info" layout="banner" class="unstyled">
+	<RuiAlertTitle>Note</RuiAlertTitle>
+	<RuiAlertDescription>
+		<p>
+			The entry file defaults to <code>app.ts</code>; override it with <code>--entry-file &lt;file&gt;</code>. A
+			positional entry argument is refused.
+		</p>
+	</RuiAlertDescription>
+</RuiAlert>
 
 ---
 
@@ -171,7 +180,15 @@ When the preferred port is already in use, `ecopages dev` and `ecopages preview`
 | `ECOPAGES_LOGGER_DEBUG` | Enables verbose debug logging.       | `false`                 |
 | `ECOPAGES_PREVIEW_SERVE_ONLY` | For `ecopages preview`, serve existing output without rebuilding or writing to `dist/`. | `false` |
 
-> **Note:** A flag with an environment variable in the table above sets that variable for the app's process, so one command can use another host, port or base URL without editing `eco.config.ts`.
+<RuiAlert variant="info" layout="banner" class="unstyled">
+	<RuiAlertTitle>Note</RuiAlertTitle>
+	<RuiAlertDescription>
+		<p>
+			A flag with an environment variable in the table above sets that variable for the app's process, so one command
+			can use another host, port or base URL without editing <code>eco.config.ts</code>.
+		</p>
+	</RuiAlertDescription>
+</RuiAlert>
 
 ---
 

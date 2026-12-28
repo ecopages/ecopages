@@ -9,5 +9,5 @@ export default defineConfig({
 	distDir: artifactScope ? `dist-${artifactScope}` : 'dist',
 	workDir: artifactScope ? `.eco-${artifactScope}` : '.eco',
 	devToolbar: devToolbar(),
-	integrations: [solidPlugin()],
+	integrations: [solidPlugin({ mdx: {} })],
 });

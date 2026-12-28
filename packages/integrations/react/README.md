@@ -133,7 +133,7 @@ export const Product = serverComponent({
 
 **What a guard does not protect.** A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it, so each function has its own. And a guard knows who calls, not what they ask for: check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` do not run when a Page renders the component: the Page decides who sees it.
 
-The [Server components docs](https://ecopages.app/docs/integrations/react-server) cover interactive parts, refresh, server functions and who may call them, limits, runtimes and React security updates.
+The [Server components docs](https://ecopages.app/docs/integrations/react/server-components) cover interactive parts, refresh, server functions and who may call them, limits, runtimes and React security updates.
 
 ## Server-Only Code
 

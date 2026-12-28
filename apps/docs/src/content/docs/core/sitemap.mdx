@@ -85,8 +85,10 @@ Ecopages is **fail-closed** on metadata: if metadata resolution throws, the URL 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Dynamic pages are out of scope</RuiAlertTitle>
 	<RuiAlertDescription>
-		Pages with <code>cache: 'dynamic'</code> are skipped during static generation and appear in the sitemap only when you list them in <code>extraUrls</code>.
-		Request-time-only routes are not listed either.
+		<p>
+			Pages with <code>cache: 'dynamic'</code> are skipped during static generation and appear in the sitemap only when
+			you list them in <code>extraUrls</code>. Request-time-only routes are not listed either.
+		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 
@@ -134,9 +136,11 @@ Relative paths resolve against `baseUrl` followed by `basePath`. Absolute `http(
 <RuiAlert variant="warning" layout="banner" class="unstyled">
 	<RuiAlertTitle>extraUrls bypass exclude and page robots</RuiAlertTitle>
 	<RuiAlertDescription>
-		URLs in <code>extraUrls</code> are always appended (deduped). They are not filtered by <code>exclude</code> or
-		<code>metadata.robots.index</code>. Use this deliberately — for example to list <code>/admin/manifest.json</code>{' '}
-		while excluding <code>/admin/**</code> pages.
+		<p>
+			URLs in <code>extraUrls</code> are always appended (deduped). They are not filtered by <code>exclude</code> or{' '}
+			<code>metadata.robots.index</code>. Use this deliberately — for example to list{' '}
+			<code>/admin/manifest.json</code> while excluding <code>/admin/**</code> pages.
+		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 

@@ -93,7 +93,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 **A shared swap** is done by `PageTree`. A Layout is kept while both Pages have the same function at the same place.
 
 - **Props.** A kept Layout reads its props through a proxy over a signal (`createLiveProps`). Solid's `merge` with a function creates an owner, which would shift the hydration ids.
-- **One place.** The outlet must stand once in both documents. If a Layout hides its children, or shows them twice, the Layout around it is tried.
+- **One place.** The outlet must stand once in both documents. If a Layout hides its children, or shows them twice, the Layout around it is tried. New props can move the children to another place, so `replace` applies them first, with no content, and then looks the outlet up again.
 - **The Page is created, not claimed.** Solid trusts the server for the text, attributes and structure of an element it claims. The server rendered the Page with the first state of its Layouts, and the live ones have moved on. So `createServedElements` turns claiming off for that render: Solid creates the elements with the live context, and still reads the server's data, so no loader runs again.
 - **Foreign Children** exist only as server HTML, so the boundary takes their elements out of the fetched document by hydration key (`withFetchedSubtrees`).
 - **Data scripts.** `adoptHydrationData` runs the next root's scripts as copies with the nonce of the live document.

@@ -62,6 +62,52 @@ test.describe('The Solid client router', () => {
 		expect(reports).toEqual([]);
 	});
 
+	test('renders the next Page once where a Layout moves its children with a prop', async ({ page }) => {
+		const reports = collectReports(page);
+		await open(page, '/routed/a/');
+		await expectCounter(page, 'inner', 0);
+
+		await link(page, 'aside').click();
+		await expect(page.locator('aside').getByTestId('page-aside')).toBeVisible();
+		await expectWorks(page, 'aside', 0);
+		await expectCounter(page, 'inner', 1);
+		await link(page, 'b').click();
+		await expect(page.locator('aside')).toHaveCount(0);
+		await expectWorks(page, 'b', 1);
+
+		expect(await readCleanups(page)).toEqual(['a', 'aside']);
+		expect(await isSameDocument(page)).toBe(true);
+		expect(reports).toEqual([]);
+	});
+
+	test('knows the Page another router brought in', async ({ page }) => {
+		await open(page, '/routed/a/');
+		await link(page, 'plain').click();
+		await expect(page.getByRole('heading', { name: 'plain' })).toBeVisible();
+		await page.evaluate(() => {
+			const next = document.createElement('a');
+			next.href = '/routed/b/';
+			next.textContent = 'to b';
+			document.body.append(next);
+		});
+		await link(page, 'to b').click();
+		await expect(page.getByTestId('page-b')).toBeVisible();
+		await hydrated(page);
+		const requests: string[] = [];
+		page.on('request', (request) => requests.push(request.url()));
+
+		await page.evaluate(() => {
+			history.pushState(null, '', '#one');
+			history.pushState(null, '', '#two');
+		});
+		await page.goBack();
+
+		await expect(page).toHaveURL('/routed/b/#one');
+		await expectWorks(page, 'b', 0);
+		expect(requests.filter((url) => url.endsWith('/routed/b/'))).toEqual([]);
+		expect(await isSameDocument(page)).toBe(true);
+	});
+
 	test('follows the history, and replaces an entry when asked to', async ({ page }) => {
 		await open(page, '/routed/a/');
 		await expectCounter(page, 'outer', 0);

@@ -10,9 +10,6 @@ export interface BaseLayoutProps extends LayoutProps<JSX.Element> {
 }
 
 export const BaseLayout = eco.layout<JSX.Element, BaseLayoutProps>({
-	dependencies: {
-		scripts: ['./router.script.ts'],
-	},
 	render: (props) => (
 		<>
 			<header class="site-header">

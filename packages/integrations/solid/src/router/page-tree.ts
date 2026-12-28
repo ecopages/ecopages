@@ -29,8 +29,8 @@ type Tier = {
 /** Renders `view` in the empty `element`, and returns what disposes it. */
 export type RenderContent = (view: () => unknown, element: HTMLElement, hydrationId: string) => () => void;
 
-/** The outlet of a kept Layout in the live page and in the next document. */
-type SharedOutlet = { kept: number; outlet: Outlet; live: HTMLElement; next: HTMLElement };
+/** The outlet of a kept Layout, and its element in the next document. */
+type SharedOutlet = { kept: number; outlet: Outlet; next: HTMLElement };
 
 /**
  * Props that follow `read`, with the children of the Layout.
@@ -154,24 +154,47 @@ export class PageTree {
 			const nextElements = findOutlets(next, kept - 1);
 			if (!outlet || others.length > 0 || liveElements.length !== 1 || nextElements.length !== 1) continue;
 			if (liveElements[0]!.getAttribute(OUTLET_ATTRIBUTE) !== `${kept - 1}:${outlet.id}`) continue;
-			return { kept, outlet, live: liveElements[0]!, next: nextElements[0]! };
+			return { kept, outlet, next: nextElements[0]! };
 		}
 		return undefined;
 	}
 
-	/** Gives the kept Layouts their new props, and renders the next Page in place of what the last of them shows. */
+	/**
+	 * Gives the kept Layouts their new props, and renders the next Page where the last of them shows its children.
+	 *
+	 * @remarks
+	 * New props can move the children to another place of the Layout, so the outlet is looked up again once they apply.
+	 * Until then the Layout has no content, or it would render the Page there without the server's data. A Layout that no
+	 * longer shows its children renders the Page when it does again.
+	 *
+	 * @param host - The live root.
+	 * @returns The element that shows the Page, or `host` when none does.
+	 * @throws When the Layout now shows its children more than once, and the server's data serves one place.
+	 */
 	replace(
-		{ kept, outlet, live, next }: SharedOutlet,
+		{ kept, outlet, next }: SharedOutlet,
+		host: Element,
 		page: ViewPart,
 		layouts: readonly ViewPart[],
 		render: RenderContent,
-	): void {
+	): Element {
+		const tier = this.tiers[kept - 1]!;
 		outlet.clear();
-		for (const [index, tier] of this.tiers.slice(0, kept).entries()) tier.setProps(layouts[index]!.props ?? {});
+		tier.content = () => undefined;
+		for (const [index, { setProps }] of this.tiers.slice(0, kept).entries()) setProps(layouts[index]!.props ?? {});
+		flush();
 		const view = this.createView(page, layouts.slice(kept), kept);
+		const [current, ...others] = tier.outlets;
+		if (others.length > 0) throw new Error('A Layout shows its children in more than one place.');
+		const live = findOutlets(host, kept - 1).find(
+			(element) => element.getAttribute(OUTLET_ATTRIBUTE) === `${kept - 1}:${current?.id}`,
+		);
+		if (!current || !live) return host;
+		current.clear();
 		flush();
 		live.replaceChildren();
 		const hydrationId = next.getAttribute(OUTLET_ATTRIBUTE)!.slice(`${kept - 1}:`.length);
-		runWithOwner(outlet.owner, () => outlet.hold(render(view, live, hydrationId)));
+		runWithOwner(current.owner, () => current.hold(render(view, live, hydrationId)));
+		return live;
 	}
 }

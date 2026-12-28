@@ -37,6 +37,7 @@ export const Outer = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { title?
 						<a href="/routed/a/">a</a>
 						<a href="/routed/b/">b</a>
 						<a href="/routed/c/">c</a>
+						<a href="/routed/aside/">aside</a>
 						<a href="/routed/failing/">failing</a>
 						<a href="/routed/react/">react</a>
 						<a href="/finished/">finished</a>
@@ -67,12 +68,14 @@ export const Outer = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { title?
 	},
 });
 
-export const Inner = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { note?: string }>({
+export const Inner = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { note?: string; aside?: boolean }>({
 	render: (props) => (
 		<section>
 			<p data-testid="note">{props.note}</p>
 			<Counter name="inner" />
-			{props.children}
+			<Show when={props.aside} fallback={props.children}>
+				<aside>{props.children}</aside>
+			</Show>
 		</section>
 	),
 });

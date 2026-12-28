@@ -75,12 +75,11 @@ export class PageSwap {
 		attachDeclarativeShadowRoots(next.host);
 		forgetServerSubtrees(host, shared.kept);
 		copyAttributes(host, next.host);
-		withFetchedSubtrees(host, shared.next, () =>
-			tree.replace(shared, page, layouts, (view, element, hydrationId) =>
+		return withFetchedSubtrees(host, shared.next, () =>
+			tree.replace(shared, host, page, layouts, (view, element, hydrationId) =>
 				renderServedView(view, element, { renderId: next.root.renderId, hydrationId }),
 			),
 		);
-		return shared.live;
 	}
 
 	/**

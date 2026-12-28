@@ -67,7 +67,7 @@ export class SolidRouter {
 	private readonly listeners = new AbortController();
 	private unregister?: () => void;
 	private visits = 0;
-	/** The URL of the page that is shown, or the last fragment of it that the visitor followed. */
+	/** The URL of the page that is shown, also when another router brought it in, or the last fragment of it that the visitor followed. */
 	private shownHref = window.location.href;
 	private pointerIntent: EcoPendingNavigationIntent | null = null;
 	private queuedHref: string | null = null;
@@ -83,6 +83,7 @@ export class SolidRouter {
 		const { signal } = this.listeners;
 		document.addEventListener('pointerdown', (event) => this.onPointerDown(event), { capture: true, signal });
 		document.addEventListener('click', (event) => this.onClick(event), { capture: true, signal });
+		document.addEventListener('eco:after-swap', () => (this.shownHref = window.location.href), { signal });
 		window.addEventListener('popstate', () => this.onPopState(), { signal });
 		const runtime = getEcoNavigationRuntime();
 		this.unregister = runtime.register({
@@ -316,7 +317,6 @@ export class SolidRouter {
 			},
 			onSwapped: () => getEcoNavigationRuntime().claimOwnership(ROUTER_OWNER),
 			afterSwap: () => {
-				this.shownHref = window.location.href;
 				const { scrollBehavior, smoothScroll } = this.options;
 				manageWindowScroll(url, previousUrl, { scrollBehavior, smoothScroll });
 				restoreScrollPositions(toPath(url), direction === 'back');

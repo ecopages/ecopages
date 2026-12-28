@@ -52,7 +52,7 @@ The app graph and the config graph are separate. During `ecopages build` and `pr
 | Under `dev`, `build` or `start` | `createServerGraphPlugins()`, which also emits each view as a module of its own |
 | From source, in `preview --serve-only` | The CLI's `view-reference-preload.js` |
 
-Only modules of `app.ts`'s own graph get references. A Page that imports the same file gets the real view, the instance the reference loads.
+Only modules of `app.ts`'s own graph and Endpoint files (`pages/**/*.api.*`) and the modules they import get references. A Page that imports the same file gets the real view, the instance the reference loads. (`ecopages dev` builds `app.ts` up front and compiles Endpoints on demand with the same View Reference rules.)
 
 ### What counts as a view
 
@@ -67,7 +67,7 @@ A view may live in a package, linked or installed. The rule never looks at `node
 
 ### A module both sides import
 
-A barrel may be imported by `app.ts` and by a Page. One module cannot import both a reference and the real view, so a shared module imports the real view, which `ctx.render` accepts too. The build finds these modules after loading the graph, then builds once more with them marked as shared ([Build pipeline](/dev/build-pipeline#one-server-graph)).
+A barrel may be imported by `app.ts` or an Endpoint and by a Page. One module cannot import both a reference and the real view, so a shared module imports the real view, which `ctx.render` accepts too. The build finds these modules after loading the graph, then builds once more with them marked as shared ([Build pipeline](/dev/build-pipeline#one-server-graph)).
 
 A view whose Integration compiles Pages itself, such as HTML, has no module to share. That case fails the build and names the files.
 

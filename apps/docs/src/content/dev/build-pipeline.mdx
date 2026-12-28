@@ -307,7 +307,7 @@ Each Integration renderer plans its instances with `planProductionRoutes()`. Pla
 
 **The build never runs a Dynamic Page's `props`.** That hook reads the request, its Query and its Locals, none of which exist at build. Its `dependencies` resolver receives `{ params, query }` only, because a Page Browser Graph is cached by Params and Query, and request data must not decide it.
 
-A route instance that fails to plan fails the build, unless it runs with `--keep-going`. A route template or a view the server entry imports only warns, and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
+A route instance that fails to plan fails the build, unless it runs with `--keep-going`. A route template or a view `app.ts` or an Endpoint imports only warns, and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
 
 ### One build, one set of options
 

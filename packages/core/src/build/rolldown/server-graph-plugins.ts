@@ -411,8 +411,8 @@ function createViewReferencePlugin(
 				if (!compilesPageModules.has(owner.name)) return resolved;
 				this.error(
 					route
-						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
-						: `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, which only the server entry and the modules it imports can import. Import it from ${relative(entryPath)} or a module it imports, where it becomes a View Reference.`,
+						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} (or an Endpoint) and ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} or an Endpoint reaches.`
+						: `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, which only the server entry, Endpoint files and the modules they import can import. Import it from ${relative(entryPath)}, an Endpoint or a module they import, where it becomes a View Reference.`,
 				);
 			},
 		},

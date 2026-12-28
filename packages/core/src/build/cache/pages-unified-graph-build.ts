@@ -152,7 +152,7 @@ function serverGraphIntegrations(appConfig: EcoPagesAppConfig) {
 	}));
 }
 
-/** What a scan of the server entry's import graph found; see {@link scanServerEntryGraph}. */
+/** What a scan of the server entry and Endpoint import graphs found; see {@link scanServerEntryGraph}. */
 type ServerEntryGraphScan = {
 	/** The modules of the graph, which import views as View References. */
 	modules: Set<string>;
@@ -160,25 +160,14 @@ type ServerEntryGraphScan = {
 	views: Set<string>;
 };
 
-/**
- * Scans the import graph of the server entry and Endpoint files.
- *
- * @remarks
- * A scan of the server entry and `pages/**\/*.api.*` Endpoints with the same resolution as the graph build, stopping at
- * every view. It runs before the build, so whether an import is a reference never depends on the order the build
- * reaches a module that the entry's graph and a route share.
- */
-async function scanServerEntryGraph(
+async function scanEntryGraphModules(
 	appConfig: EcoPagesAppConfig,
 	entryPath: string,
 	outdir: string,
-	endpointEntries: readonly string[] = [],
+	entrypoints: Record<string, string>,
+	endpointEntries: readonly string[],
 ): Promise<ServerEntryGraphScan> {
 	const scan: ServerEntryGraphScan = { modules: new Set(), views: new Set() };
-	const entrypoints: Record<string, string> = { app: path.resolve(entryPath) };
-	for (const endpoint of endpointEntries) {
-		entrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
-	}
 	appLogger.debugTime('serverEntryGraphScan');
 	await scanRolldownBuild(
 		createServerBuildRequest(appConfig, {
@@ -196,6 +185,27 @@ async function scanServerEntryGraph(
 		}),
 	).finally(() => appLogger.debugTimeEnd('serverEntryGraphScan'));
 	return scan;
+}
+
+/**
+ * Scans the import graph of the server entry and Endpoint files.
+ *
+ * @remarks
+ * A scan of the server entry and `pages/**\/*.api.*` Endpoints with the same resolution as the graph build, stopping at
+ * every view. It runs before the build, so whether an import is a reference never depends on the order the build
+ * reaches a module that the entry's graph and a route share.
+ */
+async function scanServerEntryGraph(
+	appConfig: EcoPagesAppConfig,
+	entryPath: string,
+	outdir: string,
+	endpointEntries: readonly string[] = [],
+): Promise<ServerEntryGraphScan> {
+	const entrypoints: Record<string, string> = { app: path.resolve(entryPath) };
+	for (const endpoint of endpointEntries) {
+		entrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
+	}
+	return scanEntryGraphModules(appConfig, entryPath, outdir, entrypoints, endpointEntries);
 }
 
 /**
@@ -262,7 +272,7 @@ export type ServerGraphBuildOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
-	/** The views a module of the server entry's graph imports. */
+	/** The views a module of `app.ts`'s or an Endpoint's graph imports. */
 	views: Set<string>;
 	/** Declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints. */
 	islands: Set<string>;
@@ -563,6 +573,23 @@ export async function buildServerGraphEntries(
 	for (const entryPath of input.entryPaths) {
 		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
+	const endpointEntries = input.entryPaths.filter((file) => matchRoleSuffix(file)?.role === 'api');
+	const endpointEntrypoints: Record<string, string> = {};
+	for (const endpoint of endpointEntries) {
+		endpointEntrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
+	}
+	const entryGraph =
+		endpointEntries.length > 0
+			? (
+					await scanEntryGraphModules(
+						appConfig,
+						input.serverEntryPath,
+						input.outdir,
+						endpointEntrypoints,
+						endpointEntries,
+					)
+				).modules
+			: new Set<string>();
 	const ssrScripts = new Set<string>();
 	const startedAt = Date.now();
 	const buildResult = await requireBuildQueue(appConfig).build(
@@ -577,9 +604,10 @@ export async function buildServerGraphEntries(
 			ssrScriptEntries: input.ssrScriptEntries === true,
 			serverGraph: {
 				entryPath: input.serverEntryPath,
+				endpointEntries,
 				appRoot: appConfig.rootDir,
 				integrations: serverGraphIntegrations(appConfig),
-				entryGraph: new Set(),
+				entryGraph,
 				routeEntries: () => [],
 				reuseModules: input.reuseModules,
 				commonJsFiles: input.commonJsFiles,

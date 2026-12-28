@@ -505,6 +505,31 @@ describe('production server-module graph', () => {
 		assert.ok(manifest.modules['src/pages/_snippet.html']);
 	});
 
+	it('turns an HTML view imported by an Endpoint into a View Reference in dev server graph entry builds too', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		mkdirSync(path.join(appDir, 'src/pages/api'), { recursive: true });
+		writeFileSync(path.join(appDir, 'src/pages/_snippet.html'), '<p>snippet</p>\n');
+		const endpointPath = path.join(appDir, 'src/pages/api/snippet.api.ts');
+		writeFileSync(endpointPath, "import Snippet from '../_snippet.html';\nexport const GET = Snippet;\n");
+		const outdir = path.join(appDir, 'graph');
+
+		const built = await buildServerGraphEntries(appConfig, {
+			entryPaths: [endpointPath],
+			outdir,
+			serverEntryPath: path.join(appDir, 'app.ts'),
+			reuseModules: new Map(),
+			commonJsFiles: new Set(),
+		});
+
+		const emitted = built.modules['src/pages/api/snippet.api.ts'];
+		assert.ok(emitted);
+		const source = fileSystem.readFileSync(path.join(outdir, emitted)).toString();
+		const refFile = source.match(/from "\.\/([^"]+view-ref[^"]+\.mjs)"/u)?.[1];
+		assert.ok(refFile);
+		const refSource = fileSystem.readFileSync(path.join(outdir, refFile)).toString();
+		assert.match(refSource, /createViewReference\("src\/pages\/_snippet\.html", "html-pages"\)/u);
+	});
+
 	it('records declared island components reachable from app.ts or Endpoints and omits non-island components', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });

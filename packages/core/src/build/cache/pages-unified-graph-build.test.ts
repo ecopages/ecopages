@@ -505,6 +505,48 @@ describe('production server-module graph', () => {
 		assert.ok(manifest.modules['src/pages/_snippet.html']);
 	});
 
+	it('records declared island components reachable from app.ts or Endpoints and omits non-island components', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
+		mkdirSync(path.join(appDir, 'src/pages/api'), { recursive: true });
+		writeFileSync(
+			path.join(appDir, 'src/components/app-island.ts'),
+			'const eco = { component: (options) => options };\nexport const AppIsland = eco.component({ island: true, render: () => "app-island" });\n',
+		);
+		writeFileSync(
+			path.join(appDir, 'src/components/endpoint-island.ts'),
+			'const eco = { component: (options) => options };\nexport const EndpointIsland = eco.component({ island: { "on:visible": true }, render: () => "endpoint-island" });\n',
+		);
+		writeFileSync(
+			path.join(appDir, 'src/components/plain-card.ts'),
+			'const eco = { component: (options) => options };\nimport { EndpointIsland } from "./endpoint-island.ts";\nexport const PlainCard = eco.component({ render: () => EndpointIsland });\n',
+		);
+		const endpointPath = path.join(appDir, 'src/pages/api/widget.api.ts');
+		writeFileSync(
+			endpointPath,
+			"import { PlainCard } from '../../components/plain-card.ts';\nexport const GET = PlainCard;\n",
+		);
+		writeFileSync(
+			path.join(appDir, 'graph-app.ts'),
+			"import { AppIsland } from './src/components/app-island.ts';\nexport const app = AppIsland;\n",
+		);
+
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [{ filePath: endpointPath }] },
+			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
+		});
+
+		assert.deepEqual(manifest.islands, ['src/components/app-island.ts', 'src/components/endpoint-island.ts']);
+		assert.ok(manifest.modules['src/components/app-island.ts']);
+		assert.ok(manifest.modules['src/components/endpoint-island.ts']);
+		const written = JSON.parse(readFileSync(path.join(manifest.outdir, 'server-modules.json'), 'utf8')) as {
+			islands?: string[];
+		};
+		assert.deepEqual(written.islands, ['src/components/app-island.ts', 'src/components/endpoint-island.ts']);
+	});
+
 	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });

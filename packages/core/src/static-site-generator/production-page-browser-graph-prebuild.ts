@@ -2,7 +2,9 @@ import { path } from '@ecopages/file-system/path';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { PageRendererResolver } from '../route-renderer/route-renderer.ts';
+import type { EcoComponent } from '../types/contracts.ts';
+import { getComponentOwner } from '../eco/component-identity.ts';
+import type { ExplicitViewRendererResolver, PageRendererResolver } from '../route-renderer/route-renderer.ts';
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import type {
 	IntegrationRenderer,
@@ -70,17 +72,46 @@ function groupRouteInstancesByRenderer(
 	return instancesByRenderer;
 }
 
+async function groupIslandComponentsByRenderer(
+	appConfig: EcoPagesAppConfig,
+	islandFiles: readonly string[],
+	routeRendererFactory: PageRendererResolver & Partial<ExplicitViewRendererResolver>,
+): Promise<Map<IntegrationRenderer<unknown>, EcoComponent[]>> {
+	const componentsByRenderer = new Map<IntegrationRenderer<unknown>, EcoComponent[]>();
+	const { moduleLoader } = requireAppRuntime(appConfig);
+	const uniqueFiles = [...new Set(islandFiles.map((file) => path.resolve(file)))].sort();
+	for (const islandFile of uniqueFiles) {
+		const loaded = await moduleLoader.importModule<Record<string, unknown>>(islandFile);
+		const seen = new Set<EcoComponent>();
+		for (const exported of Object.values(loaded)) {
+			if (typeof exported !== 'function') continue;
+			const component = exported as EcoComponent;
+			if (!component.config?.island || seen.has(component)) continue;
+			seen.add(component);
+			const owner = getComponentOwner(component);
+			const renderer = ((owner ? routeRendererFactory.getExplicitViewRenderer?.(owner) : undefined) ??
+				routeRendererFactory.getPageRenderer(islandFile)) as IntegrationRenderer<unknown>;
+			const list = componentsByRenderer.get(renderer) ?? [];
+			list.push(component);
+			componentsByRenderer.set(renderer, list);
+		}
+	}
+	return componentsByRenderer;
+}
+
 /**
  * Builds the production browser client for the supplied route instances and prepares each of them.
  *
  * @remarks
  * Deduplicates route file + params pairs and plans each renderer's routes, which collects the scripts they bundle
- * without processing them. The app-wide browser build then records every planned script in the asset ledger, and
- * each planned route processes its dependencies through it, so the ledger records everything `ecopages start`
- * serves those routes with. The ledger is then written beside the server bundle, where the Lit static-render
- * worker restores it during the export. A route that fails to plan is left out and reported to `onRouteFailure`.
- * Each Integration's global scripts are resolved once, after the build. With no entries, the build records
- * the identity of the empty output set so built-in error documents also share the app's identity.
+ * without processing them. Declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints
+ * (`options.islandFiles`) are planned alongside routes so their browser entries, bootstraps and CSS join the same
+ * app-wide browser build and asset ledger. The app-wide browser build then records every planned script in the asset
+ * ledger, and each planned route processes its dependencies through it, so the ledger records everything
+ * `ecopages start` serves those routes with. The ledger is then written beside the server bundle, where the Lit
+ * static-render worker restores it during the export. A route that fails to plan is left out and reported to
+ * `onRouteFailure`. Each Integration's global scripts are resolved once, after the build. With no entries, the build
+ * records the identity of the empty output set so built-in error documents also share the app's identity.
  *
  * Returns the preparation of every planned instance that runs its `props` hook, by {@link getPlannedRouteKey}, so
  * static export renders it without running its data hooks again. The caller owns the map for the build; no
@@ -89,8 +120,11 @@ function groupRouteInstancesByRenderer(
 export async function prebuildProductionPageBrowserGraphs(
 	appConfig: EcoPagesAppConfig,
 	routeInstances: readonly PlannedRouteInstance[],
-	routeRendererFactory: PageRendererResolver,
-	options: { onRouteFailure?: (routeInstance: PlannedRouteInstance, error: unknown) => void } = {},
+	routeRendererFactory: PageRendererResolver & Partial<ExplicitViewRendererResolver>,
+	options: {
+		onRouteFailure?: (routeInstance: PlannedRouteInstance, error: unknown) => void;
+		islandFiles?: readonly string[];
+	} = {},
 ): Promise<Map<string, PlannedRoutePreparation>> {
 	const uniqueRouteInstances = [
 		...new Map(routeInstances.map((instance) => [getPlannedRouteKey(instance), instance] as const)).values(),
@@ -102,6 +136,16 @@ export async function prebuildProductionPageBrowserGraphs(
 			onRouteFailure: options.onRouteFailure ?? (() => {}),
 		});
 		if (routePlan) routePlans.push(routePlan);
+	}
+	if (options.islandFiles?.length) {
+		for (const [renderer, components] of await groupIslandComponentsByRenderer(
+			appConfig,
+			options.islandFiles,
+			routeRendererFactory,
+		)) {
+			const islandPlan = await renderer.planProductionIslands(components);
+			if (islandPlan) routePlans.push(islandPlan);
+		}
 	}
 	const preparations = new Map<string, PlannedRoutePreparation>();
 	await buildAppBrowserClient(appConfig, [

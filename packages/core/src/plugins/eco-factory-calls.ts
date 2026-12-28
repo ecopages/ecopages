@@ -98,6 +98,35 @@ export function findDefaultPageCall(program: AstNode): AstNode | undefined {
 	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
+function hasEnabledIslandProperty(call: AstNode): boolean {
+	const options = Array.isArray(call.arguments) ? unwrapExpression(call.arguments[0]) : undefined;
+	if (options?.type !== 'ObjectExpression') return false;
+	return nodes(options.properties).some((property) => {
+		if ((property.type !== 'Property' && property.type !== 'ObjectProperty') || property.computed) return false;
+		const key = node(property.key);
+		if (key === undefined || (key.name ?? key.value) !== 'island') return false;
+		const value = unwrapExpression(property.value);
+		if (!value) return false;
+		if (value.type === 'Literal' && (value.value === false || value.value === null)) return false;
+		if (value.type === 'Identifier' && value.name === 'undefined') return false;
+		return true;
+	});
+}
+
+/**
+ * Whether `program` locally exports a literal `eco.component({ island })` call, directly or through a top-level
+ * `const`, with `island` set to a value other than `false`, `null` or `undefined`.
+ */
+export function hasDeclaredIslandExport(program: AstNode): boolean {
+	const islandCallOf = (value: unknown) => {
+		const expression = unwrapExpression(value);
+		return expression && isEcoFactoryCall(expression, 'component') && hasEnabledIslandProperty(expression)
+			? expression
+			: undefined;
+	};
+	return collectExportValues(nodes(program.body), islandCallOf).size > 0;
+}
+
 /** What `valueOf` gives each top-level `const`, exported or not, whose initializer it answers for. */
 function collectConstValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
 	const identities = new Map<string, T>();

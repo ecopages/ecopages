@@ -227,6 +227,25 @@ describe('eco.component({ island }) in Solid', () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(warn.mock.calls[0]!.join(' ')).toMatch(/waits\.tsx has island: .*inside another island/);
 	});
+
+	it('throws an error naming the component file when a declared island has no built browser module in production', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const Like = createIsland(true, 'missing-island');
+		const appConfig = await createTestAppConfig({ rootDir });
+		const renderer = new SolidRenderer({
+			appConfig,
+			assetResolver: { processDependencies: async () => [] } as never,
+			resolvedIntegrationDependencies: [],
+		});
+
+		await expect(
+			renderer.renderComponentWithForeignChildren({
+				component: Like as unknown as EcoComponent,
+				props: {},
+				integrationContext: { componentInstanceId: 'n_1' },
+			}),
+		).rejects.toThrow(/missing-island\.tsx.*browser module/i);
+	});
 });
 
 describe('the assets of declared islands', () => {

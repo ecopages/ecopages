@@ -254,4 +254,24 @@ describe('eco.component({ island })', () => {
 		const both: ComponentIsland = { 'on:idle': true, 'on:visible': true };
 		expect(() => createIsland(both)).toThrow(/Use one of/);
 	});
+
+	it('throws an error naming the component file when a declared island has no built browser module in production', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		onTestFinished(() => void vi.unstubAllEnvs());
+		const Like = createIsland(true, 'missing-island');
+		const renderer = new ReactRenderer({
+			appConfig,
+			assetResolver: { processDependencies: async () => [] } as unknown as RendererOptions['assetResolver'],
+			resolvedIntegrationDependencies: [],
+		});
+		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(undefined);
+
+		await expect(
+			renderer.renderComponentWithForeignChildren({
+				component: Like,
+				props: {},
+				integrationContext: { componentInstanceId: 'n_1' },
+			}),
+		).rejects.toThrow(/missing-island\.tsx.*browser module/i);
+	});
 });

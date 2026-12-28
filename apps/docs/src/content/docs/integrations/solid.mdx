@@ -250,7 +250,7 @@ In `ecopages dev`, an edit to a file that exports only components shows in the r
 - **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component apart from the rest, use [`lazy`](#lazy-components) of `solid-js`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.
-- **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.
+- **`ctx.renderPartial` hydrates components declared with `island`.** Mark an interactive component with `eco.component({ island: true })` (or a trigger) and import it from `app.ts` or an Endpoint so `ecopages build` emits its browser module and CSS. A plain `eco.component()` without `island` that no Page shows as an island returns static HTML in production.
 
 ## Related guides
 

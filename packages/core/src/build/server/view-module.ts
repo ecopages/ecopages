@@ -1,6 +1,7 @@
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
 	findDefaultPageCall,
+	hasDeclaredIslandExport,
 	isScriptModule,
 	mayCallEcoFactory,
 	type AstNode,
@@ -45,4 +46,21 @@ export function isViewModule(filePath: string, source: string): boolean {
 	}
 
 	return exportsEcoPageAsDefault(source, filePath);
+}
+
+/**
+ * True when a script module locally exports at least one declared `eco.component({ island })` call, so `ecopages build`
+ * includes its browser module and CSS when `app.ts` or an Endpoint reaches it.
+ */
+export function declaresIslandComponent(filePath: string, source: string): boolean {
+	if (!isScriptModule(filePath) || !mayCallEcoFactory(source)) return false;
+	let program: AstNode;
+	try {
+		const parsed = parseModuleSource(filePath, source, { sourceType: 'module' });
+		if (parsed.errors.length > 0) return false;
+		program = parsed.program as unknown as AstNode;
+	} catch {
+		return false;
+	}
+	return hasDeclaredIslandExport(program);
 }

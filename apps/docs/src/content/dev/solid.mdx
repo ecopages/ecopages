@@ -54,7 +54,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 
 - **Which Pages.** The `hydratePages` setting of the renderer decides whether a Page is a root. Otherwise it renders like a static Layout.
 - **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
-- **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks Pages and Components a document of this process has as a root (`isRootOfDocument`); one only `ctx.renderPartial` renders is static in production and takes any prop.
+- **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks declared Islands and Pages or Components a document of this process has as a root (`isRootOfDocument`); a non-island Component only `ctx.renderPartial` renders is static in production and takes any prop.
 - **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
@@ -77,7 +77,7 @@ Solid renders one on the server only when its asset manifest names the browser f
 
 ## Islands and Foreign Children
 
-**An Island** is a Solid Component another Integration renders. It is a root of kind `component` and its element is the Island Host, when the app's browser build has its module. Without one it is plain HTML: in production, a Component only `ctx.renderPartial` renders. The dev server serves every module, so there each partial has a root, which hydrates at the next client navigation.
+**An Island** is a Solid Component another Integration renders, or a declared `eco.component({ island })` rendered on its own (including through `ctx.renderPartial`). It is a root of kind `component` and its element is the Island Host when the app's browser build has its module. A non-island Component only `ctx.renderPartial` renders has no module in production and renders as plain HTML (in development the dev server serves every module). A declared `island` Component without a built browser module fails the render instead of silently falling back to static HTML.
 
 **Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element.
 
@@ -86,8 +86,8 @@ Solid renders one on the server only when its asset manifest names the browser f
 `eco.component({ island })` makes a Component a root where the tree around it does not hydrate ([Islands and hydration](/dev/islands-hydration#declared-islands)).
 
 - **Where.** The renderer asks Solid (`isHydratable`) at the place of the Component. So it is a root in a static Page, Layout or Html template, and in the children a hydrating Page gives a Foreign Child. Elsewhere it renders in place. In development `warnIslandInPlace` says so on a hydrating Page, and inside another Island only when a trigger is lost.
-- **Build.** The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build.
-- **Checks.** An Island in a Solid tree fails with children, and any Island fails with a prop JSON changes, in production too.
+- **Build.** The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build. Declared Islands reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) are also collected during `ecopages build` and included in the app-wide browser build and asset ledger.
+- **Checks.** An Island in a Solid tree fails with children, any declared Island fails with a prop JSON changes in production too, and a declared Island without a built browser module throws an error naming the component file.
 - **Triggers.** A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-trigger` instead of `data-eco-root-module`. `./late-bootstrap` binds them with `startLateIslands` of core and imports `./bootstrap` when one fires. It imports no Solid, and no module this package shares, because a production build puts those in one chunk that imports Solid. So `./development-late-bootstrap` repeats its code.
 - **Held events.** Solid replays recorded events in order and stops at one whose element is not hydrated. So `holdEventsIn` keeps those whose nearest root has a trigger and is not hydrated, also while its code loads, and `returnEvents` puts them back when that root hydrates. It fails on a recorder in another form.
 - **Order of the bootstraps.** `createRootAssets` lists `./late-bootstrap` before `./bootstrap`, so its triggers are bound before the direct roots hydrate and Solid stops recording. A streamed Page whose late content could have a root with a trigger links it even if no root ends up with one.

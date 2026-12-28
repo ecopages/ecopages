@@ -120,9 +120,30 @@ describe('declaresIslandComponent', () => {
 			),
 			true,
 		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				'export const Counter = eco.component({ ...islandOptions, render: () => <button /> });',
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				'export const Counter = eco.component(islandOptions);',
+			),
+			true,
+		);
 	});
 
 	it('rejects non-island components, disabled island values, pages, re-exports, and non-script files', () => {
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/card.tsx',
+				'export const Card = eco.component({ ...islandOptions, island: false, render: () => <div /> });',
+			),
+			false,
+		);
 		assert.equal(
 			declaresIslandComponent(
 				'/app/src/components/card.tsx',

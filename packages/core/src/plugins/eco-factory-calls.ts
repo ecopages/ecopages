@@ -98,29 +98,44 @@ export function findDefaultPageCall(program: AstNode): AstNode | undefined {
 	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
-function hasEnabledIslandProperty(call: AstNode): boolean {
+function isDisabledIslandValue(value: AstNode | undefined): boolean {
+	if (!value) return true;
+	if (value.type === 'Literal' && (value.value === false || value.value === null)) return true;
+	return value.type === 'Identifier' && value.name === 'undefined';
+}
+
+function mayDeclareIsland(call: AstNode): boolean {
 	const options = Array.isArray(call.arguments) ? unwrapExpression(call.arguments[0]) : undefined;
-	if (options?.type !== 'ObjectExpression') return false;
-	return nodes(options.properties).some((property) => {
-		if ((property.type !== 'Property' && property.type !== 'ObjectProperty') || property.computed) return false;
+	if (!options) return false;
+	if (options.type !== 'ObjectExpression') return true;
+	let state: 'none' | 'disabled' | 'enabled' = 'none';
+	for (const property of nodes(options.properties)) {
+		if (property.type === 'SpreadElement') {
+			state = 'enabled';
+			continue;
+		}
+		if (property.type !== 'Property' && property.type !== 'ObjectProperty') continue;
+		if (property.computed) {
+			state = 'enabled';
+			continue;
+		}
 		const key = node(property.key);
-		if (key === undefined || (key.name ?? key.value) !== 'island') return false;
-		const value = unwrapExpression(property.value);
-		if (!value) return false;
-		if (value.type === 'Literal' && (value.value === false || value.value === null)) return false;
-		if (value.type === 'Identifier' && value.name === 'undefined') return false;
-		return true;
-	});
+		if (key !== undefined && (key.name ?? key.value) === 'island') {
+			state = isDisabledIslandValue(unwrapExpression(property.value)) ? 'disabled' : 'enabled';
+		}
+	}
+	return state === 'enabled';
 }
 
 /**
- * Whether `program` locally exports a literal `eco.component({ island })` call, directly or through a top-level
- * `const`, with `island` set to a value other than `false`, `null` or `undefined`.
+ * Whether `program` locally exports a literal `eco.component(...)` call, directly or through a top-level `const`,
+ * that sets `island` or passes dynamic/spread options that may set it (filtered by runtime `config.island` during
+ * build planning).
  */
 export function hasDeclaredIslandExport(program: AstNode): boolean {
 	const islandCallOf = (value: unknown) => {
 		const expression = unwrapExpression(value);
-		return expression && isEcoFactoryCall(expression, 'component') && hasEnabledIslandProperty(expression)
+		return expression && isEcoFactoryCall(expression, 'component') && mayDeclareIsland(expression)
 			? expression
 			: undefined;
 	};

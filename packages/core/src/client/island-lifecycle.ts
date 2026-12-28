@@ -206,10 +206,10 @@ function createIslandLifecycle(doc: Document) {
 	};
 }
 
+let lifecycle: ReturnType<typeof createIslandLifecycle> | undefined;
+
 function getLifecycle() {
-	const ISLAND_LIFECYCLE = Symbol.for('ecopages.island-lifecycle');
-	const doc = document as Document & { [ISLAND_LIFECYCLE]?: ReturnType<typeof createIslandLifecycle> };
-	return (doc[ISLAND_LIFECYCLE] ??= createIslandLifecycle(doc));
+	return (lifecycle ??= createIslandLifecycle(document));
 }
 
 export function registerIslandAdapter(adapter: IslandAdapter) {

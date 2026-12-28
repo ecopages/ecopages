@@ -1,36 +1,108 @@
-import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { getStylesheetKinds, requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
-import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
+import { appendMdxExtensions, mdxFileTypes } from '@ecopages/mdx/core/utils';
+import type { CompileOptions } from '@mdx-js/mdx';
 import {
 	createLazyImportPlugin,
 	createLazyModuleIdPlugin,
 	createServerOnlyCodePlugin,
 	createSolidCompilerPlugin,
 } from './build/compiler-plugins.ts';
+import {
+	createSolidMdxLoaderPlugin,
+	resolveSolidMdxCompilerOptions,
+	type SolidMdxOptions,
+} from './build/mdx-loader-plugin.ts';
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
 import { isRootOfDocument } from './root/root-assets.ts';
 import { createSolidOwnership } from './solid-ownership.ts';
-import { createServeIntegration, type SolidOptions } from './serve.ts';
+import { createServeIntegration, type SolidServeOptions } from './serve.ts';
 import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
 
-export type { SolidOptions } from './serve.ts';
+export type { SolidMdxOptions } from './build/mdx-loader-plugin.ts';
+export type { SolidServeOptions } from './serve.ts';
+
+/** Options of the Solid Integration. */
+export type SolidOptions = Omit<SolidServeOptions, 'mdxExtensions'> & {
+	/**
+	 * Enables MDX compilation for Solid. When provided, Solid compiles matching `.mdx` files through `@ecopages/mdx`
+	 * with preserved JSX and `@solidjs/compiler`.
+	 */
+	mdx?: SolidMdxOptions;
+};
+
+/** What an MDX file compiled for Solid exports: the body of its `declare module`. */
+const SOLID_MDX_FILE_TYPE = `import type { EcoComponent, EcoComponentConfig, GetMetadata } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+
+const MDXComponent: EcoComponent<Record<string, unknown>, JSX.Element>;
+export const config: EcoComponentConfig | undefined;
+export const getMetadata: GetMetadata | undefined;
+export default MDXComponent;`;
+
+function resolveSolidOptions(options: SolidOptions = {}): {
+	serve: SolidServeOptions;
+	mdxExtensions: string[];
+	mdxCompilerOptions?: CompileOptions;
+} {
+	const { mdx, extensions: userExtensions, ...rest } = options;
+	if (mdx === undefined) {
+		return {
+			serve: { ...rest, ...(userExtensions !== undefined && { extensions: userExtensions }) },
+			mdxExtensions: [],
+		};
+	}
+
+	const extensions = [...(userExtensions ?? ['.tsx'])];
+	const mdxExtensions = [...(mdx.extensions ?? ['.mdx'])];
+	appendMdxExtensions(extensions, mdxExtensions);
+
+	return {
+		serve: { ...rest, extensions, mdxExtensions },
+		mdxExtensions,
+		mdxCompilerOptions: resolveSolidMdxCompilerOptions(mdx),
+	};
+}
 
 /** The build half of the Solid Integration. */
 export class SolidPlugin extends IntegrationPlugin {
+	private readonly mdxExtensions: string[];
+	private readonly mdxCompilerOptions?: CompileOptions;
+
 	constructor(options: SolidOptions = {}) {
+		const { serve, mdxExtensions, mdxCompilerOptions } = resolveSolidOptions(options);
 		super({
-			serve: { module: '@ecopages/solid/serve', options },
-			serveIntegration: createServeIntegration(options),
+			serve: { module: '@ecopages/solid/serve', options: serve },
+			serveIntegration: createServeIntegration(serve),
 		});
+		this.mdxExtensions = mdxExtensions;
+		this.mdxCompilerOptions = mdxCompilerOptions;
+	}
+
+	/** Types the imports of MDX files as Solid Components when MDX is enabled. */
+	override appTypes(): AppTypes {
+		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, SOLID_MDX_FILE_TYPE) } : {};
 	}
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		const ownerOf = (file: string) => findIntegrationForFile(app.integrations, file)?.name;
 		const owns = createSolidOwnership(app.integrations);
+		const mdxLoader = this.mdxCompilerOptions
+			? createSolidMdxLoaderPlugin({
+					compilerOptions: this.mdxCompilerOptions,
+					extensions: this.mdxExtensions,
+					projectRoot: app.rootDir,
+					requestPipelineMetrics: requireAppRuntime(app).requestPipelineMetrics,
+					stylesheets: getStylesheetKinds(app),
+					basePath: app.basePath,
+				})
+			: undefined;
 		return [
-			createServerOnlyCodePlugin({ owns }),
+			...(mdxLoader ? [mdxLoader] : []),
+			createServerOnlyCodePlugin({ owns, mdxExtensions: this.mdxExtensions }),
 			createForeignBoundaryPlugin({
 				boundary: { integration: SOLID_PLUGIN_NAME, module: FOREIGN_BOUNDARY_PACKAGE },
 				projectRoot: app.rootDir,
@@ -38,10 +110,10 @@ export class SolidPlugin extends IntegrationPlugin {
 				foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
 				graphOf: () => ({ owns, shares: (file) => !owns(file) }),
 			}),
-			createLazyImportPlugin(),
-			createLazyModuleIdPlugin(app),
-			createSolidCompilerPlugin('server', { owns }),
-			createSolidCompilerPlugin('browser', { owns }),
+			createLazyImportPlugin(this.mdxExtensions),
+			createLazyModuleIdPlugin(app, this.mdxExtensions),
+			createSolidCompilerPlugin('server', { owns, mdxExtensions: this.mdxExtensions }),
+			createSolidCompilerPlugin('browser', { owns, mdxExtensions: this.mdxExtensions }),
 		];
 	}
 

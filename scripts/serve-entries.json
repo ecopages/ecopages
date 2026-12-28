@@ -27,6 +27,8 @@
 		"@ecopages/kitajs/eco-embed",
 		"@ecopages/ecopages-jsx/eco-embed",
 		"@ecopages/react/lazy-collection-components",
+		"@ecopages/solid/lazy-collection-components",
+		"@ecopages/solid/mdx-runtime",
 		"@ecopages/react/utils/dynamic",
 		"@ecopages/content-processor/ownership",
 		"@ecopages/docs-kit/components",

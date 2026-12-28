@@ -1,4 +1,5 @@
 import type { EcoComponent } from '@ecopages/core';
+import { ensurePageConfigLayouts } from '@ecopages/core/client';
 import { hydrate } from '@solidjs/web';
 import { hydrateRoots, type HydratableRoot, type HydrateRootsOptions } from '../root/browser/hydrate-roots.ts';
 import { composeView, renderPart } from '../compose-view.ts';
@@ -23,7 +24,7 @@ function createView({ root, component }: HydratableRoot): () => unknown {
 		const readChildren = hasChildren && createServerChildren();
 		return () => renderPart({ component, props }, readChildren);
 	}
-	const { config } = component;
+	const config = ensurePageConfigLayouts(component.config);
 	const components = (config?.layoutEntries?.map((entry) => entry.component) ??
 		config?.layouts ??
 		[]) as EcoComponent[];

@@ -2,6 +2,7 @@ import { parseModuleSource } from '@ecopages/core/build';
 import { walkScopedReferences } from '@ecopages/core/internal/build';
 import MagicString, { type SourceMap } from 'magic-string';
 import type { CallExpression, Expression, Program } from 'oxc-parser';
+import { SCRIPT_EXTENSION } from '../solid.constants.ts';
 
 /** A call of Solid's `lazy`, with the specifier it imports when the call is in a form this package reads. */
 export type LazyCall = { call: CallExpression; specifier: string | undefined };
@@ -46,11 +47,12 @@ function readSpecifier({ arguments: [loader] }: CallExpression): string | undefi
  * The calls of the `lazy` a module imports from `solid-js`.
  *
  * @remarks
- * A module that does not parse has none: the compiler reports it.
+ * A module that does not parse has none: the compiler reports it. Non-script extensions such as `.mdx` hold
+ * preserved JSX from the MDX loader and are parsed as JSX.
  */
 export function findLazyCalls(file: string, code: string): LazyCall[] {
 	if (!code.includes('lazy') || !code.includes('solid-js')) return [];
-	const { program, errors } = parseModuleSource(file, code);
+	const { program, errors } = parseModuleSource(file, code, SCRIPT_EXTENSION.test(file) ? {} : { lang: 'jsx' });
 	if (errors.length > 0) return [];
 	const { lazy, namespaces } = findSolidBindings(program);
 	if (lazy.size === 0 && namespaces.size === 0) return [];

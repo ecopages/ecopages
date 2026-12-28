@@ -1,6 +1,7 @@
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	AssetFactory,
+	type BrowserImport,
 	contentHash,
 	isProductionRuntime,
 	locateFileAssetSource,
@@ -64,6 +65,36 @@ function createBootstrapScript(
 }
 
 /**
+ * Creates a browser module entry asset for `file` without attaching root bootstraps.
+ *
+ * @remarks
+ * Uses `hmrRole: 'page'` in development and joins `APP_BROWSER_CLIENT_BUNDLE_ID` in production builds.
+ */
+export function createModuleEntryAsset(app: AppConfig, file: string, scriptId: string): AssetDefinition {
+	const { sourceKeys } = requireAppRuntime(app);
+	const hmr = getHmrManager(app);
+	const source = locateFileAssetSource(sourceKeys, sourceKeys.toKey(file));
+	const entryName = `${scriptId}-${contentHash(source.sourceKey, 16)}`;
+	return AssetFactory.createFileScript({
+		...source,
+		name: entryName,
+		position: 'head',
+		excludeFromHtml: true,
+		preload: true,
+		requiredElementAttribute: ROOT_MODULE_ATTRIBUTE,
+		requiredElementNamesUrl: true,
+		packageRole: 'keep-separate',
+		bundle: true,
+		...(hmr ? { hmrRole: 'page' as const } : { groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } }),
+		bundleOptions: {
+			naming: `${entryName}.[ext]`,
+			...(isProductionRuntime() && { minify: true, treeshaking: true }),
+		},
+		attributes: { type: 'module' },
+	});
+}
+
+/**
  * The assets of a document with `roots`: the bootstraps they need, and one module for each file.
  *
  * @remarks
@@ -94,29 +125,23 @@ export async function createRootAssets(
 		...(roots.some(({ isLate }) => !isLate)
 			? [createBootstrapScript(bootstraps.direct, { hmr: Boolean(hmr), attribute: ROOT_MODULE_ATTRIBUTE })]
 			: []),
-		...sources.map((source) => {
-			const entryName = `${bootstraps.direct.scriptId}-${contentHash(source.sourceKey, 16)}`;
-			return AssetFactory.createFileScript({
-				...source,
-				name: entryName,
-				position: 'head',
-				excludeFromHtml: true,
-				preload: true,
-				requiredElementAttribute: ROOT_MODULE_ATTRIBUTE,
-				requiredElementNamesUrl: true,
-				packageRole: 'keep-separate',
-				bundle: true,
-				...(hmr
-					? { hmrRole: 'page' as const }
-					: { groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } }),
-				bundleOptions: {
-					naming: `${entryName}.[ext]`,
-					...(isProductionRuntime() && { minify: true, treeshaking: true }),
-				},
-				attributes: { type: 'module' },
-			});
-		}),
+		...sources.map(({ sourceKey }) => createModuleEntryAsset(app, sourceKey, bootstraps.direct.scriptId)),
 	];
+}
+
+/**
+ * The browser module entry {@link createModuleEntryAsset} or {@link createRootAssets} produced for `file`, with its
+ * static preload imports in production.
+ *
+ * @returns `undefined` in production when no Page, island, or collection entry of the app built `file`. The dev server
+ * has a URL for every file.
+ */
+export async function resolveModuleEntryImport(app: AppConfig, file: string): Promise<BrowserImport | undefined> {
+	const { sourceKeys, processedAssets } = requireAppRuntime(app);
+	const hmr = getHmrManager(app);
+	if (hmr) return { url: await hmr.registerEntrypoint(sourceKeys.resolve(file)), imports: [] };
+	const recorded = processedAssets.lookupEntrySource(sourceKeys.toKey(file));
+	return recorded?.srcUrl ? { url: recorded.srcUrl, imports: recorded.preloadImports ?? [] } : undefined;
 }
 
 /**
@@ -126,8 +151,5 @@ export async function createRootAssets(
  * every file.
  */
 export async function resolveRootModuleUrl(app: AppConfig, file: string): Promise<string | undefined> {
-	const { sourceKeys, processedAssets } = requireAppRuntime(app);
-	const hmr = getHmrManager(app);
-	if (hmr) return hmr.registerEntrypoint(sourceKeys.resolve(file));
-	return processedAssets.lookupEntrySource(sourceKeys.toKey(file))?.srcUrl;
+	return (await resolveModuleEntryImport(app, file))?.url;
 }

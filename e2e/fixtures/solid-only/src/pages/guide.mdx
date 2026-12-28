@@ -1,0 +1,23 @@
+import { Counter } from '../components/counter.tsx';
+import { Main } from '../layouts/main.tsx';
+
+export const config = {
+	layout: Main,
+};
+
+export const getMetadata = () => ({
+	title: 'Solid MDX Guide',
+	description: 'A Solid MDX Page with interactive components',
+});
+
+# Solid MDX Guide
+
+This page is rendered and hydrated with **Solid 2**.
+
+<div class="mdx-panel" tabindex="0" data-testid="mdx-attrs">
+	<svg viewBox="0 0 12 12" width="12" height="12" data-testid="mdx-svg">
+		<path stroke-width="2" d="M1 1 L11 11" />
+	</svg>
+</div>
+
+<Counter name="mdx-counter" />

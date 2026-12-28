@@ -121,3 +121,28 @@ it('invalidates an in-flight mount before a connected host is explicitly unmount
 	await mountIslands(host);
 	expect(host.textContent).toBe('client');
 });
+
+it('mounts only the host its adapter marked as failed again', async () => {
+	const mount = vi.fn(
+		async (
+			hosts: HTMLElement[],
+			_isCurrent: (host: HTMLElement) => boolean,
+			markFailed: (host: HTMLElement) => void,
+		) => {
+			if (hosts.length === 2) markFailed(hosts[1]!);
+		},
+	);
+	const registration = registerIslandAdapter({ selector: '[data-eager]', mount, unmount: vi.fn() });
+	registrations.push(registration);
+	document.body.innerHTML = '<div data-eager></div><div data-eager></div>';
+	const [, failed] = document.querySelectorAll<HTMLElement>('[data-eager]');
+
+	await registration.mount();
+	await registration.mount();
+	await registration.mount();
+
+	expect(mount.mock.calls.map(([hosts]) => hosts)).toEqual([
+		[...document.querySelectorAll('[data-eager]')],
+		[failed],
+	]);
+});

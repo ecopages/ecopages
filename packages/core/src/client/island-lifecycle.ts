@@ -2,12 +2,21 @@ import { ECO_ISLAND_HOST_ATTRIBUTE } from '../islands/island-host.ts';
 
 type IslandAdapter = {
 	selector: string;
-	/** Checks whether a host still belongs to this mount attempt after loading its code. */
-	mount(hosts: HTMLElement[], isCurrent: (host: HTMLElement) => boolean): Promise<void>;
+	/**
+	 * Mounts the hosts of one batch. When it rejects, the next mount tries all of them again.
+	 *
+	 * @param isCurrent - Checks whether a host still belongs to this mount attempt after loading its code.
+	 * @param markFailed - Has the next mount try one host again, for an adapter that mounts the others without it.
+	 */
+	mount(
+		hosts: HTMLElement[],
+		isCurrent: (host: HTMLElement) => boolean,
+		markFailed: (host: HTMLElement) => void,
+	): Promise<void>;
 	unmount(host: HTMLElement): void;
 };
 
-type MountAttempt = { done: Promise<void>; failed: boolean };
+type MountAttempt = { done: Promise<void>; failed: Set<HTMLElement> };
 type HostMounts = Map<IslandAdapter, MountAttempt>;
 
 function findHosts(root: ParentNode, selector: string): HTMLElement[] {
@@ -56,12 +65,12 @@ function createIslandLifecycle(doc: Document) {
 				resolve = complete;
 				reject = fail;
 			}),
-			failed: false,
+			failed: new Set<HTMLElement>(),
 		};
 		for (const host of hosts) {
 			const mounts = mounted.get(host) ?? new Map();
 			const previous = mounts.get(adapter);
-			if (previous && !previous.failed) {
+			if (previous && !previous.failed.has(host)) {
 				pending.add(previous.done);
 				continue;
 			}
@@ -74,10 +83,10 @@ function createIslandLifecycle(doc: Document) {
 			const isCurrent = (host: HTMLElement) => mounted.get(host)?.get(adapter) === attempt && isRetained(host);
 			void (async () => {
 				try {
-					await adapter.mount(batch, isCurrent);
+					await adapter.mount(batch, isCurrent, (host) => attempt.failed.add(host));
 					resolve();
 				} catch (error) {
-					attempt.failed = true;
+					for (const host of batch) attempt.failed.add(host);
 					reject(error);
 				}
 			})();

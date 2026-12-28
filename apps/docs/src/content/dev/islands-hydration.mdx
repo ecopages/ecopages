@@ -112,6 +112,8 @@ An adapter selects its own hosts and receives the new hosts of a DOM mutation ba
 window to replay events across the roots. A mutation that finalizes a removal disposes a top-level host. The
 coordinator records each nested host's owner while the host is attached and keeps its root or lazy trigger until
 the owner is disposed. Removing an owner tears down those descendants first, including any it detached earlier.
+The next mount tries a failed host again: every host of a batch that rejects, or the ones the adapter passed to
+`markFailed` when it mounted the others.
 
 `mountIslands(root)` from `@ecopages/core/client` mounts eager hosts and binds lazy triggers under `root`, including
 the root element itself. Its default is the document. `unmountIslands(root)` releases all hosts in that scope and

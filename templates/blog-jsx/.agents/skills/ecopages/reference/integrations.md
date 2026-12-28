@@ -70,7 +70,7 @@ Use React only when the user requests it or a dependency requires the React ecos
 
 **`island`:** `eco.component({ island: true, render })`, with `eco` from `@ecopages/core`, makes one React or Solid component interactive on a Page that does not hydrate. A trigger such as `{ 'on:visible': true }` loads it later. Details: [/docs/integrations/react.md](https://ecopages.app/docs/integrations/react.md#islands), [/docs/integrations/solid.md](https://ecopages.app/docs/integrations/solid.md#islands).
 
-**Server components and server functions** (React, experimental): turn on `reactPlugin({ experimental: { serverComponents: true } })`, then `import { serverComponent, serverFunction } from '@ecopages/react/server'`. A server function, and the `refresh` of a component, take `middleware` with a guard or `anyone`, both from `@ecopages/core`; check in the handler that the record belongs to the caller. Details: [/docs/integrations/react-server.md](https://ecopages.app/docs/integrations/react-server.md).
+**Server components and server functions** (React, experimental): turn on `reactPlugin({ experimental: { serverComponents: true } })`, then `import { serverComponent, serverFunction } from '@ecopages/react/server'`. A server function, and the `refresh` of a component, take `middleware` with a guard or `anyone`, both from `@ecopages/core`; check in the handler that the record belongs to the caller. Details: [/docs/integrations/react/server-components.md](https://ecopages.app/docs/integrations/react/server-components.md).
 
 ## Mixing integrations
 

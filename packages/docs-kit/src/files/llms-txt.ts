@@ -1,11 +1,12 @@
 import { isDocsLanding, type DocsUrls } from '../config/urls.ts';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
-import { groupBySection, sectionTitle } from '../components/docs-nav.ts';
+import { groupBySection, nestSectionEntries, sectionTitle } from '../components/docs-nav.ts';
 
 /**
  * Renders `llms.txt`: the title, summary and preamble, then every page that does not set `llms: false`, grouped by
- * section in sidebar order, each section's landing page first, then the extra sections.
+ * section in sidebar order, each section's landing page first, then each top-level page followed by its nested
+ * children, then the extra sections.
  *
  * @remarks
  * A page links to its Markdown twin when the site has twins, and to its HTML page otherwise. Sections the site does
@@ -34,12 +35,13 @@ export function renderLlmsTxt(
 	if (options.summary) lines.push(`> ${options.summary}`, '');
 	if (preamble?.trim()) lines.push(preamble.trim(), '');
 
-	const listed = entries.filter((entry) => entry.llms !== false);
-	for (const [section, sectionPages] of groupBySection(listed, sections, (entry) => entry.segments[0] ?? '')) {
-		const pages = [
-			...sectionPages.filter((page) => isDocsLanding(page)),
-			...sectionPages.filter((page) => !isDocsLanding(page)),
-		];
+	for (const [section, sectionPages] of groupBySection(entries, sections, (entry) => entry.segments[0] ?? '')) {
+		const landing = sectionPages.filter((page) => isDocsLanding(page));
+		const nested = nestSectionEntries(sectionPages.filter((page) => !isDocsLanding(page)));
+		const pages = [...landing, ...nested.flatMap(({ entry, children }) => [entry, ...children])].filter(
+			(page) => page.llms !== false,
+		);
+		if (pages.length === 0) continue;
 		const links = pages.map((page) => ({
 			title: withBadgeLabel(page.title, badge(page.badge)?.label),
 			path: urls.markdownTwin(page) ?? urls.page(page),

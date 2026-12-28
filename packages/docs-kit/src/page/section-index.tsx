@@ -28,28 +28,31 @@ export function sectionIndexesOf(nav: DocsNav): DocsPageSectionIndex[] {
 		}));
 }
 
+function renderSectionItem(docs: Docs, item: DocsNavItem): JsxRenderable {
+	return (
+		<li>
+			<a href={docs.urls.href(item.href)}>{item.title}</a>
+			{item.badge ? (
+				<>
+					{' '}
+					<DocsBadge docs={docs} badge={item.badge} compact />
+				</>
+			) : null}
+			{item.description ? <p>{item.description}</p> : null}
+			{item.children?.length ? <ul>{item.children.map((child) => renderSectionItem(docs, child))}</ul> : null}
+		</li>
+	);
+}
+
 /**
- * The body of a generated section index: the section's title, then each of its pages with its badge and description,
- * in sidebar order.
+ * The body of a generated section index: the section's title, then each of its pages with its badge, description and
+ * nested children, in sidebar order.
  */
 export function DocsSectionIndexView({ docs, index }: { docs: Docs; index: DocsPageSectionIndex }): JsxRenderable {
 	return (
 		<>
 			<h1>{index.entry.title}</h1>
-			<ul class="docs-section-index">
-				{index.items.map((item) => (
-					<li>
-						<a href={docs.urls.href(item.href)}>{item.title}</a>
-						{item.badge ? (
-							<>
-								{' '}
-								<DocsBadge docs={docs} badge={item.badge} compact />
-							</>
-						) : null}
-						{item.description ? <p>{item.description}</p> : null}
-					</li>
-				))}
-			</ul>
+			<ul class="docs-section-index">{index.items.map((item) => renderSectionItem(docs, item))}</ul>
 		</>
 	);
 }

@@ -213,3 +213,11 @@
 		content: none;
 	}
 }
+
+/** Indented child pages below their parent page (`<section>/<group>/*.mdx`). */
+rui-sidebar .docs-layout__sub-menu {
+	margin-inline-start: 0.75rem;
+	margin-block: 0.125rem 0.25rem;
+	--rui-docs-navigation-inset: 0.625rem;
+	padding-inline-start: var(--rui-docs-navigation-inset);
+}

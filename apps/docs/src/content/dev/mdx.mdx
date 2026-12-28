@@ -12,6 +12,7 @@ sources:
   - packages/integrations/mdx/src/core/
   - packages/core/src/eco/mdx-page-metadata.ts
   - packages/integrations/react/src/mdx/mdx-loader-plugin.ts
+  - packages/integrations/solid/src/build/mdx-loader-plugin.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx-loader.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
@@ -19,7 +20,7 @@ sources:
 
 # MDX
 
-`@ecopages/mdx` compiles MDX for every Integration. One shared loader turns an `.mdx` file into a Component, whichever JSX runtime renders it: the React and Ecopages JSX Integrations use the loader for their own MDX, and the package's `mdxPlugin` is an Integration for other runtimes, such as `@kitajs/html`. Where Integrations and their plugins sit is in [Plugin pipeline](/dev/plugin-pipeline).
+`@ecopages/mdx` compiles MDX for every Integration. One shared loader turns an `.mdx` file into a Component, whichever JSX runtime renders it: the React, Solid and Ecopages JSX Integrations use the loader for their own MDX, and the package's `mdxPlugin` is an Integration for other runtimes, such as `@kitajs/html`. Where Integrations and their plugins sit is in [Plugin pipeline](/dev/plugin-pipeline).
 
 | Entry | Holds | Loads the compiler |
 | --- | --- | --- |
@@ -65,7 +66,7 @@ Other rules of the loader:
 
 ## Which loader takes a file
 
-Each Integration registers its own loader for its own extensions: `mdx-loader` (standalone), `react-mdx-loader` and `ecopages-jsx-mdx-loader`. The same extensions join the Integration's `extensions`, so route matching and the loader agree on who owns a file.
+Each Integration registers its own loader for its own extensions: `mdx-loader` (standalone), `react-mdx-loader`, `solid-mdx-loader`, and `ecopages-jsx-mdx-loader`. The same extensions join the Integration's `extensions`, so route matching and the loader agree on who owns a file.
 
 Two Integrations can compile MDX side by side as long as their extensions do not overlap. A file compiled by one is a Component of that Integration; how it renders inside another is in [Integrations and foreign children](/dev/integrations-foreign-children) and [Content processor](/dev/content-processor#ownership-at-render-time).
 
@@ -82,15 +83,16 @@ The filter matches the end of the path, an optional query aside.
 | --- | --- | --- |
 | `mdxPlugin` | `compilerOptions`, with a required `jsxImportSource` | Inside `compilerOptions` |
 | `reactPlugin({ mdx })` | The `mdx` object enables MDX; omit it to disable | Top level of `mdx`, not accepted in `compilerOptions` |
+| `solidPlugin({ mdx })` | Same shape as React; enforces `jsx: true` and adapts `_components` for Solid 2 | Top level of `mdx` |
 | `ecopagesJsxPlugin({ mdx })` | Same shape as React | Top level of `mdx` |
 
-React and Ecopages JSX go through `resolveMdxCompilerOptions`. It sets their `jsxImportSource`, and `mdx.extensions` replaces `mdxExtensions` instead of merging: `['.react.mdx']` must not also claim plain `.mdx` through a leftover `mdxExtensions`.
+React, Solid and Ecopages JSX go through `resolveMdxCompilerOptions`. It sets their `jsxImportSource`, and `mdx.extensions` replaces `mdxExtensions` instead of merging: `['.react.mdx']` must not also claim plain `.mdx` through a leftover `mdxExtensions`.
 
 ## The standalone plugin
 
 `mdxPlugin({ compilerOptions })` wraps the serve half. `extensions` (default `['.mdx']`) and `integrationDependencies` are serve options; `compilerOptions` stays on the build half.
 
-- **Runtime.** `jsxImportSource` is required. The constructor refuses `react` and `@ecopages/jsx` and names the plugin to use instead.
+- **Runtime.** `jsxImportSource` is required. The constructor refuses `react`, `@ecopages/jsx`, and `@solidjs/web` / `solid-js`, and names the plugin to use instead.
 - **Compiler defaults.** `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.
 - **Development.** A compiled document imports the JSX runtime even when its source imports nothing. `hmr()` therefore declares `<jsxImportSource>/jsx-runtime` and `/jsx-dev-runtime` as vendor entries, resolved from the app, so they are in the [vendor graph](/dev/dev-server#the-vendor-graph) before the first response.
 

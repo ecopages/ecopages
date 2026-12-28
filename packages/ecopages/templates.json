@@ -132,7 +132,7 @@
 			"source": "blog-solid",
 			"buildOutputs": ["dist/client/index.html", "dist/client/rss.xml"],
 			"packageDirectory": ".",
-			"integrations": ["solid", "ecopages-jsx", "mdx"]
+			"integrations": ["solid", "mdx"]
 		},
 		{
 			"id": "docs-starter",

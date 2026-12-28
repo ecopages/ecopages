@@ -213,6 +213,55 @@ Ecopages has to know which file each call loads, and which stylesheets come with
 - **Call `lazy` where you import it from `solid-js`,** at the top of a module. Ecopages does not see one you pass on or export again from another module: the server renders its component, and the browser replaces that HTML with its own once the file is loaded.
 - **Import its stylesheets where you call `lazy`,** or list them there in `dependencies.stylesheets`. A stylesheet the lazy file imports itself [does not come along](/docs/reference/eco-namespace#stylesheets).
 
+## MDX
+
+Pass `mdx` to `solidPlugin()` to compile `.mdx` files as Solid components and Pages, with no second JSX Integration:
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { solidPlugin } from '@ecopages/solid';
+import remarkGfm from 'remark-gfm';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [
+		solidPlugin({
+			mdx: {
+				remarkPlugins: [remarkGfm],
+			},
+		}),
+	],
+});
+```
+
+`mdx` accepts `extensions` (default `['.mdx']`), `remarkPlugins`, `rehypePlugins`, `recmaPlugins`, and `compilerOptions` — the same shape as `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })`. Running `ecopages types` writes module declarations for those extensions so TypeScript types `.mdx` imports as Solid components.
+
+An `.mdx` file under `src/pages/` is a Solid Page:
+
+```mdx
+import { Counter } from '@/components/counter';
+import { BaseLayout } from '@/layouts/base-layout';
+
+export const config = {
+	layout: BaseLayout,
+};
+
+export const getMetadata = () => ({
+	title: 'Guide',
+	description: 'An MDX Page hydrated by Solid 2.',
+});
+
+# Solid MDX
+
+<Counter />
+```
+
+- **Interactive components hydrate directly.** Imported Solid components inside an `.mdx` Page or imported `.mdx` module hydrate with the Page when `hydratePages` is `true`, or as declared islands (`eco.component({ island })`) when `hydratePages` is `false`.
+- **`components` overrides work.** Pass `components={{ h1: CustomHeading, wrapper: CustomWrapper }}` (Solid components or HTML tag strings) to an imported MDX module.
+- **HTML and CSS casing.** Markdown and rehype plugins emit HTML attribute names (`class`, `tabindex`, `stroke-width`) and CSS style property names (`background-color`) directly, matching Solid's SSR and browser DOM output.
+- **Content collections.** Call `createLazyCollectionComponents(loadComponent)` from `@ecopages/solid/lazy-collection-components` once at module level (passing `loadComponent` from `ecopages:content/<collection>/component`), resolve each entry in `render` with `const Content = posts.get(props.entry.slug)` and render `<Content />`, and return `getEntryDependencies` from `ecopages:content/<collection>/server` in the Page's `dependencies` hook so each entry preloads and hydrates in place — as the `blog-solid` template does.
+- **Page rules.** As with every MDX Integration, an `.mdx` Page cannot declare `cache`, `stream`, or `middleware` — import it into an `eco.page()` Page when you need them ([MDX](/docs/integrations/mdx#streaming)).
+
 ## Mixed rendering
 
 A Solid `eco.component()` works as an island on a Page of any other Integration, which renders it with its own `EcoEmbed`, such as that of `@ecopages/kitajs/eco-embed`. It can take children of that Integration, which it shows and hides but does not render again. It needs no `island` option there, and may set one to get a trigger.
@@ -242,11 +291,10 @@ The server renders that component, and its own Integration runs it in the browse
 
 ## Development
 
-In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page, and so does an edit on a Page that does not hydrate.
+In `ecopages dev`, an edit to a script file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout, an `.mdx` file, or any other file reloads the page, and so does an edit on a Page that does not hydrate.
 
 ## Differences from React
 
-- **MDX** has no Solid form. Render it with [Ecopages JSX](/docs/integrations/ecopages-jsx) and `EcoEmbed`, as the `blog-solid` template does. The MDX content is static HTML on a Solid Page.
 - **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component apart from the rest, use [`lazy`](#lazy-components) of `solid-js`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.

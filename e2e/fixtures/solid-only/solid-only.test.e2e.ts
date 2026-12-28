@@ -39,3 +39,44 @@ test('hydrates a component a workspace package ships uncompiled, without its ser
 	expect(code).not.toContain('only-on-the-server');
 	expect(reports).toEqual([]);
 });
+
+test('renders and hydrates an MDX Page with its Layout, HTML/SVG attributes, and embedded Solid counter', async ({
+	page,
+}) => {
+	const reports = collectReports(page);
+
+	await page.goto('/guide/');
+	await expect(page).toHaveTitle('Solid MDX Guide');
+	await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
+
+	await expect(page.getByRole('heading', { level: 1, name: 'Solid MDX Guide' })).toBeVisible();
+	await expect(page.getByTestId('mdx-attrs')).toHaveAttribute('class', 'mdx-panel');
+	await expect(page.getByTestId('mdx-attrs')).toHaveAttribute('tabindex', '0');
+	await expect(page.getByTestId('mdx-svg')).toHaveAttribute('viewBox', '0 0 12 12');
+	await expect(page.getByTestId('mdx-svg').locator('path')).toHaveAttribute('stroke-width', '2');
+
+	await page.getByTestId('mdx-counter').click();
+	await expect(page.getByTestId('mdx-counter')).toHaveText('mdx-counter: 1');
+	await page.getByTestId('layout-count').click();
+	await expect(page.getByTestId('layout-count')).toHaveText('layout-count: 1');
+	expect(reports).toEqual([]);
+});
+
+test('renders and hydrates an imported MDX component with custom interactive components overrides', async ({
+	page,
+}) => {
+	const reports = collectReports(page);
+
+	await page.goto('/mdx-overrides/');
+	await expect(page).toHaveTitle('MDX Overrides');
+	await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
+
+	await expect(page.getByTestId('override-wrapper')).toBeVisible();
+	await expect(page.getByTestId('override-heading')).toHaveText('Imported Note (0)');
+	await page.getByTestId('override-heading').click();
+	await expect(page.getByTestId('override-heading')).toHaveText('Imported Note (1)');
+
+	await page.getByTestId('note-counter').click();
+	await expect(page.getByTestId('note-counter')).toHaveText('note-counter: 1');
+	expect(reports).toEqual([]);
+});

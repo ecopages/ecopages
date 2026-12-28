@@ -8,11 +8,12 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # MDX Integration
 
-Ecopages supports MDX through three paths. Pick the integration that owns the JSX runtime for your MDX routes:
+Ecopages supports MDX through four paths. Pick the integration that owns the JSX runtime for your MDX routes:
 
 | Runtime                    | Plugin                                                                                         | When to use                                        |
 | -------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | React                      | [`reactPlugin({ mdx: {} })`](/docs/integrations/react)                                         | React apps with routing, hydration, and HMR        |
+| Solid                      | [`solidPlugin({ mdx: {} })`](/docs/integrations/solid#mdx)                                     | Solid 2 apps with hydration, streaming, and HMR    |
 | Ecopages JSX               | [`ecopagesJsxPlugin({ mdx: {} })`](/docs/integrations/ecopages-jsx#mdx-support)                | Ecopages-owned `.tsx` routes with optional Radiant |
 | Third-party (KitaJS, etc.) | Standalone [`mdxPlugin()`](#standalone-mdx-plugin)                                             | Server-rendered MDX on a non-owned JSX runtime     |
 
@@ -133,7 +134,7 @@ A [plain HTML template](/docs/core/includes#plain-html-template), `src/includes/
 ### JSX runtime rules
 
 - **Required:** `compilerOptions.jsxImportSource` on standalone `mdxPlugin()`.
-- **Rejected:** `react` and `@ecopages/jsx` — use [`reactPlugin`](/docs/integrations/react) or [`ecopagesJsxPlugin`](/docs/integrations/ecopages-jsx) instead.
+- **Rejected:** `react`, `@ecopages/jsx`, and `@solidjs/web` / `solid-js` — use [`reactPlugin`](/docs/integrations/react), [`ecopagesJsxPlugin`](/docs/integrations/ecopages-jsx), or [`solidPlugin`](/docs/integrations/solid#mdx) instead.
 - **Accepted:** `@kitajs/html`, or any other third-party runtime.
 
 A missing or rejected value throws when the config loads, and the error names the plugin to use.
@@ -239,7 +240,7 @@ export default eco.page({
 });
 ```
 
-With React, use `<Suspense>`, and with Kita, `<AutoSuspense>`. The boundary and its error view work as in any Page of that Integration, inside the MDX file or around it.
+With React, use `<Suspense>`, with Solid, `<Loading>`, and with Kita, `<AutoSuspense>`. The boundary and its error view work as in any Page of that Integration, inside the MDX file or around it.
 
 Limits:
 
@@ -248,7 +249,7 @@ Limits:
 
 ## Configuration
 
-Pass [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions) through `compilerOptions`. The plugin lists go there too, unlike in `reactPlugin` and `ecopagesJsxPlugin`, which take them at the top level of `mdx`:
+Pass [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions) through `compilerOptions`. The plugin lists go there too, unlike in `reactPlugin`, `solidPlugin`, and `ecopagesJsxPlugin`, which take them at the top level of `mdx`:
 
 ```typescript
 mdxPlugin({

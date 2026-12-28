@@ -11,14 +11,17 @@ import { readHydrationScript } from './solid-internals/hydration-script.ts';
 
 export { SolidRenderer } from './render/solid-renderer.ts';
 
-/** Options of the Solid Integration. They must be JSON-serializable. */
-export type SolidOptions = {
+/** Options of the Solid serve half, resolved by the build half. They must be JSON-serializable. */
+export type SolidServeOptions = {
 	/**
-	 * The file extensions Solid owns. In an app with another JSX Integration, give each its own, such as `.solid.tsx`.
+	 * Every file extension Solid owns, MDX extensions included. In an app with another JSX Integration, give each its
+	 * own, such as `.solid.tsx`.
 	 *
 	 * @default ['.tsx']
 	 */
 	extensions?: string[];
+	/** The extensions whose Pages are MDX, when MDX is enabled on `solidPlugin({ mdx })`. */
+	mdxExtensions?: string[];
 	integrationDependencies?: AssetDefinition[];
 	/**
 	 * Whether the browser hydrates each Page as a whole. With `false` a Page is HTML, and only Components with `island`
@@ -30,11 +33,15 @@ export type SolidOptions = {
 };
 
 /** The serve half of the Solid Integration: its renderer, and the script that records events until Solid hydrates. */
-export function createServeIntegration(options: SolidOptions = {}): ServeIntegration {
+export function createServeIntegration(options: SolidServeOptions = {}): ServeIntegration {
 	return defineServeIntegration({
 		name: SOLID_PLUGIN_NAME,
 		extensions: options.extensions ?? ['.tsx'],
-		renderer: (base) => new SolidRenderer(base, { hydratePages: options.hydratePages ?? true }),
+		renderer: (base) =>
+			new SolidRenderer(base, {
+				hydratePages: options.hydratePages ?? true,
+				mdxExtensions: options.mdxExtensions ?? [],
+			}),
 		bundlesPageDependencies: true,
 		acceptsParams: true,
 		integrationDependencies: [

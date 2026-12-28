@@ -39,7 +39,7 @@ function assertStandaloneJsxImportSource(
 ): asserts jsxImportSource is JsxImportSource {
 	if (!jsxImportSource) {
 		throw new Error(
-			'Standalone `mdxPlugin()` requires `compilerOptions.jsxImportSource` (for example `@kitajs/html`). React-backed MDX should use `reactPlugin({ mdx: {} })`; Ecopages JSX MDX should use `ecopagesJsxPlugin({ mdx: {} })`.',
+			'Standalone `mdxPlugin()` requires `compilerOptions.jsxImportSource` (for example `@kitajs/html`). React-backed MDX should use `reactPlugin({ mdx: {} })`; Ecopages JSX MDX should use `ecopagesJsxPlugin({ mdx: {} })`; Solid MDX should use `solidPlugin({ mdx: {} })`.',
 		);
 	}
 
@@ -52,6 +52,17 @@ function assertStandaloneJsxImportSource(
 	if (jsxImportSource === '@ecopages/jsx' || jsxImportSource.startsWith('@ecopages/jsx/')) {
 		throw new Error(
 			'Standalone `mdxPlugin()` does not support the Ecopages JSX runtime. Use `ecopagesJsxPlugin({ mdx: { compilerOptions: ... } })` instead.',
+		);
+	}
+
+	if (
+		jsxImportSource === '@solidjs/web' ||
+		jsxImportSource.startsWith('@solidjs/web/') ||
+		jsxImportSource === 'solid-js' ||
+		jsxImportSource.startsWith('solid-js/')
+	) {
+		throw new Error(
+			'Standalone `mdxPlugin()` does not support Solid JSX runtimes. Use `solidPlugin({ mdx: {} })` instead.',
 		);
 	}
 }

@@ -1372,6 +1372,12 @@ importers:
       '@ecopages/logger':
         specifier: ^0.3.0
         version: 0.3.0
+      '@ecopages/mdx':
+        specifier: workspace:*
+        version: link:../mdx
+      '@mdx-js/mdx':
+        specifier: ^3.1.1
+        version: 3.1.1(supports-color@7.2.0)
       '@solidjs/compiler':
         specifier: 2.0.5
         version: 2.0.5
@@ -2099,30 +2105,18 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@ecopages/ecopages-jsx':
-        specifier: workspace:*
-        version: link:../../packages/integrations/ecopages-jsx
       '@ecopages/image-processor':
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
-      '@ecopages/jsx':
-        specifier: ^0.17.0
-        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
-      '@ecopages/radiant':
-        specifier: ^0.17.0
-        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/solid':
         specifier: workspace:*
         version: link:../../packages/integrations/solid
-      '@mdx-js/mdx':
-        specifier: ^3.1.1
-        version: 3.1.1(supports-color@7.2.0)
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5

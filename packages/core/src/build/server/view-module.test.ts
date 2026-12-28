@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { isViewModule } from './view-module.ts';
+import { declaresIslandComponent, isViewModule } from './view-module.ts';
 
 describe('isViewModule', () => {
 	it('does not treat a file of plain components as a view', () => {
@@ -87,5 +87,102 @@ describe('isViewModule', () => {
 	it('treats files that are not script modules as views', () => {
 		assert.equal(isViewModule('/app/src/views/post.html', '<h1>Post</h1>'), true);
 		assert.equal(isViewModule('/app/src/views/post.mdx', 'export const meta = {};\n\n# Post'), true);
+	});
+});
+
+describe('declaresIslandComponent', () => {
+	it('detects exported eco.component calls that set island to true or a trigger object', () => {
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				'export const Counter = eco.component({ island: true, render: () => <button /> });',
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				"export default eco.component({ island: { 'on:visible': true }, render: () => <button /> });",
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				"const Counter = eco.component({ island: { 'on:idle': true }, render: () => <button /> });\nexport { Counter };",
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				"export const Counter = eco.component({ island: { 'on:interaction': 'click' }, render: () => <button /> } as const);",
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				'export const Counter = eco.component({ ...islandOptions, render: () => <button /> });',
+			),
+			true,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/counter.tsx',
+				'export const Counter = eco.component(islandOptions);',
+			),
+			true,
+		);
+	});
+
+	it('rejects non-island components, disabled island values, pages, re-exports, and non-script files', () => {
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/card.tsx',
+				'export const Card = eco.component({ ...islandOptions, island: false, render: () => <div /> });',
+			),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/card.tsx',
+				'export const Card = eco.component({ render: () => <div /> });',
+			),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/card.tsx',
+				'export const Card = eco.component({ island: false, render: () => <div /> });',
+			),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/card.tsx',
+				'export const Card = eco.component({ island: undefined, render: () => <div /> });',
+			),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent('/app/src/views/page.tsx', 'export default eco.page({ render: () => <main /> });'),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent('/app/src/components/index.tsx', "export { Counter } from './counter';"),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent('/app/src/views/post.html', '<p>eco.component({ island: true })</p>'),
+			false,
+		);
+		assert.equal(
+			declaresIslandComponent(
+				'/app/src/components/broken.tsx',
+				'export const Counter = eco.component({ island: true, render: () => <button });',
+			),
+			false,
+		);
 	});
 });

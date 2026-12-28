@@ -585,7 +585,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * island bootstrap hydrates the host from.
 	 *
 	 * @remarks
-	 * A host with no module URL, which a build that recorded none leaves, is not hydrated and stays server HTML.
+	 * A declared `island` component throws when no browser module was built for it instead of silently staying static
+	 * HTML. A non-declared island host with no module URL stays server HTML.
 	 */
 	private async buildIslandRootAttributes(options: {
 		componentFile: string;
@@ -604,7 +605,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			props,
 		});
 		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);
-		if (!moduleUrl) return attributes;
+		if (!moduleUrl) {
+			if (componentConfig?.island) {
+				throw new ReactRenderError(
+					`The React island in ${componentFile} has no built browser module. Import it from app.ts, an Endpoint, or a Page so \`ecopages build\` includes it.`,
+				);
+			}
+			return attributes;
+		}
 
 		const componentRef = componentConfig?.identity?.id;
 		return {

@@ -16,8 +16,10 @@ export type ProductionServerModulesManifest = {
 	outdir: string;
 	buildId?: string;
 	modules: Record<string, string>;
-	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
+	/** Source keys of the views the server entry or Endpoint files imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
+	/** Source keys of declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints. */
+	islands?: string[];
 	/** See {@link ServerModulesManifestFile.templates}. */
 	templates?: Record<string, RecordedTemplate>;
 };
@@ -37,6 +39,7 @@ type ServerModulesManifestFile = {
 	buildId?: string;
 	modules: Record<string, string>;
 	views?: string[];
+	islands?: string[];
 	/**
 	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each with the path
 	 * relative to the root the build's config chose and its source key, so a production start takes the same ones and
@@ -59,6 +62,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
 		...(manifest.views?.length ? { views: manifest.views } : {}),
+		...(manifest.islands?.length ? { islands: manifest.islands } : {}),
 		templates: manifest.templates ?? {},
 	};
 	fileSystem.write(getServerModulesManifestPath(manifest.outdir), `${JSON.stringify(payload, null, '\t')}\n`);
@@ -161,6 +165,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 		buildId: payload.buildId,
 		modules: payload.modules,
 		views: payload.views,
+		islands: payload.islands,
 		templates: payload.templates,
 	};
 	runtime.productionServerModules = manifest;
@@ -168,7 +173,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 }
 
 /**
- * Absolute paths of the views the server entry imported, from the emitted server graph.
+ * Absolute paths of the views the server entry or Endpoint files imported, from the emitted server graph.
  *
  * @remarks
  * For the build that emitted the graph, which keyed every view and so resolves each key.
@@ -176,6 +181,15 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] {
 	const { sourceKeys } = requireAppRuntime(appConfig);
 	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) => sourceKeys.resolve(view));
+}
+
+/**
+ * Absolute paths of declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints, from the
+ * emitted server graph.
+ */
+export function getServerGraphIslandPaths(appConfig: EcoPagesAppConfig): string[] {
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	return (loadProductionServerModules(appConfig)?.islands ?? []).map((island) => sourceKeys.resolve(island));
 }
 
 /**

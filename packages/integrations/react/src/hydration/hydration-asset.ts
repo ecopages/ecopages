@@ -419,8 +419,9 @@ export class HydrationAssetService {
 	 *
 	 * @remarks
 	 * In development it is the dev transform URL of the file. Otherwise it is the output the app-wide browser
-	 * build recorded for the file, which route preparation has already resolved for every Page that renders the
-	 * island. A build that recorded none leaves the host without a module, so it stays server HTML.
+	 * build recorded for the file, which route preparation has already resolved for every Page and standalone declared
+	 * island. A build that recorded none leaves a non-declared host without a module, so it stays server HTML; a
+	 * declared `island` throws `ReactRenderError` in `ReactRenderer.buildIslandRootAttributes()`.
 	 */
 	async resolveIslandModuleUrl(file: string): Promise<string | undefined> {
 		const hmrManager = this.getHmrManager();

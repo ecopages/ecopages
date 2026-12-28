@@ -45,7 +45,7 @@ import {
 	getAssetDependencyKey,
 	getDeclaredDependencyKey,
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
-import { HtmlTransformerService } from '../../html/html-transformer.service.ts';
+import { applyAttributesToFirstElement, HtmlTransformerService } from '../../html/html-transformer.service.ts';
 import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
@@ -62,8 +62,12 @@ import { getPageCacheHeaders } from '../../page-cache/page-cache-service.ts';
 import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
-import { OwnershipValidationService } from './ownership-graph/ownership-validation.service.ts';
-import { type PreparedComponentGraph, type PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
+import { OwnershipValidationService, throwIfOwnershipInvalid } from './ownership-graph/ownership-validation.service.ts';
+import {
+	createPreparedComponentGraphBuilder,
+	type PreparedComponentGraph,
+	type PreparedComponentGraphNode,
+} from './ownership-graph/component-graph.ts';
 import { collectComponentGraphWatchPaths } from './ownership-graph/component-graph-collectors.ts';
 import { assertComponentInPreparedGraph } from './ownership-graph/prepared-graph-membership.ts';
 import {
@@ -523,6 +527,33 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		}
 	}
 
+	private assembleGroupedGraphPlan(
+		entries: ReadonlyArray<{
+			bundledScripts: readonly AssetDefinition[];
+			pageClientEntries: readonly PlannedPageClientBuildEntry[];
+			deliveredStylesheets: readonly string[];
+		}>,
+	): GroupedGraphBuildPlan {
+		const sourceKeys = requireAppRuntime(this.appConfig).sourceKeys;
+		const bundledScripts = new Map<string, AssetDefinition>();
+		for (const script of entries.flatMap((entry) => entry.bundledScripts)) {
+			bundledScripts.set(getAssetDependencyKey(script, sourceKeys), script);
+		}
+		return {
+			integrationName: this.name,
+			bundledScripts: [...bundledScripts.values()],
+			pageClientEntries: entries.flatMap((entry) => entry.pageClientEntries),
+			deliveredStylesheets: [...new Set(entries.flatMap((entry) => entry.deliveredStylesheets))],
+			deliveredStylesheetsByScript: intersectStylesheetsByScript(
+				entries.map((entry) => ({
+					scripts: [...entry.bundledScripts, ...entry.pageClientEntries.map((item) => item.dependency)],
+					stylesheets: entry.deliveredStylesheets,
+				})),
+				sourceKeys,
+			),
+		};
+	}
+
 	/**
 	 * Plans the supplied production route instances without processing any of their assets.
 	 *
@@ -552,24 +583,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		).filter((route) => route !== undefined);
 		if (plannedRoutes.length === 0) return undefined;
 
-		const bundledScripts = new Map<string, AssetDefinition>();
-		for (const script of plannedRoutes.flatMap((route) => route.bundledScripts)) {
-			bundledScripts.set(getAssetDependencyKey(script, requireAppRuntime(this.appConfig).sourceKeys), script);
-		}
 		return {
-			plan: {
-				integrationName: this.name,
-				bundledScripts: [...bundledScripts.values()],
-				pageClientEntries: plannedRoutes.flatMap((route) => route.pageClientEntries),
-				deliveredStylesheets: [...new Set(plannedRoutes.flatMap((route) => route.deliveredStylesheets))],
-				deliveredStylesheetsByScript: intersectStylesheetsByScript(
-					plannedRoutes.map((route) => ({
-						scripts: [...route.bundledScripts, ...route.pageClientEntries.map((entry) => entry.dependency)],
-						stylesheets: route.deliveredStylesheets,
-					})),
-					requireAppRuntime(this.appConfig).sourceKeys,
-				),
-			},
+			plan: this.assembleGroupedGraphPlan(plannedRoutes),
 			prepare: async () => {
 				for (const { routeOptions, preparation } of plannedRoutes) {
 					await this.runInRenderSession(() =>
@@ -578,6 +593,65 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				}
 			},
 			preparations: plannedRoutes.map(({ instance, preparation }) => ({ instance, preparation })),
+		};
+	}
+
+	/**
+	 * Plans standalone declared `eco.component({ island })` components reachable from `app.ts` or Endpoints so the
+	 * app-wide browser build emits their browser modules, bootstraps, scripts and CSS into the production ledger.
+	 *
+	 * @remarks
+	 * Clears `declared` on the root island entries because a partial render has no hydrating Page around it: the island
+	 * always needs a root of its own, even when the Integration has `hydratePages: true`.
+	 */
+	public async planProductionIslands(
+		components: ReadonlyArray<EcoComponent>,
+	): Promise<ProductionRoutesPlan | undefined> {
+		const uniqueComponents = [...new Set(components)];
+		if (uniqueComponents.length === 0) return undefined;
+		await this.ensureIntegrationRuntimeActivated();
+
+		const planned = await Promise.all(
+			uniqueComponents.map(async (component) => {
+				this.assertIslandSupport(component);
+				const graphBuilder = createPreparedComponentGraphBuilder(this.name);
+				graphBuilder.addRoots([{ component, source: 'dependency' }]);
+				const graph = graphBuilder.getGraph();
+				throwIfOwnershipInvalid(new OwnershipValidationService(this.appConfig).validateGraph(graph));
+				this.prepareGraphLazyClientDependencies(graph);
+				const clientPlan = collectPageClientPlanFromGraph(graph);
+				for (const entry of clientPlan.islandEntries) {
+					if (entry.component === component) delete entry.declared;
+				}
+				const pageClientEntries = await this.collectAppBrowserClientBuildEntries(clientPlan);
+				const dependencyComponents = graph.nodes
+					.filter((node) => node.dependencyCollectionVisible)
+					.map((node) => node.component);
+				const deliveredStylesheets = this.dependencyResolverService.collectDeliveredStylesheets(
+					dependencyComponents,
+					this.name,
+					true,
+				);
+				const bundledScripts = this.dependencyResolverService.collectBundleableScripts(
+					dependencyComponents,
+					this.name,
+					true,
+				);
+				return { clientPlan, pageClientEntries, dependencyComponents, deliveredStylesheets, bundledScripts };
+			}),
+		);
+
+		return {
+			plan: this.assembleGroupedGraphPlan(planned),
+			prepare: async () => {
+				for (const { dependencyComponents, clientPlan } of planned) {
+					await this.runInRenderSession(async () => {
+						await this.resolveDependencies(dependencyComponents, { preparedGraph: true });
+						await this.buildPageClientBrowserAssets(clientPlan);
+					});
+				}
+			},
+			preparations: [],
 		};
 	}
 
@@ -1488,10 +1562,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					renderState: { pageClientPlan: plan, session },
 				},
 				async () => {
+					const componentInstanceId = view.config?.island ? `${delivery.createRenderId()}_n_1` : undefined;
 					const rendered = await this.renderComponentWithForeignChildren({
 						component: view as EcoComponent,
 						props: (props ?? {}) as Record<string, unknown>,
-						integrationContext: { rendererCache },
+						integrationContext: {
+							rendererCache,
+							...(componentInstanceId ? { componentInstanceId } : {}),
+						},
 					});
 					delivery.assertNotAbandoned();
 					if (session.staticRenders) {
@@ -1500,7 +1578,11 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 							session.staticRenders,
 						);
 					}
-					return this.createHtmlResponse(rendered.html, ctx);
+					const html =
+						rendered.canAttachAttributes && rendered.rootAttributes
+							? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
+							: rendered.html;
+					return this.createHtmlResponse(html, ctx);
 				},
 			).catch((error: unknown) => {
 				delivery.abandon(error);

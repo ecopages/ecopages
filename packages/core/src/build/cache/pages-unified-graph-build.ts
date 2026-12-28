@@ -15,6 +15,9 @@ import {
 } from '../app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
+import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
+import { declaresIslandComponent } from '../server/view-module.ts';
+import { isExemptFromViewReference } from '../server/view-reference.ts';
 import { requireBuildQueue } from '../runtime/build-queue.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import type { ModuleFilesOptions } from '../rolldown/module-files-plugin.ts';
@@ -30,6 +33,7 @@ import { SERVE_CONFIG_MODULE_ID, type ServerGraphPackageImport } from '../rolldo
 import { createServeConfigData, createServeConfigSource } from '../serve-config-projection.ts';
 import type { ErrorPageLoaders, StaticRoute } from '../../types/contracts.ts';
 import { contentHash } from '../../utils/content-hash.ts';
+import { matchRoleSuffix } from '../../utils/file-roles.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
 import { toSourceKey, type SourceKeys } from '../../utils/source-key.ts';
 import {
@@ -148,7 +152,7 @@ function serverGraphIntegrations(appConfig: EcoPagesAppConfig) {
 	}));
 }
 
-/** What a scan of the server entry's import graph found; see {@link scanServerEntryGraph}. */
+/** What a scan of the server entry and Endpoint import graphs found; see {@link scanServerEntryGraph}. */
 type ServerEntryGraphScan = {
 	/** The modules of the graph, which import views as View References. */
 	modules: Set<string>;
@@ -156,27 +160,22 @@ type ServerEntryGraphScan = {
 	views: Set<string>;
 };
 
-/**
- * Scans the server entry's import graph.
- *
- * @remarks
- * A scan of the entry alone with the same resolution as the graph build, stopping at every view. It runs before the
- * build, so whether an import is a reference never depends on the order the build reaches a module that the entry's
- * graph and a route share.
- */
-async function scanServerEntryGraph(
+async function scanEntryGraphModules(
 	appConfig: EcoPagesAppConfig,
 	entryPath: string,
 	outdir: string,
+	entrypoints: Record<string, string>,
+	endpointEntries: readonly string[],
 ): Promise<ServerEntryGraphScan> {
 	const scan: ServerEntryGraphScan = { modules: new Set(), views: new Set() };
 	appLogger.debugTime('serverEntryGraphScan');
 	await scanRolldownBuild(
 		createServerBuildRequest(appConfig, {
-			entrypoints: { app: path.resolve(entryPath) },
+			entrypoints,
 			outdir,
 			serverGraph: {
 				entryPath: path.resolve(entryPath),
+				endpointEntries,
 				appRoot: appConfig.rootDir,
 				cwd: graphRelativeLocation({ entryPath }, outdir).cwd,
 				integrations: serverGraphIntegrations(appConfig),
@@ -186,6 +185,27 @@ async function scanServerEntryGraph(
 		}),
 	).finally(() => appLogger.debugTimeEnd('serverEntryGraphScan'));
 	return scan;
+}
+
+/**
+ * Scans the import graph of the server entry and Endpoint files.
+ *
+ * @remarks
+ * A scan of the server entry and `pages/**\/*.api.*` Endpoints with the same resolution as the graph build, stopping at
+ * every view. It runs before the build, so whether an import is a reference never depends on the order the build
+ * reaches a module that the entry's graph and a route share.
+ */
+async function scanServerEntryGraph(
+	appConfig: EcoPagesAppConfig,
+	entryPath: string,
+	outdir: string,
+	endpointEntries: readonly string[] = [],
+): Promise<ServerEntryGraphScan> {
+	const entrypoints: Record<string, string> = { app: path.resolve(entryPath) };
+	for (const endpoint of endpointEntries) {
+		entrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
+	}
+	return scanEntryGraphModules(appConfig, entryPath, outdir, entrypoints, endpointEntries);
 }
 
 /**
@@ -252,8 +272,10 @@ export type ServerGraphBuildOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
-	/** The views a module of the server entry's graph imports. */
+	/** The views a module of `app.ts`'s or an Endpoint's graph imports. */
 	views: Set<string>;
+	/** Declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints. */
+	islands: Set<string>;
 	/**
 	 * The modules of the entry's graph a route or a View Reference's view reaches, which import real views, with one
 	 * such entry that reaches each.
@@ -262,6 +284,32 @@ export type ServerGraphBuildOutput = EmittedChunks & {
 	/** The modules of the entry's graph that import a view, as a View Reference or, when shared, as the real view. */
 	viewImporters: ReadonlySet<string>;
 };
+
+/**
+ * The modules of `entryGraph` that locally export a declared `eco.component({ island })`, so `ecopages build` plans
+ * their browser modules and CSS even when no filesystem Page imports them.
+ */
+function collectDeclaredIslandModules(
+	appConfig: EcoPagesAppConfig,
+	entryGraph: ReadonlySet<string> | undefined,
+	entryPath: string | undefined,
+): Set<string> {
+	const islands = new Set<string>();
+	if (!entryGraph) return islands;
+	for (const file of entryGraph) {
+		if (
+			!isExemptFromViewReference(file, { entryPath }) &&
+			matchRoleSuffix(file) === undefined &&
+			isScriptModule(file) &&
+			findIntegrationForFile(appConfig.integrations, file) &&
+			fileSystem.exists(file) &&
+			declaresIslandComponent(file, fileSystem.readFileSync(file))
+		) {
+			islands.add(file);
+		}
+	}
+	return islands;
+}
 
 /**
  * Builds the server graph of `entryPaths` and the server entry into `outdir`: one Rolldown build that keeps every
@@ -291,10 +339,12 @@ export async function buildServerGraph(
 	const views = new Set<string>();
 	const ssrScripts = new Set<string>();
 	const viewImporters = new Set<string>();
+	const endpointEntries = input.entryPaths.filter((file) => matchRoleSuffix(file)?.role === 'api');
 	const entryGraph = serverEntry
-		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir)).modules
+		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir, endpointEntries)).modules
 		: undefined;
 	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
+	const islands = collectDeclaredIslandModules(appConfig, entryGraph, entryPath);
 	const routeEntries = () => [
 		...Object.values(entryRecord).filter((file) => path.resolve(file) !== entryPath),
 		...ssrScripts,
@@ -326,6 +376,7 @@ export async function buildServerGraph(
 								requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set(output, warning),
 							serverGraph: {
 								entryPath: path.resolve(serverEntry.entryPath),
+								endpointEntries,
 								appRoot: appConfig.rootDir,
 								...(serverEntry.serveConfig
 									? {
@@ -379,9 +430,10 @@ export async function buildServerGraph(
 			buildResult,
 			outdir,
 			[...input.entryPaths, ...(namedEntries.app ? [namedEntries.app] : [])],
-			{ reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined },
+			{ reportedEntries: serverEntry ? [...views, ...ssrScripts, ...islands] : undefined },
 		),
 		views,
+		islands,
 		...readEmittedChunks(buildResult, outdir),
 		sharedModules,
 		viewImporters,
@@ -410,10 +462,12 @@ async function emitRolldownServerModules(
 	outdir: string,
 	serverEntry: ServerGraphEntry | undefined,
 	views: Set<string>,
+	islands: Set<string>,
 ): Promise<Record<string, string>> {
 	if (entryPaths.length === 0 && !serverEntry) return {};
 	const graph = await buildServerGraph(appConfig, { entryPaths, outdir, serverEntry });
 	for (const view of graph.views) views.add(view);
+	for (const island of graph.islands) islands.add(island);
 	if (serverEntry) {
 		requireAppRuntime(appConfig).serverGraphChunks = { chunks: graph.chunks, commonJsFiles: graph.commonJsFiles };
 	}
@@ -519,6 +573,23 @@ export async function buildServerGraphEntries(
 	for (const entryPath of input.entryPaths) {
 		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
+	const endpointEntries = input.entryPaths.filter((file) => matchRoleSuffix(file)?.role === 'api');
+	const endpointEntrypoints: Record<string, string> = {};
+	for (const endpoint of endpointEntries) {
+		endpointEntrypoints[createSafeGraphEntryKey(endpoint, appConfig.rootDir)] = path.resolve(endpoint);
+	}
+	const entryGraph =
+		endpointEntries.length > 0
+			? (
+					await scanEntryGraphModules(
+						appConfig,
+						input.serverEntryPath,
+						input.outdir,
+						endpointEntrypoints,
+						endpointEntries,
+					)
+				).modules
+			: new Set<string>();
 	const ssrScripts = new Set<string>();
 	const startedAt = Date.now();
 	const buildResult = await requireBuildQueue(appConfig).build(
@@ -533,9 +604,10 @@ export async function buildServerGraphEntries(
 			ssrScriptEntries: input.ssrScriptEntries === true,
 			serverGraph: {
 				entryPath: input.serverEntryPath,
+				endpointEntries,
 				appRoot: appConfig.rootDir,
 				integrations: serverGraphIntegrations(appConfig),
-				entryGraph: new Set(),
+				entryGraph,
 				routeEntries: () => [],
 				reuseModules: input.reuseModules,
 				commonJsFiles: input.commonJsFiles,
@@ -652,12 +724,14 @@ export async function emitProductionServerModules(options: {
 	const htmlEntries = collected.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig));
 
 	const views = new Set<string>();
+	const islands = new Set<string>();
 	const modules = await emitRolldownServerModules(
 		appConfig,
 		uniqueEntryPaths(rolldownEntries),
 		outdir,
 		options.serverEntry,
 		views,
+		islands,
 	);
 
 	for (const view of views) {
@@ -673,6 +747,7 @@ export async function emitProductionServerModules(options: {
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
 		views: [...views].map((view) => requireAppRuntime(appConfig).sourceKeys.key(view)).sort(),
+		islands: [...islands].map((island) => requireAppRuntime(appConfig).sourceKeys.key(island)).sort(),
 		templates: collectEmittedTemplates(appConfig, modules),
 	};
 	assignProductionServerModules(appConfig, manifest);

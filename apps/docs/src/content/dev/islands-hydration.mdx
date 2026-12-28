@@ -87,7 +87,7 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 - A `click` or `submit` starts the Island whatever its trigger.
 - It waits for the module of its own host alone.
 - After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure.
-- A host that leaves the document is released. When it never hydrated, that also ends its recording and its load, so its listeners and held submits go with it.
+- A waiting host that leaves the document releases its trigger. The late module attribute stays on the host, so the Bootstrap binds it again if a parent puts the host back.
 
 React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/internal/client`.
 

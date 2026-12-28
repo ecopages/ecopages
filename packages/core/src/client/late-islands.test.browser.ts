@@ -43,6 +43,36 @@ function start(
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
+it('keeps a waiting lazy island interactive after its parent hides and shows it again', async () => {
+	const hydrateHost = vi.fn(async () => {});
+	const { host, button } = start({ 'on:interaction': 'click' }, { loadHydration: async () => hydrateHost });
+	const owner = document.createElement('section');
+	owner.setAttribute('data-eco-island', '');
+	document.body.append(owner);
+	owner.append(host);
+	await Promise.resolve();
+
+	host.remove();
+	await Promise.resolve();
+	owner.append(host);
+	await Promise.resolve();
+	button.click();
+
+	await vi.waitFor(() => expect(hydrateHost).toHaveBeenCalledExactlyOnceWith(host));
+});
+
+it('releases the click listener when a top-level waiting island is discarded', async () => {
+	const loadHydration = vi.fn(async () => async () => {});
+	const { host, button, onClick } = start({ 'on:interaction': 'click' }, { loadHydration });
+
+	host.remove();
+	await Promise.resolve();
+	button.click();
+
+	expect(onClick).toHaveBeenCalledTimes(1);
+	expect(loadHydration).not.toHaveBeenCalled();
+});
+
 it('tries a failed load again on the next click, and not by itself', async () => {
 	vi.spyOn(console, 'error').mockImplementation(() => undefined);
 	const hydrateHost = vi.fn(async () => {});

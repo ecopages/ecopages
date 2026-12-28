@@ -93,22 +93,8 @@ export function startLateIslands({
 	loadHydration,
 }: LateIslandsOptions): void {
 	const waiting = new Map<HTMLElement, () => void>();
+	const detached = new WeakSet<HTMLElement>();
 	const readTrigger = (host: HTMLElement): LoadTrigger => JSON.parse(host.getAttribute(triggerAttribute) ?? '{}');
-
-	/** Releases the hosts that left the page, with what they listen to. */
-	const observer = new MutationObserver((mutations) => {
-		if (mutations.every(({ removedNodes }) => removedNodes.length === 0)) return;
-		for (const [host, unbind] of waiting) {
-			if (host.isConnected) continue;
-			unbind();
-			forget(host);
-		}
-	});
-
-	const forget = (host: HTMLElement): void => {
-		waiting.delete(host);
-		if (waiting.size === 0) observer.disconnect();
-	};
 
 	/**
 	 * Loads the code of a host and hydrates it.
@@ -137,7 +123,7 @@ export function startLateIslands({
 	};
 
 	const start = async (host: HTMLElement): Promise<void> => {
-		forget(host);
+		waiting.delete(host);
 		try {
 			await hydrate(host);
 		} catch (error) {
@@ -147,7 +133,6 @@ export function startLateIslands({
 	};
 
 	const bind = (host: HTMLElement, trigger: LoadTrigger, run = () => start(host)): void => {
-		if (waiting.size === 0) observer.observe(document.documentElement, { childList: true, subtree: true });
 		waiting.set(host, bindTrigger(host, trigger, run));
 	};
 
@@ -184,6 +169,41 @@ export function startLateIslands({
 		if (host.isConnected && host.hasAttribute(lateModuleAttribute) && !waiting.has(host)) bind(host, RETRY);
 	};
 
+	const selector = `[${lateModuleAttribute}]`;
+	const bindWaitingHost = (host: HTMLElement): void => {
+		if (!host.isConnected || waiting.has(host)) return;
+		detached.delete(host);
+		if (!wasUsed(host)) bind(host, readTrigger(host));
+		else if (recordWhileLoading) startRecorded(host, recordWhileLoading);
+		else bindNow(host);
+	};
+
+	/**
+	 * Releases triggers for detached hosts and binds them again if the same hosts are reinserted.
+	 *
+	 * @remarks
+	 * Weakly track detached hosts so dropping a host releases it and adding it again restores its trigger.
+	 */
+	const observer = new MutationObserver((mutations) => {
+		if (mutations.some(({ removedNodes }) => removedNodes.length > 0)) {
+			for (const [host, unbind] of waiting) {
+				if (host.isConnected) continue;
+				unbind();
+				waiting.delete(host);
+				detached.add(host);
+			}
+		}
+		for (const { addedNodes } of mutations) {
+			for (const node of addedNodes) {
+				if (!(node instanceof Element) || !node.isConnected) continue;
+				if (node instanceof HTMLElement && node.matches(selector) && detached.has(node)) bindWaitingHost(node);
+				for (const host of node.querySelectorAll<HTMLElement>(selector)) {
+					if (detached.has(host)) bindWaitingHost(host);
+				}
+			}
+		}
+	});
+
 	/**
 	 * Binds the trigger of each host that waits.
 	 *
@@ -194,16 +214,18 @@ export function startLateIslands({
 	const bindHosts = (): void => {
 		for (const [host, unbind] of waiting) {
 			unbind();
-			forget(host);
+			waiting.delete(host);
 		}
-		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			if (!wasUsed(host)) bind(host, readTrigger(host));
-			else if (recordWhileLoading) startRecorded(host, recordWhileLoading);
-			else bindNow(host);
-		}
+		document.querySelectorAll<HTMLElement>(selector).forEach(bindWaitingHost);
+	};
+
+	const startObserving = (): void => {
+		bindHosts();
+		observer.observe(document.documentElement, { childList: true, subtree: true });
 	};
 
 	registerRerunScript(scriptId, bindHosts);
-	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindHosts, { once: true });
-	else bindHosts();
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', startObserving, { once: true });
+	} else startObserving();
 }

@@ -1,5 +1,5 @@
 import morphdom from 'morphdom';
-import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { attachDeclarativeShadowRoots, ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
 
 function isPersisted(element: Element, persistAttribute: string): boolean {
 	return element.hasAttribute(persistAttribute) || element.hasAttribute(ECO_PERSIST_ATTRIBUTE);
@@ -222,29 +222,6 @@ function flushDeferredReplacements(deferred: DeferredReplacement[], serverMarkup
 }
 
 /**
- * Manually attaches declarative shadow DOM templates.
- *
- * @remarks
- * Browsers only process `<template shadowrootmode>` during initial parse.
- */
-export function processDeclarativeShadowDOM(root: Element | Document | ShadowRoot): void {
-	const templates = root.querySelectorAll<HTMLTemplateElement>('template[shadowrootmode], template[shadowroot]');
-
-	for (const template of templates) {
-		const mode = (template.getAttribute('shadowrootmode') || template.getAttribute('shadowroot')) as ShadowRootMode;
-		const parent = template.parentElement;
-
-		if (parent && !parent.shadowRoot) {
-			const shadowRoot = parent.attachShadow({ mode });
-			shadowRoot.appendChild(template.content);
-			template.remove();
-
-			processDeclarativeShadowDOM(shadowRoot);
-		}
-	}
-}
-
-/**
  * Morphs document body using morphdom.
  *
  * @remarks
@@ -332,5 +309,5 @@ export function morphBody(
 	});
 
 	flushDeferredReplacements(deferredReplacements, serverMarkup);
-	processDeclarativeShadowDOM(document.body);
+	attachDeclarativeShadowRoots(document.body);
 }

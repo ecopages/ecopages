@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
-import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC } from '../src/client/types.ts';
-import { syncDocumentElementAttributes } from '../src/client/document-element-sync.ts';
+import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './navigation-coordinator.ts';
+import { syncDocumentElementAttributes } from './document-element-sync.ts';
+
+const SYNCED_ATTRIBUTES = ['lang', 'dir', ECO_DOCUMENT_OWNER_ATTRIBUTE];
 
 function parseDocument(html: string): Document {
 	return new DOMParser().parseFromString(html, 'text/html');
@@ -26,7 +27,7 @@ describe('document-element-sync', () => {
 			`<html lang="fr" dir="rtl" ${ECO_DOCUMENT_OWNER_ATTRIBUTE}="react-router"><head></head><body></body></html>`,
 		);
 
-		syncDocumentElementAttributes(document, newDocument, DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC);
+		syncDocumentElementAttributes(document, newDocument, SYNCED_ATTRIBUTES);
 
 		expect(document.documentElement.getAttribute('lang')).toBe('fr');
 		expect(document.documentElement.getAttribute('dir')).toBe('rtl');
@@ -41,7 +42,7 @@ describe('document-element-sync', () => {
 
 		const newDocument = parseDocument('<html lang="fr"><head></head><body></body></html>');
 
-		syncDocumentElementAttributes(document, newDocument, DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC);
+		syncDocumentElementAttributes(document, newDocument, SYNCED_ATTRIBUTES);
 
 		expect(document.documentElement.getAttribute('lang')).toBe('fr');
 		expect(document.documentElement.hasAttribute('dir')).toBe(false);
@@ -57,7 +58,7 @@ describe('document-element-sync', () => {
 			'<html lang="fr" dir="rtl" data-theme="light" class="light"><head></head><body></body></html>',
 		);
 
-		syncDocumentElementAttributes(document, newDocument, DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC);
+		syncDocumentElementAttributes(document, newDocument, SYNCED_ATTRIBUTES);
 
 		expect(document.documentElement.getAttribute('lang')).toBe('fr');
 		expect(document.documentElement.getAttribute('dir')).toBe('rtl');

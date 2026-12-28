@@ -591,7 +591,7 @@ export async function prepareNavigationHead(
 export function activatePreparedNavigationScripts(
 	update: NavigationHeadUpdate,
 	persistAttribute: string = ECO_PERSIST_ATTRIBUTE,
-	includeBodyScripts = true,
+	includeBodyScripts: boolean | ((script: HTMLScriptElement) => boolean) = true,
 ): Promise<void> {
 	return startNavigationScriptQueue(
 		{ head: update.scriptActivations, rerun: update.rerunScriptActivations },

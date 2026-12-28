@@ -14,7 +14,7 @@ import {
 	resolveReactNavigation,
 	type ReactNavigationOutcome,
 } from './navigation-orchestrator.ts';
-import { saveScrollPositions, restoreScrollPositions } from './scroll-persist.ts';
+import { restoreScrollPositions, saveScrollPositions } from '@ecopages/core/client';
 import type { ClientRouterOptions } from '@ecopages/core/client';
 
 export type RouterNavigateOptions = {
@@ -141,7 +141,7 @@ async function applyRouterNavigationOutcome(
 			input.navigationRuntime.requestHandoff({
 				...request,
 				source: 'react-router',
-				targetOwner: 'browser-router',
+				targetOwner: input.navigationRuntime.resolveDocumentOwner(request.document, 'browser-router'),
 			}),
 		hardAssign: (href) => {
 			window.location.assign(href);

@@ -157,7 +157,8 @@ export interface EcoNavigationRuntime {
 	/** Requests navigation through another eligible registered runtime. */
 	requestNavigation(request: EcoNavigationRequest): Promise<boolean>;
 	/**
-	 * Hands a pre-fetched document to the target runtime.
+	 * Hands a pre-fetched document to the target runtime, or to `browser-router`, which takes any document, when the
+	 * target takes none.
 	 *
 	 * The coordinator delegates the document but does not clean up the current
 	 * owner first. Cleanup timing belongs to the accepting runtime so a stale or
@@ -344,16 +345,15 @@ export function createEcoNavigationRuntime(): EcoNavigationRuntime {
 				return true;
 			}
 
-			const registration = registrations.get(request.targetOwner);
-			if (!registration?.handoffNavigation) {
+			const handoffNavigation = [request.targetOwner, 'browser-router']
+				.filter((candidate) => candidate !== request.source)
+				.map((candidate) => registrations.get(candidate)?.handoffNavigation)
+				.find((candidate) => candidate !== undefined);
+			if (!handoffNavigation) {
 				return false;
 			}
 
-			if (request.isStaleSourceNavigation?.()) {
-				return true;
-			}
-
-			const handled = await registration.handoffNavigation(request);
+			const handled = await handoffNavigation(request);
 			return handled !== false;
 		},
 

@@ -1,6 +1,6 @@
 ---
 title: "Navigation"
-description: "The browser-side navigation coordinator that browser-router, react-router and the HMR client share, and the helpers both routers build on."
+description: "The browser-side navigation coordinator that browser-router, the React and Solid routers and the HMR client share, and the helpers the routers build on."
 section: development
 order: 17
 sources:
@@ -14,7 +14,7 @@ sources:
 
 # Navigation
 
-A site can run two routers: [browser-router](/dev/browser-router) for server-rendered documents and [react-router](/dev/react-router) for React Pages. `packages/core/src/router/client/` holds what they share, with no framework in it: one coordinator that knows who owns the document and which navigation is current, and one pipeline that fetches and commits a page. A click, a handoff between the routers and a development reload therefore follow the same rules.
+A site can run several routers: [browser-router](/dev/browser-router) for server-rendered documents, [react-router](/dev/react-router) for React Pages and [solid-router](/dev/solid#client-router) for Solid Pages. `packages/core/src/router/client/` holds what they share, with no framework in it: one coordinator that knows who owns the document and which navigation is current, and one pipeline that fetches and commits a page. A click, a handoff between the routers and a development reload therefore follow the same rules.
 
 ## One navigation
 
@@ -37,13 +37,13 @@ The commit defers automatic Island Host mounting while activating the incoming s
 
 ## The coordinator
 
-`getEcoNavigationRuntime()` from `@ecopages/core/client` returns the one `EcoNavigationRuntime` of the document. It is module state of `navigation-coordinator.ts`, created on first use and shared by both routers, the React Integration, the HMR client and the Dev Toolbar.
+`getEcoNavigationRuntime()` from `@ecopages/core/client` returns the one `EcoNavigationRuntime` of the document. It is module state of `navigation-coordinator.ts`, created on first use and shared by the routers, the React Integration, the HMR client and the Dev Toolbar.
 
 It decides three things.
 
-- **Who owns the document.** `claimOwnership` and `releaseOwnership` track the active owner: `browser-router`, `react-router` or `none`. A rendered document names its owner in `data-eco-document-owner`, which `adoptDocumentOwner` reads. Without the marker, the router uses its own default.
+- **Who owns the document.** `claimOwnership` and `releaseOwnership` track the active owner: `browser-router`, `react-router`, `solid-router` or `none`. A rendered document names its owner in `data-eco-document-owner`, which `adoptDocumentOwner` reads. Without the marker, the router uses its own default.
 - **Which navigation is current.** `beginNavigationTransaction` starts one and aborts the previous one. A transaction has an `AbortSignal`, `isCurrent()` and `isSuperseded()`. The two differ: a navigation that completed is no longer current, yet still owes work such as `eco:page-load`. Only a newer navigation or a cancellation supersedes it. Leaving the page, or coming back to it from the back/forward cache, cancels a navigation in flight.
-- **Who handles a request.** `requestNavigation` offers a URL to the active owner, then to the other registered runtimes, until one accepts. `requestHandoff` gives a fetched document to the runtime it names. `reloadCurrentPage` asks the first runtime that can reload, the active owner first.
+- **Who handles a request.** `requestNavigation` offers a URL to the active owner, then to the other registered runtimes, until one accepts. `requestHandoff` gives a fetched document to the runtime it names, or to `browser-router`, which takes any document, when that one is not on the page. It never gives it back to the source. `reloadCurrentPage` asks the first runtime that can reload, the active owner first.
 
 ### What a runtime registers
 
@@ -83,6 +83,10 @@ React Router publishes the next Page's module URL with `setActivePageModule(url)
 | `navigation-replay` | Decides what happens to a click queued during a navigation: nothing for the same page and hash, otherwise a local navigation or one through the coordinator. |
 | `navigation-lifecycle` | Dispatches the public events. |
 | `browser-build` | Compares the browser builds of two documents. |
+| `live-owner` | `releaseLiveOwner`: ends the ownership of the live document before a swap, unless the incoming one has the same owner. |
+| `document-element-sync` | Gives `<html>` the listed attributes of the next document. |
+| `declarative-shadow-dom` | Attaches the shadow roots a parsed document leaves as templates. |
+| `scroll-persist` | Keeps the scroll position of elements with `data-eco-persist="scroll"`. |
 | `navigation-pipeline` | Gathers the exports of the modules above for `client.ts`. |
 
 ### What the policy declines
@@ -110,10 +114,11 @@ A declined link or form is left to the browser. The decision carries the reason.
 | Commit | `commitNavigationPage`, `prepareNavigationHead`, `activatePreparedNavigationScripts`, `recordServerHead`, `isSameBrowserBuild` |
 | Scripts | `loadNavigationGlobalScripts`, `activateScriptsInOrder`, `registerRerunScript` |
 | View transitions | `ensureRootViewTransitionStyles`, `applyViewTransitionNames`, `clearViewTransitionNames`, `navigationHasNamedViewTransitions` |
-| Events and scroll | `ECO_NAVIGATION_LIFECYCLE_EVENTS`, `schedulePageLoad`, `manageWindowScroll` |
+| Events and scroll | `ECO_NAVIGATION_LIFECYCLE_EVENTS`, `schedulePageLoad`, `manageWindowScroll`, `saveScrollPositions`, `restoreScrollPositions` |
+| Swap | `releaseLiveOwner`, `syncDocumentElementAttributes`, `attachDeclarativeShadowRoots` |
 | Persistence | `ECO_PERSIST_ATTRIBUTE` |
 
-A custom runtime commits through `commitNavigationPage` and does not dispatch the swap events itself. The sections below are the rules that pipeline keeps.
+A custom runtime commits through `commitNavigationPage` and does not dispatch the swap events itself. `includeBodyScripts` says which body scripts of the next page run: all, none, or those a predicate picks, for a router that replaces a part of the body. The sections below are the rules that pipeline keeps.
 
 ### Fetching a page
 
@@ -127,15 +132,15 @@ Every request, a prefetch included, sends `x-ecopages-finished-html` (`FINISHED_
 
 ### HTML cache
 
-Both routers read and fill one cache. Browser-router also prefetches into it. React-router passes `bypassCache` for a reload and for the page that is shown.
+The routers read and fill one cache. Browser-router also prefetches into it. The React and Solid routers pass `bypassCache` for a reload and for the page that is shown.
 
 - **How many.** It keeps 50 pages by the URL they ended on, and drops the one used longest ago. A requested URL that differs only by its trailing slash points to the page.
 - **Redirects.** A page another URL redirected to is kept under its own URL only, and the next navigation to that other URL asks the server again. A guard may redirect one visit and not the next, and a script cannot read whether a redirect may be reused.
 
 - **What is stored.** `Cache-Control: no-store` or an unqualified `no-cache` keeps a page out and drops any copy held for its URLs. `max-age=0` and `must-revalidate` do not, because a static page is sent that way and is meant to be reused.
 - **How long.** A copy expires after the positive `max-age` of its response, or else after the seconds in `x-ecopages-revalidate` (`REVALIDATE_HEADER`), which the server sends with a `{ revalidate }` Page. The response's `Age` counts against that time. With neither, the copy lasts until it is invalidated.
-- **Dynamic pages.** `keepDynamicFor` keeps a page that forbids reuse for that many seconds. Only react-router passes it, from `keepDynamicPages`, and only in production: in development every page is sent `no-store`, so that an edit shows. Browser-router never gets such a copy.
-- **Explicit views.** A view a handler renders with `ctx.render()` is sent `no-store` unless the handler sets `Cache-Control`, so neither router keeps it.
+- **Dynamic pages.** `keepDynamicFor` keeps a page that forbids reuse for that many seconds. Only the React and Solid routers pass it, from `keepDynamicPages`, and only in production: in development every page is sent `no-store`, so that an edit shows. Browser-router never gets such a copy.
+- **Explicit views.** A view a handler renders with `ctx.render()` is sent `no-store` unless the handler sets `Cache-Control`, so no router keeps it.
 - **After a server function.** `callServerFunction()` in `@ecopages/react` calls `clearNavigationHtmlCache()` when a call starts and when it ends, whatever the answer. A refresh of a server component does not: a render changes nothing.
 - **Prefetch.** `prefetch: true` follows the same rules, so a prefetched page that forbids reuse is fetched again by the click.
 - **A click during its prefetch.** The navigation waits for the prefetch's response headers. If they allow reuse it waits for the body and reads the cache, so a hover and its click are one request. If not, it requests the page at once. It never waits for a prefetch sent with `priority: 'low'`.

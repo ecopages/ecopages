@@ -151,6 +151,27 @@ describe('navigation coordinator', () => {
 		});
 	});
 
+	it.each([
+		['another owner', 'solid-router', true],
+		['itself', 'browser-router', false],
+	])('hands a document whose runtime is not on the page from %s to browser-router', async (_, source, expected) => {
+		const runtime = createEcoNavigationRuntime();
+		const handoffSpy = vi.fn(async () => true);
+		runtime.register({ owner: 'browser-router', handoffNavigation: handoffSpy });
+
+		const handled = await runtime.requestHandoff({
+			href: '/docs',
+			finalHref: '/docs',
+			direction: 'forward',
+			source,
+			targetOwner: 'react-router',
+			document: {} as Document,
+		});
+
+		expect(handled).toBe(expected);
+		expect(handoffSpy).toHaveBeenCalledTimes(expected ? 1 : 0);
+	});
+
 	it('ignores stale handoff requests before cleaning up the active owner', async () => {
 		const runtime = createEcoNavigationRuntime();
 		const cleanupSpy = vi.fn(async () => undefined);

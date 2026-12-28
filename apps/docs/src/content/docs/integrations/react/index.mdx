@@ -49,7 +49,7 @@ export default defineConfig({
 | `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
 | `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
 | `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
-| `experimental.serverComponents` | `true \| object` | off | [Server components and server functions](/docs/integrations/react-server) |
+| `experimental.serverComponents` | `true \| object` | off | [Server components and server functions](/docs/integrations/react/server-components) |
 
 ## Hydration
 
@@ -281,6 +281,14 @@ Limits:
 - **Layouts.** A Page that hydrates needs React Layouts: with a Layout of another Integration, `stream: true` is an error that names the Layout. A Page that does not hydrate streams in any Layout. Components of other Integrations work in both.
 - **Children of another Integration's component.** A `<Suspense>` passed as `children` to one is sent finished, and the page waits for it. Put the `<Suspense>` around that component.
 
+## Server Components (Experimental)
+
+`@ecopages/react/server` adds opt-in `serverComponent()` and `serverFunction()` primitives for React Pages. Server components render on the server only so their code never ships to the browser, while server functions run guarded server handlers called from browser code.
+
+Turn the feature on with `reactPlugin({ experimental: { serverComponents: true } })` and install `react-server-dom-parcel` at the exact version of `react` (19.3.1 or later).
+
+Read [Server components](/docs/integrations/react/server-components) for installation, interactive islands inside server components, `refresh`, server function guards, and limits.
+
 ## Utilities
 
 ### `dynamic`
@@ -439,6 +447,7 @@ A library that depends on a singleton such as MobX or TanStack Query should decl
 
 ## Related guides
 
+- [Server components](/docs/integrations/react/server-components) — server-only React components and guarded server functions
 - [React Router](/docs/ecosystem/react-router) — SPA navigation and layout persistence
 - [Creating Layouts](/docs/core/layouts) — nested layout stacks and dependencies
 - [Dev Toolbar](/docs/core/dev-toolbar) — inspect page browser graph entries and vendor URLs

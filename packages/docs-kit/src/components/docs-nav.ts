@@ -2,6 +2,7 @@ import { toAbsoluteUrl } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { DEFAULT_DOCS_LABELS } from '../config/labels.ts';
 import type { DocsSections } from '../config/options.ts';
+import { isDocsGroupIndex } from '../config/urls.ts';
 import { flattenDocsNav } from './adjacent-nav.ts';
 
 /** A page in the docs sidebar. `href` is its Site Path, as `docs.urls.page()` gives it. */
@@ -11,6 +12,8 @@ export type DocsNavItem = {
 	description?: string;
 	/** The key of the page's badge in `docs.badges`. */
 	badge?: string;
+	/** One sub-level of nested child pages (`<section>/<group>/*.mdx` under `<section>/<group>/index.mdx`). */
+	children?: DocsNavItem[];
 };
 
 /** A sidebar section, keyed by the first slug segment of its pages. */
@@ -77,6 +80,79 @@ function navItem(entry: DocsNavEntry, href: string): DocsNavItem {
 	};
 }
 
+/** A top-level entry in a section together with any nested child entries (`<section>/<group>/*.mdx`). */
+export type NestedSectionEntry<TEntry extends DocsNavEntry> = {
+	entry: TEntry;
+	children: TEntry[];
+};
+
+/**
+ * Organizes the non-landing entries of one section into top-level pages and one sub-level of nested children:
+ * `<section>/<group>/index` is a parent page, and sibling `<section>/<group>/<child>` entries become its `children`.
+ *
+ * @remarks
+ * Top-level pages keep their order from `entries` (using the parent's position for a group, not its children's), and
+ * children keep their relative order under their parent. Shared by {@link buildDocsNav}, `llms.txt` and generated
+ * section indexes so all three agree on order and nesting rules.
+ *
+ * @throws When an entry is nested deeper than one sub-level (`segments.length > 3`), when a child has no sibling
+ * `<section>/<group>/index` parent page, or when both `<section>/<group>` and `<section>/<group>/index` exist.
+ */
+export function nestSectionEntries<TEntry extends DocsNavEntry>(
+	entries: readonly TEntry[],
+): NestedSectionEntry<TEntry>[] {
+	const groupParents = new Map<string, TEntry>();
+	const groupChildren = new Map<string, TEntry[]>();
+	const topLevel: Array<{ entry: TEntry; groupKey?: string }> = [];
+
+	for (const entry of entries) {
+		if (entry.segments.length > 3) {
+			throw new Error(
+				`[@ecopages/docs-kit] The docs entry "${entry.slug}" is nested too deeply: at most one sub-level (<section>/<group>/<page>.mdx) is supported.`,
+			);
+		}
+		if (entry.segments.length === 3) {
+			const groupKey = `${entry.segments[0]}/${entry.segments[1]}`;
+			if (isDocsGroupIndex(entry)) {
+				groupParents.set(groupKey, entry);
+				topLevel.push({ entry, groupKey });
+			} else {
+				const list = groupChildren.get(groupKey);
+				if (list) list.push(entry);
+				else groupChildren.set(groupKey, [entry]);
+			}
+		} else {
+			topLevel.push({ entry });
+		}
+	}
+
+	for (const [groupKey, children] of groupChildren) {
+		if (!groupParents.has(groupKey)) {
+			const parentFolder = children[0]!.segments[0]!;
+			throw new Error(
+				`[@ecopages/docs-kit] The docs entry "${children[0]!.slug}" has no parent page: add "${groupKey}/index.mdx" to create its parent page, or move it directly under "${parentFolder}/".`,
+			);
+		}
+	}
+
+	for (const { entry, groupKey } of topLevel) {
+		if (!groupKey && entry.segments.length === 2) {
+			const candidateKey = `${entry.segments[0]}/${entry.segments[1]}`;
+			const conflict = groupParents.get(candidateKey);
+			if (conflict) {
+				throw new Error(
+					`[@ecopages/docs-kit] Both "${entry.slug}" and "${conflict.slug}" map to the same page path "${candidateKey}": remove one of them.`,
+				);
+			}
+		}
+	}
+
+	return topLevel.map(({ entry, groupKey }) => ({
+		entry,
+		children: groupKey ? (groupChildren.get(groupKey) ?? []) : [],
+	}));
+}
+
 /**
  * Builds a sidebar from the entries of a collection, in their order, grouped by {@link groupBySection}.
  *
@@ -87,7 +163,9 @@ function navItem(entry: DocsNavEntry, href: string): DocsNavItem {
  *
  * @remarks
  * `docs.nav(entries)` builds the docs sidebar with it; a second collection, such as a `/dev` area, builds its own
- * with its sections and URLs.
+ * with its sections and URLs. One sub-level of folder nesting (`<section>/<group>/index` plus sibling
+ * `<section>/<group>/*` entries) becomes a parent item with `children`; deeper nesting, orphan children without a
+ * sibling `index`, or a flat `<section>/<group>` colliding with `<section>/<group>/index` throw.
  */
 export function buildDocsNav<TEntry extends DocsNavEntry>(
 	entries: readonly TEntry[],
@@ -103,14 +181,18 @@ export function buildDocsNav<TEntry extends DocsNavEntry>(
 	return {
 		sections: groupBySection(entries, options.sections, sectionOf).map(([id, sectionEntries]) => {
 			const landing = sectionEntries.find(isLanding);
+			const nonLanding = sectionEntries.filter((entry) => entry !== landing);
 			return {
 				id,
 				title: sectionTitle(options.sections, id),
 				icon: Object.hasOwn(options.sections, id) ? options.sections[id]!.icon : undefined,
 				...(landing ? { landing: navItem(landing, options.href(landing)) } : {}),
-				items: sectionEntries
-					.filter((entry) => entry !== landing)
-					.map((entry) => navItem(entry, options.href(entry))),
+				items: nestSectionEntries(nonLanding).map(({ entry, children }) => {
+					const item = navItem(entry, options.href(entry));
+					return children.length > 0
+						? { ...item, children: children.map((child) => navItem(child, options.href(child))) }
+						: item;
+				}),
 			};
 		}),
 	};
@@ -124,7 +206,7 @@ export type DocsCrumb = {
 
 /**
  * Builds the breadcrumb trail of the docs page at `currentPath`: an optional home crumb, Docs (`label`, the site's
- * `docs.labels.docs`), the section and the page.
+ * `docs.labels.docs`), the section, the parent page when `currentPath` is a nested child, and the page.
  *
  * @remarks
  * Docs links to the first page of the docs, and the section to its landing page or else its first page, so they
@@ -142,9 +224,15 @@ export function buildDocsCrumbs(
 	for (const section of nav.sections) {
 		const trail = [...(options.home ? [options.home] : []), { label, href: flattenDocsNav(nav)[0]!.href }];
 		if (section.landing && section.landing.href === currentPath) return [...trail, crumbOf(section.landing)];
-		const page = section.items.find((item) => item.href === currentPath);
-		if (!page) continue;
-		return [...trail, { label: section.title, href: (section.landing ?? section.items[0]!).href }, crumbOf(page)];
+		const sectionCrumb = (): DocsCrumb => ({
+			label: section.title,
+			href: (section.landing ?? section.items[0]!).href,
+		});
+		for (const page of section.items) {
+			if (page.href === currentPath) return [...trail, sectionCrumb(), crumbOf(page)];
+			const child = page.children?.find((candidate) => candidate.href === currentPath);
+			if (child) return [...trail, sectionCrumb(), crumbOf(page), crumbOf(child)];
+		}
 	}
 	return [];
 }

@@ -151,7 +151,7 @@ The router always asks the server for the page that is already shown, so `naviga
 reactPlugin({ router: ecoRouter({ keepDynamicPages: 30 }) });
 ```
 
-Every call of a [server function](/docs/integrations/react-server#a-server-function) drops all kept pages, since it may have changed any of them. After a change you make another way, such as a `fetch` to your own route, drop them yourself. Do the same when the user signs in or out without a full page load:
+Every call of a [server function](/docs/integrations/react/server-components#a-server-function) drops all kept pages, since it may have changed any of them. After a change you make another way, such as a `fetch` to your own route, drop them yourself. Do the same when the user signs in or out without a full page load:
 
 ```typescript
 import { clearNavigationHtmlCache } from '@ecopages/core/client';

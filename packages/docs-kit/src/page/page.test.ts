@@ -169,6 +169,68 @@ describe('docsPage', () => {
 	it('renders the entry MDX', async () => {
 		expect(await page.render!({ slug: 'guides/intro' } as never)).toBe('MDX of guides/intro');
 	});
+
+	it('serves a nested group parent at /docs/<section>/<group>/ and children underneath with parent breadcrumbs', async () => {
+		const nestedEntries = [
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+			{
+				slug: 'guides/react/server-components',
+				segments: ['guides', 'react', 'server-components'],
+				title: 'Server components',
+				description: 'Render on the server.',
+			},
+			{
+				slug: 'guides/react/index',
+				segments: ['guides', 'react', 'index'],
+				title: 'React',
+				description: 'React integration.',
+			},
+		];
+		const nestedPage = docsPage(docs, { entries: nestedEntries }, server);
+
+		expect(await nestedPage.paths?.({} as never)).toEqual([
+			{ params: { slug: ['guides', 'intro'] } },
+			{ params: { slug: ['guides', 'react', 'server-components'] } },
+			{ params: { slug: ['guides', 'react'] } },
+			{ params: { slug: ['guides'] } },
+		]);
+
+		const parentProps = await nestedPage.props!({ params: { slug: ['guides', 'react'] } } as never);
+		expect(parentProps).toMatchObject({
+			slug: 'guides/react/index',
+			markdownTwin: '/docs/guides/react.md',
+		});
+		expect(nestedPage.metadata!({ props: parentProps, appConfig } as never)).toMatchObject({
+			url: '/docs/guides/react/',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/guides/intro/' },
+				{ label: 'Guides', href: '/docs/guides/intro/' },
+				{ label: 'React', href: '/docs/guides/react/' },
+			],
+		});
+
+		const childProps = await nestedPage.props!({
+			params: { slug: ['guides', 'react', 'server-components'] },
+		} as never);
+		expect(childProps).toMatchObject({
+			slug: 'guides/react/server-components',
+			markdownTwin: '/docs/guides/react/server-components.md',
+		});
+		expect(nestedPage.metadata!({ props: childProps, appConfig } as never)).toMatchObject({
+			url: '/docs/guides/react/server-components/',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/guides/intro/' },
+				{ label: 'Guides', href: '/docs/guides/intro/' },
+				{ label: 'React', href: '/docs/guides/react/' },
+				{ label: 'Server components', href: '/docs/guides/react/server-components/' },
+			],
+		});
+
+		const sectionHtml = await renderToString(await nestedPage.render!({ slug: 'guides/index' } as never));
+		expect(sectionHtml).toMatch(
+			/<li><a href="\/docs\/guides\/react\/">React<\/a><p>React integration\.<\/p><ul><li><a href="\/docs\/guides\/react\/server-components\/">Server components<\/a><p>Render on the server\.<\/p><\/li><\/ul><\/li>/u,
+		);
+	});
 });
 
 describe('docsPage for a section without a landing page', () => {

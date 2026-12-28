@@ -199,7 +199,7 @@ export function registerIslandTests(
 		const html = await (await request.get(`${app.url}/early/`)).text();
 		const script = /<script[^>]*data-eco-script-id="ecopages-early-clicks"[^>]*>([^]*?)<\/script>/u.exec(html)![1]!;
 		const docs = readFileSync(
-			new URL('../../../apps/docs/src/content/docs/integrations/react.mdx', import.meta.url),
+			new URL('../../../apps/docs/src/content/docs/integrations/react/index.mdx', import.meta.url),
 			'utf8',
 		);
 

@@ -70,8 +70,9 @@ export type Docs = {
 	/** The one source of every docs URL, and of whether a page has a Markdown twin. */
 	readonly urls: DocsUrls;
 	/**
-	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page,
-	 * `content/docs/<section>/index.mdx`, and its pages in entry order.
+	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page
+	 * (`content/docs/<section>/index.mdx`), its top-level pages, and up to one sub-level of nested child pages
+	 * (`content/docs/<section>/<group>/index.mdx` with sibling `<page>.mdx` files) in entry order.
 	 *
 	 * @remarks
 	 * Built once per `entries` array, so the Pages and the layout of every render share it.

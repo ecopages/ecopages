@@ -63,6 +63,7 @@ const sources: Record<string, string> = {
 		"app.get('/partial/react-app', (ctx) => ctx.renderPartial(ReactAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/solid-app', (ctx) => ctx.renderPartial(SolidAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/react-static', (ctx) => ctx.renderPartial(ReactStaticNote, { text: 'plain-react' }));",
+		"app.get('/partial/react-assets', async (ctx) => ctx.json(await ctx.renderPartialData(ReactAppCounter, { label: 'from-app' })));",
 		'await app.start();',
 	].join('\n'),
 	'src/includes/html.eco.tsx': [
@@ -186,14 +187,16 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 		const distDir = path.join(appDir, 'dist');
 		const serverDir = path.join(distDir, 'server');
 		const manifest = JSON.parse(readFileSync(path.join(serverDir, 'server-modules.json'), 'utf8')) as {
-			islands?: string[];
+			partials?: Record<string, string[]>;
 			modules: Record<string, string>;
 		};
-		expect(manifest.islands).toEqual([
+		expect(Object.keys(manifest.partials ?? {})).toEqual([
 			'src/components/react-app-counter.react.tsx',
 			'src/components/react-lazy-counter.react.tsx',
+			'src/components/react-static-note.react.tsx',
 			'src/components/solid-app-counter.solid.tsx',
 			'src/components/solid-lazy-counter.solid.tsx',
+			'src/components/solid-static-note.solid.tsx',
 		]);
 
 		const ledger = JSON.parse(readFileSync(path.join(serverDir, 'processed-assets.json'), 'utf8')) as {
@@ -238,6 +241,19 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 				expect(reactAppHtml).toContain('<eco-island');
 				expect(reactAppHtml).toContain('data-eco-island=""');
 				expect(reactAppHtml).toContain('data-eco-island-integration="react"');
+				expect(reactAppHtml).toMatch(/^<template data-eco-assets=/);
+				const reactAssetsResponse = await fetch(`${origin}/partial/react-assets`);
+				expect(reactAssetsResponse.status).toBe(200);
+				const reactAssets = (await reactAssetsResponse.json()) as {
+					html: string;
+					assets: { styles: string[]; scripts: string[] };
+				};
+				expect(reactAssets.html).toContain('React <!-- -->from-app');
+				expect(reactAssets.assets.styles).toEqual([
+					entryBySourceKey.get('src/components/react-app-counter.css')!.srcUrl,
+				]);
+				expect(reactAssets.assets.scripts).toEqual([expect.stringMatching(/^\/assets\/.+\.js$/)]);
+
 				const reactAppModule = reactAppHtml.match(/data-eco-island-module="([^"]+)"/)?.[1];
 				expect(reactAppModule).toMatch(/^\/assets\/.+\.js$/);
 				expect(fileSystem.exists(path.join(distDir, 'client', reactAppModule!))).toBe(true);

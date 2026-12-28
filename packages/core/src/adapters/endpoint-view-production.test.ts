@@ -140,7 +140,9 @@ describe('Scenario: A view imported only by an Endpoint file is planned and buil
 				}),
 			);
 			expect(partialResponse.status).toBe(200);
-			expect(await partialResponse.text()).toBe('<section class="preview-banner">Preview partial</section>');
+			const partial = await partialResponse.text();
+			expect(partial).toMatch(/^<template data-eco-assets=/);
+			expect(partial).toContain('<section class="preview-banner">Preview partial</section>');
 		} finally {
 			process.chdir(cwd);
 			vi.unstubAllEnvs();

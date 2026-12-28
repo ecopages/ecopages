@@ -193,7 +193,7 @@ app.notFound(NotFoundView);
 app.serverError(ServerErrorView);
 ```
 
-Import a view and pass it to `ctx.render`, `ctx.renderPartial`, `app.static()`, or an error-page helper. The default export of an Integration-owned file becomes a view reference: development loads it through the app module loader so a save reloads without a restart, and production reads the module `ecopages build` wrote to `dist/server/`. A file without a default export, such as a file of named plain components, imports as itself. A full explicit view renders through the same route pipeline as a filesystem Page, including its layouts, default metadata, robots meta, and page client plan. Props passed to the render are available to the view's `metadata`.
+Import a view and pass it to `ctx.render`, `ctx.renderPartial`, `ctx.renderPartialData`, `app.static()`, or an error-page helper. The default export of an Integration-owned file becomes a view reference: development loads it through the app module loader so a save reloads without a restart, and production reads the module `ecopages build` wrote to `dist/server/`. A file without a default export, such as a file of named plain components, imports as itself. A full explicit view renders through the same route pipeline as a filesystem Page, including its layouts, default metadata, robots meta, and page client plan. Props passed to the render are available to the view's `metadata`.
 
 When no custom page is configured, built-in HTML defaults are served instead.
 
@@ -242,7 +242,7 @@ Use `@ecopages/core/build` for build adapters and build plugins. Use `@ecopages/
 
 Use `@ecopages/core/client` for browser navigation and client runtime helpers, and `@ecopages/core/dev-client` for HMR handlers, build errors and a custom Dev Toolbar (`defineDevTool`).
 
-React and Solid Island Hosts mount when a DOM swap inserts them. Import `mountIslands` and `unmountIslands` from `@ecopages/core/client` to manage a subtree at an explicit point in your swap.
+React and Solid Island Hosts mount when a DOM swap inserts them. Import `mountIslands` and `unmountIslands` from `@ecopages/core/client` to manage a subtree at an explicit point in your swap. Use `applyPartial(target, response)` with a trusted `ctx.renderPartial()` response to load the fragment's assets before insertion. `ctx.renderPartialData()` returns its HTML and asset URLs for JSON responses.
 
 ### Runtime-Loaded Entries
 

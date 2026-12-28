@@ -35,7 +35,17 @@ function whenSettled(script: HTMLScriptElement): Promise<boolean> {
  *
  * @returns `false` when a script failed to load, so the caller can fall back to a document navigation.
  */
-export async function loadNavigationGlobalScripts(newDocument: Document): Promise<boolean> {
+export function loadNavigationGlobalScripts(newDocument: Document): Promise<boolean> {
+	return loadDocumentScripts(
+		newDocument.head.querySelectorAll<HTMLScriptElement>(`script[${ECO_GLOBAL_SCRIPT_ATTRIBUTE}]`),
+	);
+}
+
+/** Loads head scripts once by script identity, whether a navigation or a partial needs them. */
+export async function loadDocumentScripts(
+	scripts: Iterable<HTMLScriptElement>,
+	prepare?: (script: HTMLScriptElement) => void,
+): Promise<boolean> {
 	const live = new Map(
 		Array.from(document.head.querySelectorAll('script'), (script) => [
 			getNavigationScriptIdentity(script).key,
@@ -43,9 +53,7 @@ export async function loadNavigationGlobalScripts(newDocument: Document): Promis
 		]),
 	);
 	const settled: Promise<boolean>[] = [];
-	for (const incoming of newDocument.head.querySelectorAll<HTMLScriptElement>(
-		`script[${ECO_GLOBAL_SCRIPT_ATTRIBUTE}]`,
-	)) {
+	for (const incoming of scripts) {
 		const identity = getNavigationScriptIdentity(incoming);
 		if (isNonExecutableHeadScript(incoming) || !identity.key) continue;
 		const existing = live.get(identity.key);
@@ -63,6 +71,7 @@ export async function loadNavigationGlobalScripts(newDocument: Document): Promis
 			);
 		}
 		script.textContent = incoming.textContent;
+		prepare?.(script);
 		if (script.hasAttribute('src')) {
 			script.async = false;
 			settled.push(whenSettled(script));

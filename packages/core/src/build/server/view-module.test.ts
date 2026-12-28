@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { declaresIslandComponent, isViewModule } from './view-module.ts';
+import { getPartialComponentExports, isViewModule } from './view-module.ts';
 
 describe('isViewModule', () => {
 	it('does not treat a file of plain components as a view', () => {
@@ -90,99 +90,31 @@ describe('isViewModule', () => {
 	});
 });
 
-describe('declaresIslandComponent', () => {
-	it('detects exported eco.component calls that set island to true or a trigger object', () => {
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				'export const Counter = eco.component({ island: true, render: () => <button /> });',
-			),
-			true,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				"export default eco.component({ island: { 'on:visible': true }, render: () => <button /> });",
-			),
-			true,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				"const Counter = eco.component({ island: { 'on:idle': true }, render: () => <button /> });\nexport { Counter };",
-			),
-			true,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				"export const Counter = eco.component({ island: { 'on:interaction': 'click' }, render: () => <button /> } as const);",
-			),
-			true,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				'export const Counter = eco.component({ ...islandOptions, render: () => <button /> });',
-			),
-			true,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/counter.tsx',
-				'export const Counter = eco.component(islandOptions);',
-			),
-			true,
-		);
+describe('getPartialComponentExports', () => {
+	it('names local Component exports, including renamed and default exports', () => {
+		const source = [
+			'export const First = eco.component({ island: true, render: () => <button /> });',
+			'const Card = eco.component(options);',
+			'export { Card as Preview };',
+			'export default eco.component({ render: () => <p /> });',
+			'export const Layout = eco.layout({ render: () => <main /> });',
+			'export { Elsewhere } from "./other";',
+		].join('\n');
+		assert.deepEqual(getPartialComponentExports('/app/src/components/counter.tsx', source), [
+			'First',
+			'Preview',
+			'default',
+		]);
 	});
 
-	it('rejects non-island components, disabled island values, pages, re-exports, and non-script files', () => {
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/card.tsx',
-				'export const Card = eco.component({ ...islandOptions, island: false, render: () => <div /> });',
-			),
-			false,
+	it('rejects source it cannot parse, and files that cannot export Components', () => {
+		assert.deepEqual(
+			getPartialComponentExports('/app/src/card.html', 'export default eco.component(options);'),
+			[],
 		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/card.tsx',
-				'export const Card = eco.component({ render: () => <div /> });',
-			),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/card.tsx',
-				'export const Card = eco.component({ island: false, render: () => <div /> });',
-			),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/card.tsx',
-				'export const Card = eco.component({ island: undefined, render: () => <div /> });',
-			),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent('/app/src/views/page.tsx', 'export default eco.page({ render: () => <main /> });'),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent('/app/src/components/index.tsx', "export { Counter } from './counter';"),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent('/app/src/views/post.html', '<p>eco.component({ island: true })</p>'),
-			false,
-		);
-		assert.equal(
-			declaresIslandComponent(
-				'/app/src/components/broken.tsx',
-				'export const Counter = eco.component({ island: true, render: () => <button });',
-			),
-			false,
+		assert.deepEqual(
+			getPartialComponentExports('/app/src/card.tsx', 'export default eco.component({ render: () => <p });'),
+			[],
 		);
 	});
 });

@@ -1,3 +1,4 @@
+export type { PartialAssets, PartialData } from './partial.ts';
 export type {
 	ApiHandler,
 	ApiHandlerContext,

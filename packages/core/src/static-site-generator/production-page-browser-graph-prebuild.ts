@@ -72,25 +72,26 @@ function groupRouteInstancesByRenderer(
 	return instancesByRenderer;
 }
 
-async function groupIslandComponentsByRenderer(
+async function groupPartialComponentsByRenderer(
 	appConfig: EcoPagesAppConfig,
-	islandFiles: readonly string[],
+	partialExports: ReadonlyMap<string, readonly string[]>,
 	routeRendererFactory: PageRendererResolver & Partial<ExplicitViewRendererResolver>,
 ): Promise<Map<IntegrationRenderer<unknown>, EcoComponent[]>> {
 	const componentsByRenderer = new Map<IntegrationRenderer<unknown>, EcoComponent[]>();
 	const { moduleLoader } = requireAppRuntime(appConfig);
-	const uniqueFiles = [...new Set(islandFiles.map((file) => path.resolve(file)))].sort();
-	for (const islandFile of uniqueFiles) {
-		const loaded = await moduleLoader.importModule<Record<string, unknown>>(islandFile);
+	const files = [...partialExports.keys()].sort();
+	for (const partialFile of files) {
+		const loaded = await moduleLoader.importModule<Record<string, unknown>>(partialFile);
 		const seen = new Set<EcoComponent>();
-		for (const exported of Object.values(loaded)) {
+		for (const name of partialExports.get(partialFile) ?? []) {
+			const exported = loaded[name];
 			if (typeof exported !== 'function') continue;
 			const component = exported as EcoComponent;
-			if (!component.config?.island || seen.has(component)) continue;
+			if (!component.config || seen.has(component)) continue;
 			seen.add(component);
 			const owner = getComponentOwner(component);
 			const renderer = ((owner ? routeRendererFactory.getExplicitViewRenderer?.(owner) : undefined) ??
-				routeRendererFactory.getPageRenderer(islandFile)) as IntegrationRenderer<unknown>;
+				routeRendererFactory.getPageRenderer(partialFile)) as IntegrationRenderer<unknown>;
 			const list = componentsByRenderer.get(renderer) ?? [];
 			list.push(component);
 			componentsByRenderer.set(renderer, list);
@@ -104,8 +105,8 @@ async function groupIslandComponentsByRenderer(
  *
  * @remarks
  * Deduplicates route file + params pairs and plans each renderer's routes, which collects the scripts they bundle
- * without processing them. Declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints
- * (`options.islandFiles`) are planned alongside routes so their browser entries, bootstraps and CSS join the same
+ * without processing them. Components reachable from `app.ts` or Endpoints
+ * (`options.partialExports`) are planned alongside routes so their browser entries, bootstraps and CSS join the same
  * app-wide browser build and asset ledger. The app-wide browser build then records every planned script in the asset
  * ledger, and each planned route processes its dependencies through it, so the ledger records everything
  * `ecopages start` serves those routes with. The ledger is then written beside the server bundle, where the Lit
@@ -123,7 +124,7 @@ export async function prebuildProductionPageBrowserGraphs(
 	routeRendererFactory: PageRendererResolver & Partial<ExplicitViewRendererResolver>,
 	options: {
 		onRouteFailure?: (routeInstance: PlannedRouteInstance, error: unknown) => void;
-		islandFiles?: readonly string[];
+		partialExports?: ReadonlyMap<string, readonly string[]>;
 	} = {},
 ): Promise<Map<string, PlannedRoutePreparation>> {
 	const uniqueRouteInstances = [
@@ -137,14 +138,14 @@ export async function prebuildProductionPageBrowserGraphs(
 		});
 		if (routePlan) routePlans.push(routePlan);
 	}
-	if (options.islandFiles?.length) {
-		for (const [renderer, components] of await groupIslandComponentsByRenderer(
+	if (options.partialExports?.size) {
+		for (const [renderer, components] of await groupPartialComponentsByRenderer(
 			appConfig,
-			options.islandFiles,
+			options.partialExports,
 			routeRendererFactory,
 		)) {
-			const islandPlan = await renderer.planProductionIslands(components);
-			if (islandPlan) routePlans.push(islandPlan);
+			const partialPlan = await renderer.planProductionPartials(components);
+			if (partialPlan) routePlans.push(partialPlan);
 		}
 	}
 	const preparations = new Map<string, PlannedRoutePreparation>();

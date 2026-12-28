@@ -1,3 +1,4 @@
+import { PARTIAL_ASSETS_ATTRIBUTE, PARTIAL_DEPENDENCIES_ATTRIBUTE, type PartialData } from '../types/partial.ts';
 import type { AssetPosition, ProcessedAsset, ScriptAsset } from '../assets/asset-processing-service/assets.types.ts';
 import type { PagePackageResult } from '../types/contracts.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
@@ -111,6 +112,36 @@ export class HtmlTransformerService {
 			preloadDependencies.filter(matches),
 			input.nonce,
 		).transform(html);
+	}
+
+	/** Packages fragment dependencies as inert markup, preserving script and stylesheet attributes. */
+	buildPartialData(html: string, assets: ProcessedAsset[], nonce: string | undefined): PartialData {
+		const matches = matchDocumentRequirements(html, assets);
+		const selected = dedupeProcessedAssets(assets)
+			.filter((asset) => !asset.excludeFromHtml && (asset.inline || asset.srcUrl !== undefined))
+			.filter(matches);
+		const { head, body } = this.groupDependenciesByPosition(selected);
+		const urls = (kind: ProcessedAsset['kind']) => [
+			...new Set(
+				[...head, ...body].flatMap((asset) =>
+					asset.kind === kind && !asset.inline && asset.srcUrl ? [asset.srcUrl] : [],
+				),
+			),
+		];
+		const metadata =
+			selected.length === 0
+				? ''
+				: `<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>${this.buildDependencyTags([...head, ...body], nonce)}</template>`;
+		return { html: `${metadata}${html}`, assets: { styles: urls('stylesheet'), scripts: urls('script') } };
+	}
+
+	/** Adds the public asset manifest to the HTML form of a partial response. */
+	formatPartialHtml({ html, assets }: PartialData): string {
+		if (!html.startsWith(`<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>`)) return html;
+		return html.replace(
+			`<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>`,
+			`<template ${PARTIAL_ASSETS_ATTRIBUTE}="${escapeHtmlAttribute(JSON.stringify(assets))}">`,
+		);
 	}
 
 	/**

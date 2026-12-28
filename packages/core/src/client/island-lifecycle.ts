@@ -184,7 +184,7 @@ function createIslandLifecycle(doc: Document) {
 				},
 			};
 		},
-		mount: (root: ParentNode) => mount([root], adapters, true),
+		mount: (roots: Iterable<ParentNode>) => mount(roots, adapters, true),
 		unmount(root: ParentNode) {
 			for (const { selector } of adapters) {
 				for (const host of findHosts(root, selector)) explicitlyUnmounted.add(host);
@@ -218,7 +218,12 @@ export function registerIslandAdapter(adapter: IslandAdapter) {
 
 /** Mounts eager Island Hosts and binds lazy triggers in the given DOM subtree, including its root element. */
 export function mountIslands(root: ParentNode = document): Promise<void> {
-	return getLifecycle().mount(root);
+	return mountIslandSubtrees([root]);
+}
+
+/** Mounts sibling subtrees as one batch after a fragment swap. */
+export function mountIslandSubtrees(roots: Iterable<ParentNode>): Promise<void> {
+	return getLifecycle().mount(roots);
 }
 
 /** Tears down the Island Hosts in a DOM subtree, including detached hosts owned by its islands. */

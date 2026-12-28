@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
-import { getServerGraphIslandPaths, getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
+import { getServerGraphPartials, getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
 import type { PlannedRouteInstance } from '../route-renderer/orchestration/integration-renderer.ts';
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import type { StaticGenerationRoute } from '../router/server/route-registry.ts';
@@ -113,7 +113,7 @@ export async function planStaticExportRoutes(
 		isRouteTemplate: true,
 		isView: true,
 	}));
-	const importedIslands = getServerGraphIslandPaths(appConfig);
+	const importedPartials = getServerGraphPartials(appConfig);
 	const exportedRouteKeys = new Set(
 		input.routes.map((route) =>
 			getPlannedRouteKey({ routeFile: route.templateRoute.filePath, params: route.params }),
@@ -139,7 +139,7 @@ export async function planStaticExportRoutes(
 		],
 		input.routeRendererFactory,
 		{
-			islandFiles: importedIslands,
+			partialExports: importedPartials,
 			onRouteFailure: (routeInstance, error) =>
 				reportRoutePlanFailure(appConfig, routeInstance, error, {
 					exportedRouteKeys,

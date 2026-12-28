@@ -1,3 +1,4 @@
+import type { PartialData } from './partial.ts';
 import type { RenderDelivery } from './streamed-render.ts';
 import type { Readable } from 'node:stream';
 import type { ComponentIdentity } from './component-identity.ts';
@@ -1667,6 +1668,13 @@ export interface RenderContext {
 		options?: RenderOptions,
 	): Promise<Response>;
 
+	/** Renders a partial and returns its HTML and asset URLs for a custom response. */
+	renderPartialData<P = Record<string, unknown>>(
+		view: EcoComponent<P> | ViewReference<P>,
+		props: P,
+		options?: Pick<RenderOptions, 'nonce'>,
+	): Promise<PartialData>;
+
 	/**
 	 * Return a JSON response.
 	 * @param data - Data to serialize as JSON
@@ -1867,7 +1875,7 @@ export interface ApiMiddlewareContext<TRequest extends Request = Request, TServe
  */
 export interface FileRouteMiddlewareContext<TRequest extends Request = Request, TServer = any> extends Omit<
 	ApiMiddlewareContext<TRequest, TServer>,
-	'render' | 'renderPartial' | 'query'
+	'render' | 'renderPartial' | 'renderPartialData' | 'query'
 > {}
 
 /**

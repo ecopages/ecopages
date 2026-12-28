@@ -479,7 +479,7 @@ describe('finalizeEcoPagesConfig', () => {
 			fs.writeFileSync(
 				path.join(serverDir, 'server-modules.json'),
 				`${JSON.stringify({
-					version: 3,
+					version: 4,
 					modules: { 'src/shell/frame.kita.tsx': 'frame.mjs', 'src/pages/404.html': '404-html.json' },
 					templates: {
 						html: { filePath: 'src/includes/html.kita.tsx', sourceKey: 'src/shell/frame.kita.tsx' },

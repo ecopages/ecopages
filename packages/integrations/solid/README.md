@@ -71,6 +71,10 @@ export default eco.page<object, JSX.Element>({
 });
 ```
 
+## Navigation
+
+Links between Solid Pages navigate in the browser, and the Layouts both Pages declare keep their state. `solidPlugin({ router: false })` turns that off, and `useRouter` from `@ecopages/solid/router` navigates from code. See [Client router](https://ecopages.app/docs/integrations/solid#client-router).
+
 ## What a Page sends to the browser
 
 - Its props, with Params and Query, the props of its Layouts and those of each island. They travel as JSON.

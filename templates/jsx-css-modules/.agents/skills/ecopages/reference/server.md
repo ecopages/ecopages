@@ -195,7 +195,7 @@ When rendering from handlers with `ctx.render()`:
 
 ## Client-side routing (React)
 
-Between React Pages, anchor tags use SPA navigation by default. Use `data-eco-reload` for full page reloads, and `useRouter()` from `@ecopages/react/router` to navigate from code.
+Between React Pages, and between Solid Pages, anchor tags use SPA navigation by default. Use `data-eco-reload` for full page reloads, and `useRouter()` from `@ecopages/react/router` or `@ecopages/solid/router` to navigate from code.
 
 ## Client-side routing (browser-router)
 

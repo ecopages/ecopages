@@ -9,7 +9,7 @@ import {
 	type AssetDefinition,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
-import { LATE_ROOT_MODULE_ATTRIBUTE, ROOT_MODULE_ATTRIBUTE } from './root-element.ts';
+import { LATE_ROOT_MODULE_ATTRIBUTE, ROOT_MODULE_ATTRIBUTE, ROUTER_ATTRIBUTE } from './root-element.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
 
@@ -26,10 +26,12 @@ export type RootBootstraps = {
 	direct: RootBootstrap;
 	/** For the roots that wait for a trigger. */
 	late: RootBootstrap;
+	/** For the Pages a client router runs. */
+	router?: RootBootstrap;
 };
 
-/** The component in `file` as a root, and whether it waits for a trigger. */
-export type RootSource = { file: string; isLate?: boolean };
+/** The component in `file` as a root, whether it waits for a trigger, and whether a client router runs it. */
+export type RootSource = { file: string; isLate?: boolean; isRouted?: boolean };
 
 const rootFiles = new WeakMap<AppConfig, Set<string>>();
 
@@ -45,7 +47,7 @@ function getHmrManager(app: AppConfig) {
 
 function createBootstrapScript(
 	{ importPath, developmentImportPath, scriptId }: RootBootstrap,
-	{ hmr, attribute }: { hmr: boolean; attribute: string },
+	{ hmr, attribute, reruns = true }: { hmr: boolean; attribute: string; reruns?: boolean },
 ): AssetDefinition {
 	return AssetFactory.createNodeModuleScript({
 		position: 'head',
@@ -57,7 +59,7 @@ function createBootstrapScript(
 		attributes: {
 			type: 'module',
 			defer: '',
-			'data-eco-rerun': 'true',
+			...(reruns && { 'data-eco-rerun': 'true' }),
 			'data-eco-script-id': scriptId,
 			'data-eco-persist': 'true',
 		},
@@ -124,6 +126,15 @@ export async function createRootAssets(
 		createBootstrapScript(bootstraps.late, { hmr: Boolean(hmr), attribute: LATE_ROOT_MODULE_ATTRIBUTE }),
 		...(roots.some(({ isLate }) => !isLate)
 			? [createBootstrapScript(bootstraps.direct, { hmr: Boolean(hmr), attribute: ROOT_MODULE_ATTRIBUTE })]
+			: []),
+		...(bootstraps.router && roots.some(({ isRouted }) => isRouted)
+			? [
+					createBootstrapScript(bootstraps.router, {
+						hmr: Boolean(hmr),
+						attribute: ROUTER_ATTRIBUTE,
+						reruns: false,
+					}),
+				]
 			: []),
 		...sources.map(({ sourceKey }) => createModuleEntryAsset(app, sourceKey, bootstraps.direct.scriptId)),
 	];

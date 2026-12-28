@@ -55,7 +55,7 @@ function createModule(name: string): string {
 function createRoot(name: string, trigger?: object): string {
 	const { open, close } = renderRootElement(
 		{ kind: 'component', moduleUrl: createModule(name), componentId: name, renderId: name, payload: { props: {} } },
-		trigger,
+		{ trigger },
 	);
 	return `${open}<button _hk="${name}0" id="${name}">${name}</button>${close}`;
 }

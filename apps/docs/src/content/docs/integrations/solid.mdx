@@ -1,6 +1,6 @@
 ---
 title: 'Solid'
-description: 'Render Solid 2 Pages and islands on the server, hydrate them in place, and stream slow content.'
+description: 'Render Solid 2 Pages and islands on the server, hydrate them in place, navigate between them in the browser, and stream slow content.'
 order: 5
 ---
 
@@ -79,6 +79,45 @@ Read `props` where you use them and do not take them apart in the parameter list
 - **Props reach the browser.** What the `props` option returns, and the Params and Query, are in the HTML, so return nothing private. Request `locals` stay on the server.
 - **Props travel as JSON**, those of a Page, its Layouts and an island. Pass strings, finite numbers, booleans, `null`, and plain objects or arrays of them. A `Date`, a `Map`, `NaN` or a function would arrive changed or not at all, so it is an error in development that names the prop. Send a date as text: `date.toISOString()`.
 - **Plain components work.** Use `eco.component()` for one that a Page of another Integration renders, or that declares `dependencies`. The stylesheets a plain component imports load with the Page.
+
+## Client router
+
+Links between Solid Pages navigate in the browser. The router is part of `@ecopages/solid` and on by default: write plain `<a href>` links.
+
+| `solidPlugin` option | Solid Pages |
+| --- | --- |
+| none, or `router: true` | Hydrate, and links navigate in the browser |
+| `router: { ... }` | The same, with the options you set |
+| `router: false` | Hydrate, and each link loads a full page |
+| `hydratePages: false` | Are HTML with [islands](#islands), and each link loads a full page. With `router` on, it is an error |
+
+It takes the [options of the React router](/docs/ecosystem/react-router#router-options), such as `solidPlugin({ router: { viewTransitions: false } })`. [Which links it follows](/docs/ecosystem/react-router#links), kept pages, view transitions, scroll positions and events work the same too.
+
+**Layouts stay.** Two Pages that declare the same Layout at the same place share it: its signals, its elements and its context live on, and its props get the values of the next Page. With `[AppShell, Docs]` and `[AppShell, Settings]`, `AppShell` stays and the Layout inside it changes. The next Page reads the context as it is now, not as it was on the server.
+
+- **Read `props` where you use them** in a Layout too, or it keeps showing the values of the first Page.
+- **An element stands around the children of each Layout:** `<eco-solid-outlet>`, with `display: contents`. A child selector such as `.layout > main` does not match a `<main>` that the Page renders. Give it a class.
+- **`router: { persistLayouts: false }`** renders the Layouts anew on every navigation, and leaves that element out.
+- **A Layout is replaced when it shows its children in no place, or in two,** at the moment of the navigation. The Layouts around it stay.
+
+**To navigate from code,** use `useRouter()`:
+
+```tsx
+import { useRouter } from '@ecopages/solid/router';
+
+export function SaveButton() {
+	const router = useRouter();
+	return (
+		<button disabled={router.isNavigating()} onClick={() => router.navigate('/orders/', { replace: true })}>
+			Save
+		</button>
+	);
+}
+```
+
+`navigate(url, { replace })` returns a promise, and `isNavigating()` is a signal. On the server `isNavigating()` is `false` and `navigate` throws, so call it in an event handler or an effect. In the browser `useRouter()` throws where no router runs: with `router: false`, and in an island.
+
+**Pages of other Integrations.** The router hands a Page of React to the React router and any other to [`browser-router`](/docs/ecosystem/browser-router), when that runs on the page. Without it, the browser loads the page in full.
 
 ## Streaming
 
@@ -178,6 +217,7 @@ With `hydratePages: false`:
 
 - **A handler outside an island does nothing.** The button is there, and its `onClick` never runs.
 - **An island shares no context with the Page** or with another island. Its props travel as JSON, and a function, a `Date` or a `Map` in them is an error. It takes no children.
+- **Links load full pages.** Add [`browser-router`](/docs/ecosystem/browser-router) to navigate in the browser.
 - **A Page without islands loads no Solid.** Your [Browser Scripts](/docs/core/components) still load. A Page that streams gets the short inline scripts that put late content in place.
 - **Nothing retries in the browser.** A `<Loading>` whose content fails or takes too long on the server keeps what the server sent.
 
@@ -298,11 +338,11 @@ In `ecopages dev`, an edit to a script file that exports only components shows i
 ## Differences from React
 
 - **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component apart from the rest, use [`lazy`](#lazy-components) of `solid-js`.
-- **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.
 
 ## Related guides
 
 - [Streaming](/docs/core/streaming): what streams where, and a Content Security Policy
-- [Browser Router](/docs/ecosystem/browser-router): links that swap the page without a full load
+- [React Router](/docs/ecosystem/react-router): the options and link rules both routers share
+- [Browser Router](/docs/ecosystem/browser-router): the same for Pages that do not hydrate
 - [Image Processor](/docs/ecosystem/image-processor): `EcoImage` for Solid

@@ -20,4 +20,19 @@ describe('createRootAssets', () => {
 
 		expect(assets.flatMap((asset) => ('importPath' in asset ? [asset.importPath] : []))).toEqual(expected);
 	});
+
+	it.each([
+		[true, ['late', 'direct', 'router']],
+		[false, ['late', 'direct']],
+	])('links the client router where a Page needs it: %s', async (isRouted, expected) => {
+		const app = await createTestAppConfig({ rootDir: '/app' });
+
+		const assets = await createRootAssets(app, [{ file: '/app/src/page.tsx', isRouted }], {
+			direct: bootstrap('direct'),
+			late: bootstrap('late'),
+			router: bootstrap('router'),
+		});
+
+		expect(assets.flatMap((asset) => ('importPath' in asset ? [asset.importPath] : []))).toEqual(expected);
+	});
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderRootElement } from '../root-element.ts';
+import { getRegisteredRerunScript } from '@ecopages/core/client';
 import { hydrateRoots, LATE_ROOT_LIMIT_MS } from './hydrate-roots.ts';
 
 const stops: (() => void)[] = [];
@@ -38,7 +39,14 @@ function start(names: readonly string[]) {
 		modules.get(name)!.resolve({ component });
 		await vi.advanceTimersByTimeAsync(0);
 	};
-	return { hydrated, arrive };
+	/** Rejects the load of `name`. A later import of it waits for `arrive` again. */
+	const fail = async (name: string) => {
+		const { reject } = modules.get(name)!;
+		modules.set(name, Promise.withResolvers<unknown>());
+		reject(new TypeError('Failed to fetch dynamically imported module'));
+		await vi.advanceTimersByTimeAsync(0);
+	};
+	return { hydrated, arrive, fail };
 }
 
 it('hydrates the roots together, in the order of the document', async () => {
@@ -65,4 +73,18 @@ it('hydrates the others without a module that does not arrive, and its root once
 	await arrive('stuck');
 	expect(hydrated).toEqual(['three', 'four', 'stuck']);
 	expect(document.querySelectorAll('[data-eco-hydrated]')).toHaveLength(3);
+});
+
+it('tries a root whose module failed to load again after a navigation that keeps it', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => {});
+	const { hydrated, arrive, fail } = start(['kept', 'broken']);
+	await arrive('kept');
+	await fail('broken');
+	expect(hydrated).toEqual(['kept']);
+
+	getRegisteredRerunScript('test-kept-broken')?.();
+	await arrive('broken');
+
+	expect(hydrated).toEqual(['kept', 'broken']);
+	expect(document.querySelectorAll('[data-eco-hydrated]')).toHaveLength(2);
 });

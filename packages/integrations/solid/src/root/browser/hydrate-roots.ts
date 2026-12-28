@@ -38,8 +38,8 @@ export const LATE_ROOT_LIMIT_MS = 2000;
  * Hydrates every root of the document that waits for no trigger, now and after each client navigation.
  *
  * @remarks
- * A root that fails leaves the others working. The coordinator keeps roots a navigation preserves and nested roots
- * their owner temporarily detaches.
+ * A root that fails leaves the others working, and the next mount tries one whose module did not load again. The
+ * coordinator keeps roots a navigation preserves and nested roots their owner temporarily detaches.
  *
  * New roots hydrate in one task, once the last of their modules arrived. A framework that records the clicks made
  * before hydration, as Solid does, replays them and stops recording once the roots of that task are done. A module that
@@ -76,7 +76,7 @@ export function hydrateRoots({
 
 	const islands = registerIslandAdapter({
 		selector: `${ROOT_TAG}[${ROOT_MODULE_ATTRIBUTE}]`,
-		async mount(hosts, isCurrent) {
+		async mount(hosts, isCurrent, markFailed) {
 			recordEvents();
 			const hydrateRoot = (root: HydratableRoot) => {
 				if (!isCurrent(root.host) || disposers.has(root.host)) return;
@@ -104,7 +104,10 @@ export function hydrateRoots({
 			const deadline = new Promise<void>((resolve) => (release = resolve));
 			const loads = Promise.all(
 				hosts.map(async (host) => {
-					const root = await load(host).catch((error) => fail(host, error));
+					const root = await load(host).catch((error) => {
+						markFailed(host);
+						fail(host, error);
+					});
 					if (!root) return;
 					if (hasHydrated) return tryHydrateRoot(root);
 					roots.set(host, root);

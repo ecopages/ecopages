@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
+import { fetchRoute } from '../../base-test.ts';
 import { collectReports } from '../../utils/client-reports.ts';
 import { countReplaced, expectCounter, hydrated, markServerElements } from './solid-page.ts';
 
@@ -133,6 +134,41 @@ test.describe('Solid beside other Integrations', () => {
 		release();
 		await hydrated(page);
 		await expectCounter(page, 'panel', 0);
+	});
+
+	test('tries an island whose module failed to load again after a navigation that keeps it', async ({ page }) => {
+		const panel = /(<eco-solid-root)([^>]*data-eco-root-module="([^"]+)"[^>]*>(?:<!--.*?-->)*<aside)/;
+		let panelModule = '';
+		await page.route(
+			(url) => url.pathname === '/',
+			async (route) => {
+				const response = await fetchRoute(route);
+				const html = await response.text();
+				panelModule = panel.exec(html)![3]!.split('?')[0]!;
+				await route.fulfill({ response, body: html.replace(panel, '$1 data-eco-persist="panel"$2') });
+			},
+		);
+		let offline = true;
+		await page.route(
+			(url) => url.pathname === panelModule,
+			(route) => (offline ? route.abort() : route.continue()),
+		);
+
+		await page.goto('/');
+		await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(2);
+		const kept = await page.locator('[data-eco-persist="panel"]').elementHandle();
+
+		offline = false;
+		await page.evaluate(() => {
+			const link = document.querySelector<HTMLAnchorElement>('[data-testid="to-mixed"]')!;
+			link.href = '/?again';
+			link.click();
+		});
+		await expect(page).toHaveURL(/again/);
+
+		await hydrated(page);
+		await expectCounter(page, 'panel', 0);
+		expect(await kept!.evaluate((element) => element.isConnected)).toBe(true);
 	});
 
 	test('hosts Components of every other Integration in a Solid Page', async ({ page }) => {

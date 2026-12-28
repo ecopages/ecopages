@@ -17,7 +17,7 @@ The Generated File in `src/pages/rss.xml.file.ts` renders the sorted posts at `/
 
 The post Page, `src/pages/posts/[slug].tsx`, is rendered for each request:
 
-- **The post** is MDX, which Ecopages JSX renders. `src/components/post-body.eco.tsx` loads it, and the Solid Page puts it in place with `EcoEmbed`. The browser keeps that HTML and loads no code for it.
+- **The post** is MDX compiled directly by `@ecopages/solid`. The Page loads each entry with `createLazyCollectionComponents(loadComponent)` from `@ecopages/solid/lazy-collection-components`, so interactive Solid components can be composed straight inside posts.
 - **The comments** come from `src/data/comments.ts`, a stand-in that answers after two seconds. `<Loading>` shows a fallback until then.
 
 The comments stream in production, when you open a post by its URL. `npm run dev` and a followed link get the finished Page:

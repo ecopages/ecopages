@@ -48,13 +48,14 @@ images: ['image']
 
 ### 3. Import virtual modules
 
-The post Page imports `ecopages:content/posts` for metadata and `/server` for the
-entry's dependencies. `post-body.eco.tsx` loads the MDX component from `/server`,
-so the browser gets the post as HTML and no code for it.
+The post Page imports `ecopages:content/posts` for metadata, `/component` to
+load the MDX component on both server and browser, and `/server` for the
+entry's dependencies.
 
 ```ts
 import { entries } from 'ecopages:content/posts';
-import { getComponent, getEntryDependencies } from 'ecopages:content/posts/server';
+import { loadComponent } from 'ecopages:content/posts/component';
+import { getEntryDependencies } from 'ecopages:content/posts/server';
 ```
 
 ### 4. Reuse the same manifest

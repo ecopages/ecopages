@@ -5,6 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EcoComponent } from '../types/contracts.ts';
 import { createAppFromServerGraph } from './create-app-from-server-graph.ts';
+import { withStartedServer } from './started-server.test-fixtures.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -226,6 +227,68 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 		expect(ledgerKeys.some((key) => key.includes('@ecopages/solid/bootstrap'))).toBe(true);
 		expect(ledgerKeys.some((key) => key.includes('@ecopages/solid/late-bootstrap'))).toBe(true);
 
+		await withStartedServer(
+			process.execPath,
+			[cliPath, 'start'],
+			{ cwd: appDir, env: { ...process.env, VITEST: '', NODE_ENV: 'production' } },
+			async ({ origin }) => {
+				const reactAppResponse = await fetch(`${origin}/partial/react-app`);
+				expect(reactAppResponse.status).toBe(200);
+				const reactAppHtml = await reactAppResponse.text();
+				expect(reactAppHtml).toContain('<eco-island');
+				expect(reactAppHtml).toContain('data-eco-island=""');
+				expect(reactAppHtml).toContain('data-eco-island-integration="react"');
+				const reactAppModule = reactAppHtml.match(/data-eco-island-module="([^"]+)"/)?.[1];
+				expect(reactAppModule).toMatch(/^\/assets\/.+\.js$/);
+				expect(fileSystem.exists(path.join(distDir, 'client', reactAppModule!))).toBe(true);
+
+				const reactLazyResponse = await fetch(`${origin}/api/partials?kind=react-lazy`);
+				expect(reactLazyResponse.status).toBe(200);
+				const reactLazyHtml = await reactLazyResponse.text();
+				expect(reactLazyHtml).toContain('<eco-island');
+				expect(reactLazyHtml).toContain('data-eco-island=""');
+				const reactLazyModule = reactLazyHtml.match(/data-eco-late-island-module="([^"]+)"/)?.[1];
+				expect(reactLazyModule).toMatch(/^\/assets\/.+\.js$/);
+				expect(reactLazyHtml).toContain('data-eco-late-island-trigger="{&quot;on:visible&quot;:true}"');
+				expect(fileSystem.exists(path.join(distDir, 'client', reactLazyModule!))).toBe(true);
+
+				const solidAppResponse = await fetch(`${origin}/partial/solid-app`);
+				expect(solidAppResponse.status).toBe(200);
+				const solidAppHtml = await solidAppResponse.text();
+				expect(solidAppHtml).toContain('<eco-solid-root');
+				expect(solidAppHtml).toContain('data-eco-island=""');
+				expect(solidAppHtml).toContain('data-eco-island-integration="solid"');
+				const solidAppModule = solidAppHtml.match(/data-eco-root-module="([^"]+)"/)?.[1];
+				expect(solidAppModule).toMatch(/^\/assets\/.+\.js$/);
+				expect(fileSystem.exists(path.join(distDir, 'client', solidAppModule!))).toBe(true);
+
+				const solidLazyResponse = await fetch(`${origin}/api/partials?kind=solid-lazy`);
+				expect(solidLazyResponse.status).toBe(200);
+				const solidLazyHtml = await solidLazyResponse.text();
+				expect(solidLazyHtml).toContain('<eco-solid-root');
+				expect(solidLazyHtml).toContain('data-eco-island=""');
+				const solidLazyModule = solidLazyHtml.match(/data-eco-late-root-module="([^"]+)"/)?.[1];
+				expect(solidLazyModule).toMatch(/^\/assets\/.+\.js$/);
+				expect(solidLazyHtml).toContain('data-eco-late-root-trigger="{&quot;on:idle&quot;:true}"');
+				expect(fileSystem.exists(path.join(distDir, 'client', solidLazyModule!))).toBe(true);
+
+				const reactStaticResponse = await fetch(`${origin}/partial/react-static`);
+				expect(reactStaticResponse.status).toBe(200);
+				expect(await reactStaticResponse.text()).toBe('<p class="react-static">plain-react</p>');
+
+				const solidStaticResponse = await fetch(`${origin}/api/partials?kind=solid-static`);
+				expect(solidStaticResponse.status).toBe(200);
+				expect(await solidStaticResponse.text()).toBe('<p class="solid-static">plain-solid</p>');
+			},
+		);
+	}, 90_000);
+
+	it('throws an actionable error when a declared React or Solid island renders without a built browser module', async () => {
+		const serverDir = path.join(appDir, 'dist/server');
+		const manifest = JSON.parse(readFileSync(path.join(serverDir, 'server-modules.json'), 'utf8')) as {
+			modules: Record<string, string>;
+		};
+
 		vi.stubEnv('NODE_ENV', 'production');
 		const cwd = path.cwd();
 		process.chdir(appDir);
@@ -238,10 +301,6 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 				path.toFileUrl(path.join(serverDir, manifest.modules['src/components/react-app-counter.react.tsx']!))
 					.href
 			)) as { ReactAppCounter: EcoComponent<{ label: string }> };
-			const { SolidAppCounter } = (await import(
-				path.toFileUrl(path.join(serverDir, manifest.modules['src/components/solid-app-counter.solid.tsx']!))
-					.href
-			)) as { SolidAppCounter: EcoComponent<{ label: string }> };
 			const unbuiltSolidIsland = Object.assign(() => null, {
 				config: {
 					island: true as const,
@@ -267,8 +326,6 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 					},
 				},
 			) as EcoComponent<Record<string, unknown>>;
-			app.get('/partial/react-app', (ctx) => ctx.renderPartial(ReactAppCounter, { label: 'from-app' }));
-			app.get('/partial/solid-app', (ctx) => ctx.renderPartial(SolidAppCounter, { label: 'from-app' }));
 			app.get('/partial/unbuilt-solid', async (ctx) => {
 				try {
 					return await ctx.renderPartial(unbuiltSolidIsland, {});
@@ -283,56 +340,6 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 					return new Response(error instanceof Error ? error.message : String(error), { status: 500 });
 				}
 			});
-
-			const reactAppResponse = await app.fetch(new Request('http://localhost:3000/partial/react-app'));
-			expect(reactAppResponse.status).toBe(200);
-			const reactAppHtml = await reactAppResponse.text();
-			expect(reactAppHtml).toContain('<eco-island');
-			expect(reactAppHtml).toContain('data-eco-island=""');
-			expect(reactAppHtml).toContain('data-eco-island-integration="react"');
-			const reactAppModule = reactAppHtml.match(/data-eco-island-module="([^"]+)"/)?.[1];
-			expect(reactAppModule).toMatch(/^\/assets\/.+\.js$/);
-			expect(fileSystem.exists(path.join(distDir, 'client', reactAppModule!))).toBe(true);
-
-			const reactLazyResponse = await app.fetch(
-				new Request('http://localhost:3000/api/partials?kind=react-lazy'),
-			);
-			expect(reactLazyResponse.status).toBe(200);
-			const reactLazyHtml = await reactLazyResponse.text();
-			expect(reactLazyHtml).toContain('<eco-island');
-			expect(reactLazyHtml).toContain('data-eco-island=""');
-			const reactLazyModule = reactLazyHtml.match(/data-eco-late-island-module="([^"]+)"/)?.[1];
-			expect(reactLazyModule).toMatch(/^\/assets\/.+\.js$/);
-			expect(reactLazyHtml).toContain('data-eco-late-island-trigger="{&quot;on:visible&quot;:true}"');
-			expect(fileSystem.exists(path.join(distDir, 'client', reactLazyModule!))).toBe(true);
-
-			const solidAppResponse = await app.fetch(new Request('http://localhost:3000/partial/solid-app'));
-			expect(solidAppResponse.status).toBe(200);
-			const solidAppHtml = await solidAppResponse.text();
-			expect(solidAppHtml).toContain('<eco-solid-root');
-			expect(solidAppHtml).toContain('data-eco-island=""');
-			expect(solidAppHtml).toContain('data-eco-island-integration="solid"');
-			const solidAppModule = solidAppHtml.match(/data-eco-root-module="([^"]+)"/)?.[1];
-			expect(solidAppModule).toMatch(/^\/assets\/.+\.js$/);
-			expect(fileSystem.exists(path.join(distDir, 'client', solidAppModule!))).toBe(true);
-
-			const solidLazyResponse = await app.fetch(
-				new Request('http://localhost:3000/api/partials?kind=solid-lazy'),
-			);
-			expect(solidLazyResponse.status).toBe(200);
-			const solidLazyHtml = await solidLazyResponse.text();
-			expect(solidLazyHtml).toContain('<eco-solid-root');
-			expect(solidLazyHtml).toContain('data-eco-island=""');
-			const solidLazyModule = solidLazyHtml.match(/data-eco-late-root-module="([^"]+)"/)?.[1];
-			expect(solidLazyModule).toMatch(/^\/assets\/.+\.js$/);
-			expect(solidLazyHtml).toContain('data-eco-late-root-trigger="{&quot;on:idle&quot;:true}"');
-			expect(fileSystem.exists(path.join(distDir, 'client', solidLazyModule!))).toBe(true);
-
-			const solidStaticResponse = await app.fetch(
-				new Request('http://localhost:3000/api/partials?kind=solid-static'),
-			);
-			expect(solidStaticResponse.status).toBe(200);
-			expect(await solidStaticResponse.text()).toBe('<p class="solid-static">plain-solid</p>');
 
 			const unbuiltSolidResponse = await app.fetch(new Request('http://localhost:3000/partial/unbuilt-solid'));
 			expect(unbuiltSolidResponse.status).toBe(500);

@@ -527,6 +527,33 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		}
 	}
 
+	private assembleGroupedGraphPlan(
+		entries: ReadonlyArray<{
+			bundledScripts: readonly AssetDefinition[];
+			pageClientEntries: readonly PlannedPageClientBuildEntry[];
+			deliveredStylesheets: readonly string[];
+		}>,
+	): GroupedGraphBuildPlan {
+		const sourceKeys = requireAppRuntime(this.appConfig).sourceKeys;
+		const bundledScripts = new Map<string, AssetDefinition>();
+		for (const script of entries.flatMap((entry) => entry.bundledScripts)) {
+			bundledScripts.set(getAssetDependencyKey(script, sourceKeys), script);
+		}
+		return {
+			integrationName: this.name,
+			bundledScripts: [...bundledScripts.values()],
+			pageClientEntries: entries.flatMap((entry) => entry.pageClientEntries),
+			deliveredStylesheets: [...new Set(entries.flatMap((entry) => entry.deliveredStylesheets))],
+			deliveredStylesheetsByScript: intersectStylesheetsByScript(
+				entries.map((entry) => ({
+					scripts: [...entry.bundledScripts, ...entry.pageClientEntries.map((item) => item.dependency)],
+					stylesheets: entry.deliveredStylesheets,
+				})),
+				sourceKeys,
+			),
+		};
+	}
+
 	/**
 	 * Plans the supplied production route instances without processing any of their assets.
 	 *
@@ -556,24 +583,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		).filter((route) => route !== undefined);
 		if (plannedRoutes.length === 0) return undefined;
 
-		const bundledScripts = new Map<string, AssetDefinition>();
-		for (const script of plannedRoutes.flatMap((route) => route.bundledScripts)) {
-			bundledScripts.set(getAssetDependencyKey(script, requireAppRuntime(this.appConfig).sourceKeys), script);
-		}
 		return {
-			plan: {
-				integrationName: this.name,
-				bundledScripts: [...bundledScripts.values()],
-				pageClientEntries: plannedRoutes.flatMap((route) => route.pageClientEntries),
-				deliveredStylesheets: [...new Set(plannedRoutes.flatMap((route) => route.deliveredStylesheets))],
-				deliveredStylesheetsByScript: intersectStylesheetsByScript(
-					plannedRoutes.map((route) => ({
-						scripts: [...route.bundledScripts, ...route.pageClientEntries.map((entry) => entry.dependency)],
-						stylesheets: route.deliveredStylesheets,
-					})),
-					requireAppRuntime(this.appConfig).sourceKeys,
-				),
-			},
+			plan: this.assembleGroupedGraphPlan(plannedRoutes),
 			prepare: async () => {
 				for (const { routeOptions, preparation } of plannedRoutes) {
 					await this.runInRenderSession(() =>
@@ -630,25 +641,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			}),
 		);
 
-		const sourceKeys = requireAppRuntime(this.appConfig).sourceKeys;
-		const bundledScripts = new Map<string, AssetDefinition>();
-		for (const script of planned.flatMap((entry) => entry.bundledScripts)) {
-			bundledScripts.set(getAssetDependencyKey(script, sourceKeys), script);
-		}
 		return {
-			plan: {
-				integrationName: this.name,
-				bundledScripts: [...bundledScripts.values()],
-				pageClientEntries: planned.flatMap((entry) => entry.pageClientEntries),
-				deliveredStylesheets: [...new Set(planned.flatMap((entry) => entry.deliveredStylesheets))],
-				deliveredStylesheetsByScript: intersectStylesheetsByScript(
-					planned.map((entry) => ({
-						scripts: [...entry.bundledScripts, ...entry.pageClientEntries.map((item) => item.dependency)],
-						stylesheets: entry.deliveredStylesheets,
-					})),
-					sourceKeys,
-				),
-			},
+			plan: this.assembleGroupedGraphPlan(planned),
 			prepare: async () => {
 				for (const { dependencyComponents, clientPlan } of planned) {
 					await this.runInRenderSession(async () => {

@@ -264,7 +264,6 @@ describe('eco.component({ island })', () => {
 			assetResolver: { processDependencies: async () => [] } as unknown as RendererOptions['assetResolver'],
 			resolvedIntegrationDependencies: [],
 		});
-		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(undefined);
 
 		await expect(
 			renderer.renderComponentWithForeignChildren({

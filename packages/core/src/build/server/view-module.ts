@@ -7,6 +7,16 @@ import {
 	type AstNode,
 } from '../../plugins/eco-factory-calls.ts';
 
+function parseEcoProgram(filePath: string, source: string): AstNode | undefined {
+	if (!mayCallEcoFactory(source)) return undefined;
+	try {
+		const parsed = parseModuleSource(filePath, source, { sourceType: 'module' });
+		return parsed.errors.length > 0 ? undefined : (parsed.program as unknown as AstNode);
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
  * `const`: what makes a module a view.
@@ -17,16 +27,8 @@ import {
  * neither is a module that does not parse.
  */
 export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
-	if (!mayCallEcoFactory(contents)) return false;
-	let program: AstNode;
-	try {
-		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
-		if (parsed.errors.length > 0) return false;
-		program = parsed.program as unknown as AstNode;
-	} catch {
-		return false;
-	}
-	return findDefaultPageCall(program) !== undefined;
+	const program = parseEcoProgram(filePath, contents);
+	return program !== undefined && findDefaultPageCall(program) !== undefined;
 }
 
 /**
@@ -53,14 +55,7 @@ export function isViewModule(filePath: string, source: string): boolean {
  * includes its browser module and CSS when `app.ts` or an Endpoint reaches it.
  */
 export function declaresIslandComponent(filePath: string, source: string): boolean {
-	if (!isScriptModule(filePath) || !mayCallEcoFactory(source)) return false;
-	let program: AstNode;
-	try {
-		const parsed = parseModuleSource(filePath, source, { sourceType: 'module' });
-		if (parsed.errors.length > 0) return false;
-		program = parsed.program as unknown as AstNode;
-	} catch {
-		return false;
-	}
-	return hasDeclaredIslandExport(program);
+	if (!isScriptModule(filePath)) return false;
+	const program = parseEcoProgram(filePath, source);
+	return program !== undefined && hasDeclaredIslandExport(program);
 }

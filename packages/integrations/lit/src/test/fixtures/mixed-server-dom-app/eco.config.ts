@@ -9,5 +9,10 @@ export default defineConfig({
 	baseUrl: 'http://localhost:3000',
 	defaultMetadata: { title: 'Ecopages', description: 'Ecopages' },
 	robotsTxt: { preferences: { '*': [] } },
-	integrations: [kitajsPlugin(), litPlugin(), ecopagesJsxPlugin(), reactPlugin({ extensions: ['.react.tsx'] })],
+	integrations: [
+		kitajsPlugin(),
+		litPlugin(),
+		ecopagesJsxPlugin(),
+		reactPlugin({ extensions: ['.react.tsx'], hydratePages: false }),
+	],
 });

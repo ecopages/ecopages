@@ -6,7 +6,6 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/react": "workspace:*",
-		"@ecopages/react-router": "workspace:*",
 		"@kitajs/html": "^5.0.1",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",

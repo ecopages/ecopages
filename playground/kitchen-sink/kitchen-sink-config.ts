@@ -21,7 +21,6 @@ import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-nesting';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 import { solidPlugin } from '@ecopages/solid';
 import { comparePosts, POSTS_CONTENT_DIR, postFrontmatterSchema } from './src/content/posts.ts';
 
@@ -48,7 +47,6 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 			ecopagesJsxPlugin({ extensions: ['.eco.tsx'] }),
 			litPlugin(),
 			reactPlugin({
-				router: ecoRouter(),
 				extensions: ['.react.tsx'],
 				mdx: {
 					...withContentMdxPlugins(),

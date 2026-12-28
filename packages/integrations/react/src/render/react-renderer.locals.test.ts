@@ -38,6 +38,7 @@ describe('ReactRenderer request locals', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { hydratePages: false },
 		});
 
 		const pageRenderMock = vi.fn((_props: Record<string, unknown>) => {
@@ -126,6 +127,7 @@ describe('ReactRenderer request locals', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { hydratePages: false },
 		});
 
 		const Page = vi.fn(

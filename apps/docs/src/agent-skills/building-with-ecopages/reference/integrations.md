@@ -63,7 +63,7 @@ import { reactPlugin } from '@ecopages/react';
 reactPlugin({ mdx: {} });
 ```
 
-A React Page hydrates only with `router: ecoRouter()` (`@ecopages/react-router`) or `hydratePages: true`; otherwise its state and handlers do nothing. Ecopages writes the hydration scripts and data. Render `<head>` and `<body>{children}</body>` in `src/includes/html.tsx`, never `<body>` in a layout of a hydrating Page: that is an error.
+A React Page hydrates, and links between React Pages navigate in the browser, without any option. `reactPlugin({ router: false })` makes each link load a full page. With `hydratePages: false` a React Page is static HTML and only components with `island` are interactive. Ecopages writes the hydration scripts and data. Render `<head>` and `<body>{children}</body>` in `src/includes/html.tsx`, never `<body>` in a layout of a hydrating Page: that is an error.
 
 Use React only when the user requests it or a dependency requires the React ecosystem.
 

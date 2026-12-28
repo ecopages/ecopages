@@ -45,7 +45,7 @@ See [Image Processor](/docs/ecosystem/image-processor).
 
 ### Options and dependencies
 
-- In `reactPlugin()`, rename `explicitGraph: true` to `hydratePages: true`. Remove it if you set a `router`, which hydrates Pages by itself.
+- React Pages hydrate and navigate in the browser by default, and `@ecopages/react-router` is part of `@ecopages/react`. Remove that package and `router: ecoRouter()`, pass its options as `reactPlugin({ router: { ... } })`, and import `useRouter` from `@ecopages/react/router`. In an app without a router, replace `explicitGraph: true` with `router: false`; without `explicitGraph` either, set `hydratePages: false`. See [React Router](/docs/ecosystem/react-router).
 - Set `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` to 0.17, and `@ecopages/radiant-ui` and `@ecopages/radiant-themes` to 0.11, all in the same install.
 - If your `package.json` lists `@ecopages/scripts-injector`, set it to `^0.2.0`.
 - A `postcss.config` file in the app root replaces the plugins of the PostCSS processor's options, a preset included. One that does not load, or exports no `plugins`, fails the build. Move it out of the app root if it belongs to another tool.

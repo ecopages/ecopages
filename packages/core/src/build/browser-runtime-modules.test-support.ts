@@ -25,7 +25,7 @@ const BROWSER_SOURCE_DIRECTORIES = [
 	'packages/core/src/hmr/client',
 	'packages/core/src/router/client',
 	'packages/browser-router/src/client',
-	'packages/react-router/src',
+	'packages/integrations/react/src/router',
 	'packages/integrations/react/src/hydration/browser',
 	'packages/integrations/react/src/hmr/refresh',
 	'packages/integrations/react/src/content',
@@ -62,7 +62,7 @@ export function isSourceFile(file: string): boolean {
 function listSourceFiles(directory: string): string[] {
 	return fileSystem
 		.readdir(directory, { recursive: true })
-		.filter((entry) => entry.isFile && isSourceFile(entry.name))
+		.filter((entry) => entry.isFile && isSourceFile(entry.name) && !/(^|\/)fixtures\//u.test(entry.name))
 		.map((entry) => path.join(directory, entry.name));
 }
 

@@ -60,7 +60,7 @@ import {
  * How a bootstrap builds the tree of the Page whose module the page data names.
  *
  * @remarks
- * `TRouter` is the type of the options the bootstrap's router adapter serializes, which `data.router` carries.
+ * `TRouter` is the type of the options the bootstrap's client router takes, which `data.router` carries.
  */
 export type PageBootstrapOptions<TRouter = unknown> = {
 	runtime: PageReactRuntime;

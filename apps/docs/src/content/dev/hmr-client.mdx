@@ -160,6 +160,6 @@ Handlers, errors, the connection state and the batch number are module state, no
 
 `@ecopages/core/dev-client` is the development browser API: HMR handlers, build errors, hydration timing and the Dev Toolbar contract. No serve entry may import it.
 
-`setActivePageModule()` is in `client/active-page-module.ts` and exported from `@ecopages/core/client` instead. The routers call it in production too, and a production start loads `@ecopages/react-router`, which must reach no HMR module.
+`setActivePageModule()` is in `client/active-page-module.ts` and exported from `@ecopages/core/client` instead. The routers call it in production too, and a production start loads `@ecopages/react/router`, which must reach no HMR module.
 
 A soft reload goes through `getEcoNavigationRuntime()`, the coordinator the routers share: `reloadCurrentPage()` forwards the request to the runtime that owns the page ([Navigation](/dev/navigation)). How a router fetches, swaps and keeps state is in [Browser router](/dev/browser-router) and [React router](/dev/react-router).

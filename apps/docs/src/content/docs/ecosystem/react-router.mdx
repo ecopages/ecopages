@@ -1,15 +1,14 @@
 ---
 title: 'React Router'
-description: 'Enable SPA navigation for React apps using the React Router integration.'
+description: 'How links between React Pages navigate in the browser, what stays mounted, and how to configure or turn off the client router.'
 order: 6
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
-import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # React Router
 
-`@ecopages/react-router` adds client-side navigation to the pages React renders. The server still renders every page in full on the first load.
+`@ecopages/react` navigates between React Pages in the browser. The router is part of the package and on by default. The server still renders every page in full on the first load.
 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>React Only</RuiAlertTitle>
@@ -24,43 +23,35 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 ## Features
 
-- **Opt-in SPA navigation** - Configure once, works on all pages
+- **On by default** - Nothing to install or configure
 - **SSR preserved** - Full server-side rendering on initial load
 - **Layout persistence** - Layouts stay mounted during navigation
 - **Standard links** - Works with regular anchor tags, no special components needed
 - **Head synchronization** - Automatically updates title, meta, and stylesheets
 
-## Installation
+## Configuration
 
-<CodeTabs
-	name="react-router-install"
-	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react-router @ecopages/react react react-dom' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react-router @ecopages/react react react-dom' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react-router @ecopages/react react react-dom' },
-	]}
-	defaultSelectedKey="npm"
-/>
-
-## Setup
-
-### 1. Configure the React Plugin
-
-Add the router adapter to your `eco.config.ts`:
+`reactPlugin()` needs no option for the router:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 
 export default defineConfig({
-	integrations: [reactPlugin({ router: ecoRouter() })],
+	integrations: [reactPlugin()],
 });
 ```
 
-Every React Page then navigates on the client. The router also makes every React Page [hydrate](/docs/integrations/react#hydration). The HTML template needs no script for it: it renders `<html>`, `<head>` and `<body>`, and Ecopages adds the rest.
+| `reactPlugin` option | React Pages |
+| :--- | :--- |
+| none, or `router: true` | [Hydrate](/docs/integrations/react#hydration), and links navigate in the browser |
+| `router: { ... }` | The same, with the [options](#router-options) you set |
+| `router: false` | Hydrate, and each link loads a full page |
+| `hydratePages: false` | Are static HTML with [islands](/docs/integrations/react#islands), and each link loads a full page |
 
-### 2. Use Layouts (Optional)
+The router runs in the script that hydrates the Page, so `hydratePages: false` with `router` on is an error. The HTML template needs no script for it: it renders `<html>`, `<head>` and `<body>`, and Ecopages adds the rest.
+
+## Layouts
 
 Keep `<body>` in the HTML template: a layout returns what goes inside it.
 
@@ -90,11 +81,11 @@ export default eco.page({
 });
 ```
 
-When navigating between pages that pass the same layout, `persistLayouts` (enabled by default with `ecoRouter()`) keeps the layout mounted. A layout module has one URL, so every page that imports it gets the same function. Only page content updates. With `persistLayouts: false`, layouts remount on every page change. In development, an edit to a layout replaces the mounted one.
+When navigating between pages that pass the same layout, `persistLayouts` (on by default) keeps the layout mounted. A layout module has one URL, so every page that imports it gets the same function. Only page content updates. With `persistLayouts: false`, layouts remount on every page change. In development, an edit to a layout replaces the mounted one.
 
 **Shared npm packages:** persisted layouts stay mounted across navigation, so shared-state libraries such as TanStack Query, MobX, or Redux need one browser module instance. Ecopages loads each package once without configuration. See [Shared browser modules](/docs/integrations/react#shared-browser-modules).
 
-#### Nested layouts
+### Nested layouts
 
 Declare an outer → inner stack when routes need multiple wrappers — for example a site shell plus a section sidebar:
 
@@ -109,7 +100,7 @@ Routes with different inner tiers but the same outer layout — `[AppShell, Docs
 
 See [Creating Layouts](/docs/core/layouts) for per-tier props, dependency rules, and how request data reaches a layout.
 
-### 3. Use Standard Links
+## Links
 
 ```tsx
 // These links are automatically intercepted for SPA navigation
@@ -148,7 +139,7 @@ The router always asks the server for the page that is already shown, so `naviga
 `keepDynamicPages` is the number of seconds a dynamic page may be shown again. A step back to a list then takes no request, and the list can be up to that old:
 
 ```typescript
-reactPlugin({ router: ecoRouter({ keepDynamicPages: 30 }) });
+reactPlugin({ router: { keepDynamicPages: 30 } });
 ```
 
 Every call of a [server function](/docs/integrations/react/server-components#a-server-function) drops all kept pages, since it may have changed any of them. After a change you make another way, such as a `fetch` to your own route, drop them yourself. Do the same when the user signs in or out without a full page load:
@@ -204,14 +195,12 @@ useEffect(() => {
 
 ## API
 
-### `ecoRouter()`
+### Router options
 
-Factory function that creates a router adapter for the React plugin.
+Pass them as `router` to the React plugin:
 
 ```typescript
-import { ecoRouter } from '@ecopages/react-router';
-
-reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
+reactPlugin({ router: { scrollBehavior: 'auto' } });
 ```
 
 | Option | Type | Default | Description |
@@ -227,10 +216,10 @@ reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
 
 ### `useRouter()`
 
-Navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws without the router: in an app that does not pass `ecoRouter()` to `reactPlugin`, and in a React island on a page of another Integration.
+Navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws where no router runs: with `router: false`, and in a React island.
 
 ```tsx
-import { useRouter } from '@ecopages/react-router';
+import { useRouter } from '@ecopages/react/router';
 
 export const AboutButton = () => {
 	const { navigate, isNavigating } = useRouter();
@@ -249,39 +238,9 @@ export const AboutButton = () => {
 
 `navigate(url)` adds a history entry. `navigate(url, { replace: true })` replaces the current one. `isNavigating` is `true` while a navigation runs.
 
-## Custom routers
-
-`reactPlugin({ router })` takes any `ReactRouterAdapter`, exported as a type from `@ecopages/react/router-adapter`:
-
-```typescript
-interface ReactRouterAdapter<TOptions = unknown> {
-	name: string;
-	/** Package specifier of the module that hydrates the page. */
-	bootstrap: string;
-	/** JSON-serializable options, which the bootstrap receives as `data.router`. */
-	options?: TOptions;
-}
-```
-
-The bootstrap module calls `bootPage()` with its own tree:
-
-```typescript
-import { createElement } from 'react';
-import { hydrateRoot } from 'react-dom/client';
-import { bootPage } from '@ecopages/react/page-hydration';
-import { MyRouter, type MyRouterOptions } from './router';
-
-bootPage<MyRouterOptions>({
-	runtime: { hydrateRoot },
-	hasRouter: true,
-	createTree: (Page, { props, tiers, router }) =>
-		createElement(MyRouter, { page: Page, pageProps: props, tierProps: tiers, options: router }),
-});
-```
-
 ## Comparison with Browser Router
 
-| Feature            | @ecopages/react-router   | @ecopages/browser-router   |
+| Feature            | React router             | @ecopages/browser-router   |
 | :----------------- | :----------------------- | :------------------------- |
 | Pages              | React                    | Every other Integration    |
 | DOM Strategy       | React reconciliation     | morphdom diffing           |

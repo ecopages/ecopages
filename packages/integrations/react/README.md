@@ -51,7 +51,7 @@ export default eco.page({
 });
 ```
 
-The server renders every React page. The browser hydrates a whole page only with a `router` or `hydratePages: true`. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
+The server renders every React page. The browser hydrates the whole page, and links between React pages navigate without a full load. Set `router: false` to load a full page on each link, or `hydratePages: false` for static pages with islands. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
 
 ## Component-Level Islands
 
@@ -78,8 +78,8 @@ For component-level islands, Ecopages React uses this contract:
 - In `ecopages dev`, an edit to a React component module is applied in place with React Fast Refresh, and each component keeps its state. A module refreshes only when it exports components and nothing else, `eco.component` declarations included; any other edit updates the Page. A React island on a page that another Integration renders refreshes in place too when its module exports only components, the Html template does not import it, and no page that imports it rendered React as plain HTML; otherwise the edit reloads that page. `react-refresh` is loaded only in development.
 
 > [!TIP]
-> **Full React SPA Routing:**
-> If you are building full React pages and want client-side navigation (SPA), use [@ecopages/react-router](../../react-router/README.md) and pass it to the react plugin: `reactPlugin({ router: ecoRouter() })`.
+> **Client-side navigation:**
+> `useRouter()` from `@ecopages/react/router` navigates from code, and `reactPlugin({ router: { ... } })` takes the router's options. See [React Router](https://ecopages.app/docs/ecosystem/react-router).
 
 ## MDX Support
 

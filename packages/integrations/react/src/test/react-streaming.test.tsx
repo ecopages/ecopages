@@ -211,7 +211,7 @@ describe('a streamed React Page', () => {
 		const script = `<script id="${PAGE_ROOT_SCRIPT_ID}" type="application/json">"eco-1"</script>`;
 
 		const hydrating = await read(await execute(await createRenderer({ hydratePages: true }), Page));
-		const plain = await read(await execute(await createRenderer(), Page));
+		const plain = await read(await execute(await createRenderer({ hydratePages: false }), Page));
 
 		expect(hydrating).toContain('<p id="_eco-1');
 		expect(hydrating.split(script)).toHaveLength(2);
@@ -262,7 +262,7 @@ describe('a streamed React Page', () => {
 			{ layout: ForeignLayout },
 		);
 
-		const html = await read(await execute(await createRenderer(), Page), [['', open]]);
+		const html = await read(await execute(await createRenderer({ hydratePages: false }), Page), [['', open]]);
 
 		expect(html).toContain('<i>loading</i>');
 		expect(html).toMatch(/<div hidden id="eco-\dS:0"><p>late<\/p><\/div>/);

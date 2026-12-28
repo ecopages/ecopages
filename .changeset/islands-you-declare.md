@@ -3,7 +3,7 @@
 '@ecopages/react': minor
 ---
 
-A React component can be interactive on a Page that does not hydrate: `eco.component({ island: true })`. Before, a React Page without a `router` or `explicitGraph: true` (now `hydratePages`) was HTML only.
+A React component can be interactive on a Page that does not hydrate: `eco.component({ island: true })`. Set `reactPlugin({ hydratePages: false })` for such Pages. Before, a React Page without a `router` or `explicitGraph: true` was HTML only.
 
 `island` also takes one trigger, which delays the code of the component and its hydration. A click that comes too early is kept and runs once the component has hydrated, with or without a trigger. A submit that comes too early is kept only with a trigger, once the island's script has run on the page.
 

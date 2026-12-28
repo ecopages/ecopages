@@ -27,8 +27,7 @@ const REACT_PACKAGE = /^react(?:-dom|-server-dom-parcel)?(?:\/|$)/;
 
 /** What the Ecopages packages export for the browser only, since it reads React state. */
 const BROWSER_EXPORTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-	['@ecopages/react-router', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
-	['@ecopages/react-router/browser', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
+	['@ecopages/react/router', new Set(['useRouter'])],
 	['@ecopages/react/client', new Set(['useRefresh'])],
 	['@ecopages/react/utils/dynamic', new Set(['dynamic'])],
 	['@ecopages/react/utils/client-only', new Set(['useIsClient', 'ClientOnly'])],

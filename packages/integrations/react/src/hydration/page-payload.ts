@@ -16,7 +16,7 @@ type PageDataOptions = PagePropsOptions & {
 	moduleUrl: string;
 	/** The props each layout tier renders with, outer to inner, as the server resolved them. */
 	layoutTiers?: readonly Record<string, unknown>[];
-	/** The JSON options of the router adapter, which its bootstrap reads from the page data. */
+	/** The JSON options of the client router, which its bootstrap reads from the page data. */
 	routerOptions?: unknown;
 };
 

@@ -2,7 +2,7 @@ import type { EcoComponent } from '@ecopages/core';
 import type { AssetDefinition, ContentWrapper } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import type { ServerFunctionsOptions } from '../server/runtime/function-limits.ts';
 
@@ -19,28 +19,29 @@ export type ReactPluginOptions = {
 	 * apart from its Islands.
 	 *
 	 * @remarks
-	 * A `router` runs in the script that hydrates the Page, so `false` with one is an error and `true` is redundant.
+	 * With `false` React Pages are static, only Islands hydrate, and no Page loads the client router. The router runs in
+	 * the script that hydrates the Page, so `false` with `router` on is an error.
 	 *
-	 * @default `true` with a `router`, otherwise `false`
+	 * @default true
 	 */
 	hydratePages?: boolean;
 	/**
-	 * Router adapter for SPA navigation.
-	 * When provided, pages with layouts will be wrapped in the router for client-side navigation.
+	 * Whether links between React Pages navigate in the browser and keep the Layouts both Pages share. An object also
+	 * sets the router's options. With `false` each link loads a full page.
+	 *
+	 * @default `true`, or `false` with `hydratePages: false`
 	 * @example
 	 * ```ts
-	 * import { ecoRouter } from '@ecopages/react-router';
-	 * reactPlugin({ router: ecoRouter() })
+	 * reactPlugin({ router: { viewTransitions: false } })
 	 * ```
 	 */
-	router?: ReactRouterAdapter;
+	router?: boolean | ClientRouterOptions;
 	/**
 	 * MDX configuration for handling .mdx files within the React plugin.
 	 * When configured, MDX files are treated as React pages with full router support.
 	 * @example
 	 * ```ts
 	 * reactPlugin({
-	 *   router: ecoRouter(),
 	 *   mdx: {
 	 *     extensions: ['.mdx', '.md'],
 	 *     remarkPlugins: [remarkGfm],
@@ -61,7 +62,7 @@ export type ReactPluginOptions = {
 		 *
 		 * @example
 		 * ```ts
-		 * reactPlugin({ router: ecoRouter(), experimental: { serverComponents: { timeoutMs: 5000 } } })
+		 * reactPlugin({ experimental: { serverComponents: { timeoutMs: 5000 } } })
 		 * ```
 		 */
 		serverComponents?: true | ServerFunctionsOptions;
@@ -84,10 +85,11 @@ export type ReactPluginOptions = {
 };
 
 export type ReactRendererConfig = {
-	routerAdapter?: ReactRouterAdapter;
+	/** The options of the client router, which is off without them. */
+	router?: ClientRouterOptions;
 	mdxExtensions?: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
-	/** The public `hydratePages` plugin option. @default `true` with a `routerAdapter`, otherwise `false` */
+	/** The public `hydratePages` plugin option. @default true */
 	hydratePages?: boolean;
 	/**
 	 * How long server rendering waits for Suspense, in milliseconds.

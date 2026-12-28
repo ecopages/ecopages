@@ -37,10 +37,11 @@ Pick the MDX path that matches the owning runtime:
 | Runtime                   | Plugin                                                                |
 | ------------------------- | --------------------------------------------------------------------- |
 | React                     | `reactPlugin({ mdx: {} })`                                            |
+| Solid                     | `solidPlugin({ mdx: {} })`                                            |
 | Ecopages JSX              | `ecopagesJsxPlugin({ mdx: {} })`                                      |
 | Third-party (e.g. KitaJS) | `mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } })` |
 
-Standalone `mdxPlugin()` requires `compilerOptions.jsxImportSource`. With `react` or `@ecopages/jsx` it throws; configure `reactPlugin({ mdx })` or `ecopagesJsxPlugin({ mdx })` instead.
+Standalone `mdxPlugin()` requires `compilerOptions.jsxImportSource`. With `react`, `@ecopages/jsx`, or `@solidjs/web` / `solid-js` it throws; configure `reactPlugin({ mdx })`, `ecopagesJsxPlugin({ mdx })`, or `solidPlugin({ mdx })` instead.
 
 ## Ecopages JSX
 

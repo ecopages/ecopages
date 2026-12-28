@@ -21,6 +21,12 @@ import { solidPlugin } from '@ecopages/solid';
 export default defineConfig({ integrations: [solidPlugin()] });
 ```
 
+Pass `mdx: {}` (or remark/rehype/recma plugin options) to compile `.mdx` Pages and imported MDX modules with Solid 2:
+
+```ts
+export default defineConfig({ integrations: [solidPlugin({ mdx: {} })] });
+```
+
 Set Solid's JSX types in `tsconfig.json`:
 
 ```json

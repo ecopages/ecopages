@@ -25,15 +25,15 @@ For the page index, use [/llms.txt](/llms.txt). Follow its links to `/docs/<sect
 
 Default to **Ecopages JSX** (`ecopagesJsxPlugin()`, `.tsx`). Use **KitaJS** (`kitajsPlugin()`, `.kita.tsx`) when Pages should compile with `@kitajs/html`. Plain `.html` Pages are built into core: an app made only of HTML Pages registers no Integration.
 
-| Integration        | Owns                    | Notes                                                                                    |
-| ------------------ | ----------------------- | ---------------------------------------------------------------------------------------- |
-| **Ecopages JSX**   | `.tsx` Pages (default)  | Radiant on by default; optional MDX via `ecopagesJsxPlugin({ mdx: {} })`                 |
-| **React**          | React Pages and islands | Use `reactPlugin({ mdx: {} })` for React MDX                                             |
-| **Solid**          | Solid 2 Pages, islands  | `.tsx`; `solid-js` and `@solidjs/web` `~2.0.6`. Not Solid 1: `reference/integrations.md` |
-| **Lit**            | Web components, SSR     | Foreign-child ownership in the renderer                                                  |
-| **Standalone MDX** | Third-party JSX runtime | `mdxPlugin({ compilerOptions: { jsxImportSource } })` — not React or `@ecopages/jsx`     |
-| **KitaJS**         | `.kita.tsx` Pages       | `@kitajs/html`                                                                           |
-| **HTML Pages**     | `.html` Pages           | Built into core; no plugin, props, or Layout. See `reference/core.md`                    |
+| Integration        | Owns                    | Notes                                                                                                                                 |
+| ------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ecopages JSX**   | `.tsx` Pages (default)  | Radiant on by default; optional MDX via `ecopagesJsxPlugin({ mdx: {} })`                                                              |
+| **React**          | React Pages and islands | Use `reactPlugin({ mdx: {} })` for React MDX                                                                                          |
+| **Solid**          | Solid 2 Pages, islands  | `.tsx`, optional MDX via `solidPlugin({ mdx: {} })`; `solid-js` and `@solidjs/web` `~2.0.6`. Not Solid 1: `reference/integrations.md` |
+| **Lit**            | Web components, SSR     | Foreign-child ownership in the renderer                                                                                               |
+| **Standalone MDX** | Third-party JSX runtime | `mdxPlugin({ compilerOptions: { jsxImportSource } })` — not React, Solid, or `@ecopages/jsx`                                          |
+| **KitaJS**         | `.kita.tsx` Pages       | `@kitajs/html`                                                                                                                        |
+| **HTML Pages**     | `.html` Pages           | Built into core; no plugin, props, or Layout. See `reference/core.md`                                                                 |
 
 Do not treat Ecopages as a React-only framework.
 
@@ -55,7 +55,7 @@ Read only the modules relevant to the task. Each file is one level deep from thi
 
 1. Component dependencies and CSS imports are auto-discovered in `eco.*` modules (relative and aliased), including named `export { X } from` barrels. Browser scripts remain explicit in `dependencies.scripts`. Author one `eco.component()` per file, and declare `dependencies.components` explicitly for `export *` barrels or external packages. Combine Page-local relative assets with content entries using `mergePageDependencies()`.
 2. A route file under `src/pages` default-exports a literal `eco.page(...)` call (or is an HTML Page or MDX module). Handler-rendered views are `eco.page()` defaults the server entry imports; `src/views/` is a convention. Role is declared by name, never by folder: `.api`, `.server` and `.script` suffixes and a `_` prefix keep a file out of routing, and a layout is only what a Page passes as `eco.page({ layout })`.
-3. Match MDX to the owning integration: React MDX via `reactPlugin`, Ecopages JSX MDX via `ecopagesJsxPlugin`, standalone via `mdxPlugin` with explicit `jsxImportSource`.
+3. Match MDX to the owning integration: React MDX via `reactPlugin`, Solid MDX via `solidPlugin`, Ecopages JSX MDX via `ecopagesJsxPlugin`, standalone via `mdxPlugin` with explicit `jsxImportSource`.
 4. Register processors with factory functions: `lightningCssProcessorPlugin()`, `imageProcessorPlugin()`.
 5. Processor and Integration build plugins are `EcoBuildPlugin` objects returned from `plugins(app)`.
 6. Core owns plugin lifecycle ordering — see `reference/processors-and-plugins.md` before authoring custom plugins.

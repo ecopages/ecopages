@@ -1,12 +1,13 @@
 # @ecopages/mdx
 
-Standalone MDX integration for Ecopages third-party JSX runtimes (for example `@kitajs/html`). For React or Ecopages JSX MDX, use the owning integration plugin instead.
+Standalone MDX integration for Ecopages third-party JSX runtimes (for example `@kitajs/html`). For React, Solid, or Ecopages JSX MDX, use the owning integration plugin instead.
 
 ## Choose your MDX path
 
 | Runtime      | Plugin                                                       |
 | ------------ | ------------------------------------------------------------ |
 | React        | `reactPlugin({ mdx: {} })`                                   |
+| Solid        | `solidPlugin({ mdx: {} })`                                   |
 | Ecopages JSX | `ecopagesJsxPlugin({ mdx: {} })`                             |
 | Third-party  | `mdxPlugin({ compilerOptions: { jsxImportSource: '...' } })` |
 
@@ -35,7 +36,7 @@ export default defineConfig({
 });
 ```
 
-`compilerOptions.jsxImportSource` is **required**. `react` and `@ecopages/jsx` are rejected — use `reactPlugin` or `ecopagesJsxPlugin` for those runtimes.
+`compilerOptions.jsxImportSource` is **required**. `react`, `@ecopages/jsx`, and `@solidjs/web` / `solid-js` are rejected — use `reactPlugin`, `ecopagesJsxPlugin`, or `solidPlugin` for those runtimes.
 
 ## Types
 
@@ -43,12 +44,12 @@ export default defineConfig({
 import type { JsxImportSource, KnownJsxImportSource, StandaloneMdxCompilerOptions } from '@ecopages/mdx';
 ```
 
-`KnownJsxImportSource` is `'@kitajs/html' | 'react' | '@ecopages/jsx'`. `JsxImportSource` also accepts custom runtime strings.
+`KnownJsxImportSource` is `'@kitajs/html' | 'react' | '@ecopages/jsx' | '@solidjs/web'`. `JsxImportSource` also accepts custom runtime strings.
 
 Where `remarkPlugins`, `rehypePlugins`, and `recmaPlugins` go depends on the plugin:
 
 - Standalone `mdxPlugin()` takes them inside `compilerOptions`, next to `jsxImportSource`. It has no top-level plugin lists.
-- `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })` take them at the top level of `mdx`, next to `compilerOptions`, and do not accept them inside `compilerOptions`. Both use the shared `MdxCompilerOptionsInput` shape exported from `@ecopages/mdx/core/utils`.
+- `reactPlugin({ mdx })`, `solidPlugin({ mdx })`, and `ecopagesJsxPlugin({ mdx })` take them at the top level of `mdx`, next to `compilerOptions`, and do not accept them inside `compilerOptions`. All three use the shared `MdxCompilerOptionsInput` shape exported from `@ecopages/mdx/core/utils`.
 
 ## React MDX
 

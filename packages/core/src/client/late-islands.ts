@@ -1,4 +1,5 @@
 import { bindTrigger, type LoadTrigger } from '@ecopages/scripts-injector/triggers';
+import { registerIslandAdapter } from './island-lifecycle.ts';
 import { registerRerunScript } from './navigation-scripts/registry.ts';
 
 export type LateIslandsOptions = {
@@ -59,10 +60,17 @@ function namedEventsOf(trigger: LoadTrigger): string[] {
 const SUBMIT_LIMIT_MS = 10_000;
 
 /** Holds the submits made in `host` until `ready` settles, and then submits the forms again. */
-function holdSubmits(host: HTMLElement, ready: Promise<void>): void {
+function holdSubmits(host: HTMLElement, ready: Promise<void>, disposed: AbortSignal): void {
 	const holding = new AbortController();
-	const limit = new Promise<void>((resolve) => setTimeout(resolve, SUBMIT_LIMIT_MS));
-	const released = Promise.race([ready.catch(() => {}), limit]).then(() => holding.abort());
+	let timeout: ReturnType<typeof setTimeout>;
+	const limit = new Promise<void>((resolve) => {
+		timeout = setTimeout(resolve, SUBMIT_LIMIT_MS);
+		disposed.addEventListener('abort', () => resolve(), { once: true, signal: holding.signal });
+	});
+	const released = Promise.race([ready.catch(() => {}), limit]).then(() => {
+		clearTimeout(timeout);
+		holding.abort();
+	});
 	const hold = (event: SubmitEvent) => {
 		if (event.defaultPrevented) return;
 		event.preventDefault();
@@ -70,11 +78,19 @@ function holdSubmits(host: HTMLElement, ready: Promise<void>): void {
 		const form = event.target as HTMLFormElement;
 		const submitter = event.submitter as HTMLButtonElement | null;
 		void released.then(() => {
-			if (form.isConnected) form.requestSubmit(submitter?.form === form ? submitter : null);
+			if (!disposed.aborted && form.isConnected) form.requestSubmit(submitter?.form === form ? submitter : null);
 		});
 	};
 	host.addEventListener('submit', hold, { capture: true, signal: holding.signal });
 }
+
+type WaitingHost = {
+	isCurrent: () => boolean;
+	unbind?: () => void;
+	recording?: AbortController;
+	retry?: ReturnType<typeof setTimeout>;
+	loadingUrl?: string;
+};
 
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
@@ -91,141 +107,111 @@ export function startLateIslands({
 	recordWhileLoading,
 	onLoadFailed = () => {},
 	loadHydration,
-}: LateIslandsOptions): void {
-	const waiting = new Map<HTMLElement, () => void>();
-	const detached = new WeakSet<HTMLElement>();
+}: LateIslandsOptions): () => void {
+	const waiting = new Map<HTMLElement, WaitingHost>();
 	const readTrigger = (host: HTMLElement): LoadTrigger => JSON.parse(host.getAttribute(triggerAttribute) ?? '{}');
 
+	const restoreModule = (host: HTMLElement, url: string): void => {
+		host.removeAttribute(moduleAttribute);
+		host.setAttribute(lateModuleAttribute, url);
+	};
+
 	/**
-	 * Loads the code of a host and hydrates it.
-	 *
-	 * @remarks
-	 * The module URL leaves the host at once, so a navigation while the module loads does not bind the host again. It
-	 * comes back when loading fails, or when the host left the page before.
+	 * Takes the late module attribute while the Integration loads. Explicit teardown restores it so a later
+	 * mount can start again, and the original attempt cannot interfere.
 	 */
-	const hydrate = async (host: HTMLElement): Promise<void> => {
+	const start = async (host: HTMLElement, state: WaitingHost): Promise<void> => {
 		const url = host.getAttribute(lateModuleAttribute);
-		if (url === null || !host.isConnected) return;
+		if (url === null || !state.isCurrent()) return;
+		state.loadingUrl = url;
 		host.removeAttribute(lateModuleAttribute);
 		try {
 			const hydrateHost = await loadHydration();
-			if (!host.isConnected) {
-				host.setAttribute(lateModuleAttribute, url);
-				return;
-			}
+			if (!state.isCurrent()) return;
 			host.setAttribute(moduleAttribute, url);
 			await hydrateHost(host);
+			if (!state.isCurrent()) return;
+			state.loadingUrl = undefined;
+			waiting.delete(host);
 		} catch (error) {
-			host.removeAttribute(moduleAttribute);
-			host.setAttribute(lateModuleAttribute, url);
+			if (!state.isCurrent()) return;
+			state.loadingUrl = undefined;
+			restoreModule(host, url);
+			state.retry = setTimeout(() => {
+				onLoadFailed(host);
+				if (state.isCurrent()) bind(host, state, RETRY);
+			}, 0);
 			throw error;
 		}
 	};
 
-	const start = async (host: HTMLElement): Promise<void> => {
-		waiting.delete(host);
-		try {
-			await hydrate(host);
-		} catch (error) {
-			setTimeout(bindAgain, 0, host);
-			throw error;
-		}
+	const bind = (
+		host: HTMLElement,
+		state: WaitingHost,
+		trigger: LoadTrigger,
+		run = () => start(host, state),
+	): void => {
+		state.unbind = bindTrigger(host, trigger, run);
 	};
 
-	const bind = (host: HTMLElement, trigger: LoadTrigger, run = () => start(host)): void => {
-		waiting.set(host, bindTrigger(host, trigger, run));
-	};
-
-	/**
-	 * Starts a host the visitor used before its trigger was bound.
-	 *
-	 * @remarks
-	 * The trigger gets the same promise, so it holds clicks until the host is ready, and it logs a failed load.
-	 */
-	const bindNow = (host: HTMLElement): void => {
-		bind(host, WHILE_LOADING, () => started);
-		const started = start(host);
-		started.catch(() => {});
-	};
-
-	/** Starts a used host the Integration goes on recording. */
-	const startRecorded = (host: HTMLElement, record: NonNullable<typeof recordWhileLoading>): void => {
-		const loading = new AbortController();
-		record(host, namedEventsOf(readTrigger(host)), loading.signal);
-		const started = start(host).finally(() => loading.abort());
-		holdSubmits(host, started);
+	/** Keeps recording the visitor's early clicks and other trigger events until hydration is ready. */
+	const startRecorded = (host: HTMLElement, state: WaitingHost, record: NonNullable<typeof recordWhileLoading>) => {
+		const recording = (state.recording = new AbortController());
+		record(host, namedEventsOf(readTrigger(host)), recording.signal);
+		const disposed = new AbortController();
+		state.unbind = () => disposed.abort();
+		const started = start(host, state).finally(() => recording.abort());
+		holdSubmits(host, started, disposed.signal);
 		started.catch((error) => console.error('[ecopages] An island failed to start:', error));
 	};
 
-	/**
-	 * Lets the next click try a host whose code failed to load.
-	 *
-	 * @remarks
-	 * It runs in a task of its own, after the events held for the host are replayed: a replayed click would start it
-	 * again at once, and again after each failure.
-	 */
-	const bindAgain = (host: HTMLElement): void => {
-		onLoadFailed(host);
-		if (host.isConnected && host.hasAttribute(lateModuleAttribute) && !waiting.has(host)) bind(host, RETRY);
-	};
-
-	const selector = `[${lateModuleAttribute}]`;
-	const bindWaitingHost = (host: HTMLElement): void => {
-		if (!host.isConnected || waiting.has(host)) return;
-		detached.delete(host);
-		if (!wasUsed(host)) bind(host, readTrigger(host));
-		else if (recordWhileLoading) startRecorded(host, recordWhileLoading);
-		else bindNow(host);
-	};
-
-	/**
-	 * Releases triggers for detached hosts and binds them again if the same hosts are reinserted.
-	 *
-	 * @remarks
-	 * Weakly track detached hosts so dropping a host releases it and adding it again restores its trigger.
-	 */
-	const observer = new MutationObserver((mutations) => {
-		if (mutations.some(({ removedNodes }) => removedNodes.length > 0)) {
-			for (const [host, unbind] of waiting) {
-				if (host.isConnected) continue;
-				unbind();
-				waiting.delete(host);
-				detached.add(host);
-			}
-		}
-		for (const { addedNodes } of mutations) {
-			for (const node of addedNodes) {
-				if (!(node instanceof Element) || !node.isConnected) continue;
-				if (node instanceof HTMLElement && node.matches(selector) && detached.has(node)) bindWaitingHost(node);
-				for (const host of node.querySelectorAll<HTMLElement>(selector)) {
-					if (detached.has(host)) bindWaitingHost(host);
+	const adapter = registerIslandAdapter({
+		selector: `[${lateModuleAttribute}]`,
+		async mount(hosts, isCurrent) {
+			for (const host of hosts) {
+				const state: WaitingHost = { isCurrent: () => isCurrent(host) };
+				waiting.set(host, state);
+				if (!wasUsed(host)) bind(host, state, readTrigger(host));
+				else if (recordWhileLoading) startRecorded(host, state, recordWhileLoading);
+				else {
+					bind(host, state, WHILE_LOADING, () => started);
+					const started = start(host, state);
+					started.catch(() => {});
 				}
 			}
-		}
+		},
+		unmount(host) {
+			const state = waiting.get(host);
+			if (!state) return;
+			waiting.delete(host);
+			state.unbind?.();
+			state.recording?.abort();
+			clearTimeout(state.retry);
+			if (state.loadingUrl !== undefined) restoreModule(host, state.loadingUrl);
+		},
 	});
 
-	/**
-	 * Binds the trigger of each host that waits.
-	 *
-	 * @remarks
-	 * A host bound before is bound again: a navigation can keep it and replace what is inside, which `on:visible`
-	 * watches.
-	 */
-	const bindHosts = (): void => {
-		for (const [host, unbind] of waiting) {
-			unbind();
-			waiting.delete(host);
+	const mount = () => {
+		void adapter.mount().catch((error) => console.error('[ecopages] An island trigger failed to bind:', error));
+	};
+
+	/** A navigation can keep a waiting host and replace the child its visibility trigger observes. */
+	const rerun = () => {
+		for (const [host, state] of waiting) {
+			if (!host.isConnected || state.loadingUrl !== undefined || !host.hasAttribute(lateModuleAttribute))
+				continue;
+			state.unbind?.();
+			bind(host, state, readTrigger(host));
 		}
-		document.querySelectorAll<HTMLElement>(selector).forEach(bindWaitingHost);
+		mount();
 	};
 
-	const startObserving = (): void => {
-		bindHosts();
-		observer.observe(document.documentElement, { childList: true, subtree: true });
+	const unregister = registerRerunScript(scriptId, rerun);
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
+	else mount();
+	return () => {
+		document.removeEventListener('DOMContentLoaded', mount);
+		unregister();
+		adapter.dispose();
 	};
-
-	registerRerunScript(scriptId, bindHosts);
-	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', startObserving, { once: true });
-	} else startObserving();
 }

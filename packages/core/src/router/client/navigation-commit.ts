@@ -7,6 +7,7 @@ import {
 	type NavigationHeadUpdate,
 } from './navigation-head.ts';
 import { runNavigationViewTransition } from './navigation-view-transition.ts';
+import { deferAutomaticIslandMounts } from '../../client/island-lifecycle.ts';
 import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 export type NavigationCommitPipelineResult = 'committed' | 'stale' | 'reload-requested';
@@ -100,17 +101,24 @@ export async function commitNavigationPage(
 				}
 				input.beforeCommit?.();
 				if (input.isStale()) return false;
-				input.releaseOutgoingPage?.();
-				preparedHeadUpdate.commit();
-				const swapped = await input.swap(preparedHeadUpdate);
-				if (swapped === false || input.isStale()) return false;
-				await input.onSwapped?.();
-				if (input.isStale()) return false;
-				activatePreparedNavigationScripts(
-					preparedHeadUpdate,
-					input.persistAttribute ?? ECO_PERSIST_ATTRIBUTE,
-					input.includeBodyScripts ?? true,
-				);
+				const resumeIslands = deferAutomaticIslandMounts();
+				let scripts: Promise<void> | undefined;
+				try {
+					input.releaseOutgoingPage?.();
+					preparedHeadUpdate.commit();
+					const swapped = await input.swap(preparedHeadUpdate);
+					if (swapped === false || input.isStale()) return false;
+					await input.onSwapped?.();
+					if (input.isStale()) return false;
+					scripts = activatePreparedNavigationScripts(
+						preparedHeadUpdate,
+						input.persistAttribute ?? ECO_PERSIST_ATTRIBUTE,
+						input.includeBodyScripts ?? true,
+					);
+				} finally {
+					if (scripts) void scripts.then(resumeIslands, resumeIslands);
+					else resumeIslands();
+				}
 				await input.afterSwap?.();
 				if (input.isStale()) return false;
 				committed = true;

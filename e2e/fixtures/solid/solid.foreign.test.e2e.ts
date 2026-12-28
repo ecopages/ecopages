@@ -24,6 +24,37 @@ test.describe('Solid beside other Integrations', () => {
 		expect(reports).toEqual([]);
 	});
 
+	for (const [owner, child] of [
+		['react', 'solid'],
+		['solid', 'react'],
+	] as const) {
+		test(`keeps a ${child} island interactive when its ${owner} owner detaches and reinserts it`, async ({
+			page,
+		}) => {
+			const reports = collectReports(page);
+			await page.goto('/island-lifecycle/');
+			await hydrated(page);
+			await reactHydrated(page);
+			const ownedCounter = page.getByTestId(`nested-${child}`);
+			const ownerContent = page.getByTestId(`${owner}-owner`);
+			const toggle = ownerContent.getByRole('button', { name: /Toggle/ });
+			const childHost = await ownerContent.locator(`[data-eco-island-integration="${child}"]`).elementHandle();
+
+			await expectCounter(page, `nested-${child}`, 0);
+			await toggle.click();
+			await expect(ownedCounter).toHaveCount(0);
+			expect(await childHost.evaluate((host) => host.hasAttribute('data-eco-hydrated'))).toBe(true);
+			await toggle.click();
+			await expect(ownedCounter).toHaveText(`nested-${child}: 1`);
+			await expectCounter(page, `nested-${child}`, 1);
+
+			await toggle.click();
+			await ownerContent.evaluate((content) => content.closest('[data-eco-island]')?.remove());
+			await expect.poll(() => childHost.evaluate((host) => host.hasAttribute('data-eco-hydrated'))).toBe(false);
+			expect(reports).toEqual([]);
+		});
+	}
+
 	test('hydrates the other islands while one module does not arrive', async ({ page, request }) => {
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));

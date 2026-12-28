@@ -10,8 +10,10 @@ import { type LateIslandsOptions, startLateIslands } from './late-islands.ts';
 
 const LATE = 'data-late';
 const READY = 'data-ready';
+const stops: (() => void)[] = [];
 
 afterEach(() => {
+	for (const stop of stops.splice(0)) stop();
 	document.body.replaceChildren();
 	vi.restoreAllMocks();
 });
@@ -22,6 +24,7 @@ let started = 0;
 function start(
 	trigger: object,
 	options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'recordWhileLoading' | 'onLoadFailed'>,
+	parent = document.body,
 ) {
 	const host = document.createElement('div');
 	host.setAttribute(LATE, '/island.js');
@@ -30,14 +33,16 @@ function start(
 	const onClick = vi.fn();
 	button.addEventListener('click', onClick);
 	host.append(button);
-	document.body.append(host);
-	startLateIslands({
-		scriptId: `late-islands-${++started}`,
-		lateModuleAttribute: LATE,
-		triggerAttribute: 'data-trigger',
-		moduleAttribute: READY,
-		...options,
-	});
+	parent.append(host);
+	stops.push(
+		startLateIslands({
+			scriptId: `late-islands-${++started}`,
+			lateModuleAttribute: LATE,
+			triggerAttribute: 'data-trigger',
+			moduleAttribute: READY,
+			...options,
+		}),
+	);
 	return { host, button, onClick };
 }
 
@@ -45,12 +50,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 it('keeps a waiting lazy island interactive after its parent hides and shows it again', async () => {
 	const hydrateHost = vi.fn(async () => {});
-	const { host, button } = start({ 'on:interaction': 'click' }, { loadHydration: async () => hydrateHost });
 	const owner = document.createElement('section');
 	owner.setAttribute('data-eco-island', '');
 	document.body.append(owner);
-	owner.append(host);
-	await Promise.resolve();
+	const { host, button } = start({ 'on:interaction': 'click' }, { loadHydration: async () => hydrateHost }, owner);
 
 	host.remove();
 	await Promise.resolve();

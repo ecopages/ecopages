@@ -2,9 +2,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderRootElement } from '../root-element.ts';
 import { hydrateRoots, LATE_ROOT_LIMIT_MS } from './hydrate-roots.ts';
 
+const stops: (() => void)[] = [];
+
 beforeEach(() => void vi.useFakeTimers());
 
 afterEach(() => {
+	for (const stop of stops.splice(0)) stop();
 	vi.useRealTimers();
 	document.body.replaceChildren();
 });
@@ -20,7 +23,7 @@ function start(names: readonly string[]) {
 		.join('');
 	const modules = new Map(names.map((name) => [name, Promise.withResolvers<unknown>()]));
 	const hydrated: string[] = [];
-	hydrateRoots({
+	const hydrate = hydrateRoots({
 		scriptId: `test-${names.join('-')}`,
 		framework: 'Test',
 		importModule: (moduleUrl) => modules.get(moduleUrl)!.promise,
@@ -29,6 +32,7 @@ function start(names: readonly string[]) {
 			return () => {};
 		},
 	});
+	stops.push(hydrate.dispose);
 	const arrive = async (name: string) => {
 		const component = Object.assign(() => {}, { config: { identity: { id: name } } });
 		modules.get(name)!.resolve({ component });

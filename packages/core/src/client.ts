@@ -1,3 +1,4 @@
+export { mountIslands, unmountIslands } from './client/island-lifecycle.ts';
 export { setActivePageModule } from './client/active-page-module.ts';
 export { getBasePath, getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { toPagePath } from './utils/page-format.ts';

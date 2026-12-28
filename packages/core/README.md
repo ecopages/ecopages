@@ -242,6 +242,8 @@ Use `@ecopages/core/build` for build adapters and build plugins. Use `@ecopages/
 
 Use `@ecopages/core/client` for browser navigation and client runtime helpers, and `@ecopages/core/dev-client` for HMR handlers, build errors and a custom Dev Toolbar (`defineDevTool`).
 
+React and Solid Island Hosts mount when a DOM swap inserts them. Import `mountIslands` and `unmountIslands` from `@ecopages/core/client` to manage a subtree at an explicit point in your swap.
+
 ### Runtime-Loaded Entries
 
 `@ecopages/core/config/write-types`, `@ecopages/core/global-injector-bootstrap`, `@ecopages/core/hmr/client/hmr-runtime`, `@ecopages/core/html-pages/serve`, `@ecopages/core/serve`, `@ecopages/core/server-graph` and `@ecopages/core/view-reference` are exported because Ecopages loads them by path. `@ecopages/core/cli` holds what the `ecopages` CLI reads before it starts the app, so the CLI starts without loading the bundler. They are internal and can change in any release. App authors import the view file, not the `view-reference` subpath.

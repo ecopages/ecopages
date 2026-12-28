@@ -63,8 +63,9 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 
 - `reopenHydration` clears the mark before each root.
 - `forgetHydrationData` drops a root's server data by its render id once hydration ends, since the next document uses the same ids.
-- The roots hydrate in one task, once the last module arrived, or two seconds after the first; a later root hydrates when its module arrives.
+- The Island Host lifecycle coordinator passes inserted roots as a batch, including Page roots. The roots hydrate in one task, once the last module arrives, or two seconds after the first. A later root hydrates when its module arrives.
 - Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own. Roots with a trigger are bound before that, and keep theirs ([Declared islands](#declared-islands)).
+- Removing a top-level root disposes it and any nested Island Hosts, including hosts the root detached earlier. A nested root stays mounted while its owner temporarily removes it.
 - A client navigation brings roots after Solid stopped recording. Right after the swap, `recordNewRoots` has it record again when one of them is not hydrated yet, with Solid's own set of hydrated elements.
 
 ## Components of lazy

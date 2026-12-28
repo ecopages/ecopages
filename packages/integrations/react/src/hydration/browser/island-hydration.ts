@@ -8,7 +8,7 @@
  */
 
 import { registerRerunScript } from '@ecopages/core/client';
-import { replayEarlyEvents, takeEarlyEvents } from '@ecopages/core/internal/client';
+import { registerIslandAdapter, replayEarlyEvents, takeEarlyEvents } from '@ecopages/core/internal/client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -160,43 +160,17 @@ function readProps(target: HTMLElement): Record<string, unknown> {
 	}
 }
 
-/**
- * Unmounts a disconnected island and removes only its matching registry entry.
- *
- * @remarks
- * Connectivity is checked by the observer callback, after the mutation batch,
- * so moving a host within the document does not release its React root.
- * A host that leaves before it hydrated never gets ready, so whoever waits for it, such as the recorder of early
- * events, is let go here.
- */
+/** Releases the root and anyone still waiting for its first commit. */
 function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime): void {
-	if (target.isConnected) return;
 	const record = runtimeState.hosts.get(target);
-	if (!record) return;
 	runtimeState.hosts.delete(target);
 	target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
-	record.root.unmount();
 	takeEarlyEvents(target);
-	record.markReady();
-}
-
-/**
- * Installs the one document observer shared by all islands on the page.
- * The observer releases roots for removed hosts and their descendants.
- */
-function ensureObserver(runtimeState: IslandHydrationRuntime): void {
-	if (runtimeState.observer || !document.documentElement) return;
-	runtimeState.observer = new MutationObserver((mutations) => {
-		for (const mutation of mutations) {
-			for (const node of mutation.removedNodes) {
-				if (!(node instanceof HTMLElement)) continue;
-				releaseIsland(node, runtimeState);
-				for (const target of node.querySelectorAll<HTMLElement>('[data-eco-island]'))
-					releaseIsland(target, runtimeState);
-			}
-		}
-	});
-	runtimeState.observer.observe(document.documentElement, { childList: true, subtree: true });
+	try {
+		record?.root.unmount();
+	} finally {
+		record?.markReady();
+	}
 }
 
 /**
@@ -252,17 +226,6 @@ export function hydrateTarget(
 	runtimeState.hosts.set(target, { root, hydrated: false, ready, earlyEvents: [], markReady, restoreTriggers });
 }
 
-/** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
-function collectPendingHosts(runtimeState: IslandHydrationRuntime): Map<string, HTMLElement[]> {
-	const byModule = new Map<string, HTMLElement[]>();
-	for (const host of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
-		if (runtimeState.hosts.has(host)) continue;
-		const url = getModuleUrl(host);
-		byModule.set(url, [...(byModule.get(url) ?? []), host]);
-	}
-	return byModule;
-}
-
 /**
  * Imports the module that `hosts` name and hydrates them together.
  *
@@ -274,13 +237,14 @@ async function hydrateHostsOfModule(
 	moduleUrl: string,
 	hosts: readonly HTMLElement[],
 	options: IslandHydrationOptions,
+	isCurrent: (host: HTMLElement) => boolean,
 ): Promise<void> {
 	const { hmr } = options.runtimeState;
-	const isShown = () => hosts.some((host) => host.isConnected);
+	const isShown = () => hosts.some(isCurrent);
 	const module = await (hmr ? hmr.importModule(options, moduleUrl, isShown) : options.importModule(moduleUrl));
 	if (!isShown()) return;
 	for (const host of hosts) {
-		if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
+		if (!isCurrent(host) || options.runtimeState.hosts.has(host)) continue;
 		const key = getComponentKey(host);
 		const component = options.runtimeState.islandComponents[key] ?? resolveComponent(module, getComponentRef(host));
 		if (!component) continue;
@@ -289,25 +253,39 @@ async function hydrateHostsOfModule(
 	}
 }
 
-/**
- * Hydrates every pending host in the document, importing each module they name once.
- *
- * @remarks
- * A rerun after navigation hydrates only the hosts that arrived. Nothing answers the events on a host whose module
- * failed, so they are not recorded any more.
- */
-export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
-	ensureObserver(options.runtimeState);
-	const pending = [...collectPendingHosts(options.runtimeState)];
-	await Promise.all(
-		pending.map(async ([moduleUrl, hosts]) => {
-			try {
-				await hydrateHostsOfModule(moduleUrl, hosts, options);
-			} finally {
-				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) takeEarlyEvents(host);
+function registerReactIslands(options: IslandHydrationOptions, waitForCommit = false) {
+	return registerIslandAdapter({
+		selector: `[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`,
+		async mount(hosts, isCurrent) {
+			const byModule = new Map<string, HTMLElement[]>();
+			for (const host of hosts) {
+				if (options.runtimeState.hosts.has(host)) continue;
+				const url = getModuleUrl(host);
+				const group = byModule.get(url);
+				if (group) group.push(host);
+				else byModule.set(url, [host]);
 			}
-		}),
-	);
+			await Promise.all(
+				Array.from(byModule, async ([moduleUrl, group]) => {
+					try {
+						await hydrateHostsOfModule(moduleUrl, group, options, isCurrent);
+						if (waitForCommit)
+							await Promise.all(group.map((host) => options.runtimeState.hosts.get(host)?.ready));
+					} finally {
+						for (const host of group) {
+							if (isCurrent(host) && !options.runtimeState.hosts.has(host)) takeEarlyEvents(host);
+						}
+					}
+				}),
+			);
+		},
+		unmount: (host) => releaseIsland(host, options.runtimeState),
+	});
+}
+
+/** Hydrates the pending React Island Hosts, importing each module they name once. */
+export function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
+	return (options.runtimeState.islands ??= registerReactIslands(options)).mount();
 }
 
 /** Hydrates one host that has its module URL now, whatever the others do, and settles when it can take events. */
@@ -324,8 +302,10 @@ export function bootIslands(options: IslandBootstrapOptions): HydrateIslandHost 
 		importModule: options.importModule ?? ((url) => import(/* @vite-ignore */ url)),
 		runtimeState: getIslandHydrationRuntime(),
 	};
+	hydration.runtimeState.islands?.dispose();
+	const islands = (hydration.runtimeState.islands = registerReactIslands(hydration, true));
 	const hydrate = () => {
-		hydrateIslandHosts(hydration).catch((error) => console.error('[ecopages] Island hydration failed:', error));
+		islands.mount().catch((error) => console.error('[ecopages] Island hydration failed:', error));
 	};
 	registerRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID, hydrate);
 	if (document.readyState === 'loading') {
@@ -334,8 +314,6 @@ export function bootIslands(options: IslandBootstrapOptions): HydrateIslandHost 
 		hydrate();
 	}
 	return async (host) => {
-		ensureObserver(hydration.runtimeState);
-		await hydrateHostsOfModule(getModuleUrl(host), [host], hydration);
-		await hydration.runtimeState.hosts.get(host)?.ready;
+		await islands.mountHost(host);
 	};
 }

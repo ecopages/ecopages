@@ -56,11 +56,12 @@ beforeAll(async () => {
 	const navigation = writeScript(
 		'navigation.script.ts',
 		`
-		import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+		import { applyPartial, getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
 		import { getHmrUpdateBatch, isHmrConnected, registerHmrHandler, subscribeToBuildErrors } from '@ecopages/core/dev-client';
 		console.log(
 			getEcoNavigationRuntime(),
 			getRegisteredRerunScript('fixture'),
+			applyPartial,
 			isHmrConnected(),
 			subscribeToBuildErrors(() => undefined),
 			registerHmrHandler('/fixture.js', () => undefined),
@@ -71,8 +72,8 @@ beforeAll(async () => {
 	const lazy = writeScript(
 		'lazy.script.ts',
 		`
-		import { getRegisteredRerunScript } from '@ecopages/core/client';
-		console.log(getRegisteredRerunScript('lazy'));
+		import { applyPartial, getRegisteredRerunScript } from '@ecopages/core/client';
+		console.log(getRegisteredRerunScript('lazy'), applyPartial);
 	`,
 	);
 

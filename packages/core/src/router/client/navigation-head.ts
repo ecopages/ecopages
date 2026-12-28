@@ -592,8 +592,8 @@ export function activatePreparedNavigationScripts(
 	update: NavigationHeadUpdate,
 	persistAttribute: string = ECO_PERSIST_ATTRIBUTE,
 	includeBodyScripts = true,
-): void {
-	startNavigationScriptQueue(
+): Promise<void> {
+	return startNavigationScriptQueue(
 		{ head: update.scriptActivations, rerun: update.rerunScriptActivations },
 		{ persistAttribute, includeBodyScripts },
 	);

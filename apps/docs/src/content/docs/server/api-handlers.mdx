@@ -104,7 +104,7 @@ The `ApiHandlerContext` contains:
 	- Methods like `json()`, `text()`, `formData()` to parse the request body.
 - `params`: Route parameters parsed from the path (e.g., `:id` in `/api/users/:id`).
 - `response`: Builds a `Response` in chained calls; see [Building a response](#building-a-response).
-- `render(view, props?, options?)`, `renderPartial(view, props, options?)`: Render an `eco.page` view with or without its Layout. See [Rendering Views](/docs/server/explicit-routing#rendering-views).
+- `render(view, props?, options?)` and `renderPartial(view, props, options?)` return HTML responses. `renderPartialData(view, props)` gives the fragment and asset URLs to a custom response. [Rendering Views](/docs/server/explicit-routing#rendering-views)
 - `json(data, options?)`, `html(content, options?)`: Return a response in one call; `options` takes `status` and `headers`.
 - `locals`: What the route's middleware provided, typed from its `middleware` list.
 - `nonce`: The CSP nonce of the request, which middleware sets. See [Content Security Policy](/docs/core/streaming#content-security-policy).

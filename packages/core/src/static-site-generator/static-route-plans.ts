@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
-import { getServerGraphIslandPaths, getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
+import { getServerGraphPartials, getServerGraphViewPaths } from '../build/server/server-modules-manifest.ts';
 import type { PlannedRouteInstance } from '../route-renderer/orchestration/integration-renderer.ts';
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import type { StaticGenerationRoute } from '../router/server/route-registry.ts';
@@ -77,7 +77,8 @@ function reportRoutePlanFailure(
  * @remarks
  * With production browser-graph prebuild on, it plans each exported Page, each Dynamic Page entry, each dynamic route
  * template no entry expands, each view the server graph imports and each explicit static route entry, and returns
- * the preparations static export reuses. Otherwise it only resolves the Integrations' dependencies and plans nothing.
+ * the preparations static export reuses. An imported view is planned as a partial too, since a handler can render it
+ * either way, and a partial has no Page root to hydrate the islands inside it. Otherwise it only resolves the Integrations' dependencies and plans nothing.
  */
 export async function planStaticExportRoutes(
 	appConfig: EcoPagesAppConfig,
@@ -107,13 +108,17 @@ export async function planStaticExportRoutes(
 	const dynamicRouteTemplates = (input.router.templateRoutes ?? [])
 		.filter((route) => route.kind !== 'exact' && route.role === 'page' && !expandedRouteFiles.has(route.filePath))
 		.map((route) => ({ routeFile: route.filePath, skipPropsHook: true, isRouteTemplate: true }));
-	const importedViews = getServerGraphViewPaths(appConfig).map((routeFile) => ({
+	const viewFiles = getServerGraphViewPaths(appConfig);
+	const importedViews = viewFiles.map((routeFile) => ({
 		routeFile,
 		skipPropsHook: true,
 		isRouteTemplate: true,
 		isView: true,
 	}));
-	const importedIslands = getServerGraphIslandPaths(appConfig);
+	const partialExports = new Map([
+		...getServerGraphPartials(appConfig),
+		...viewFiles.map((file): [string, string[]] => [file, ['default']]),
+	]);
 	const exportedRouteKeys = new Set(
 		input.routes.map((route) =>
 			getPlannedRouteKey({ routeFile: route.templateRoute.filePath, params: route.params }),
@@ -139,7 +144,7 @@ export async function planStaticExportRoutes(
 		],
 		input.routeRendererFactory,
 		{
-			islandFiles: importedIslands,
+			partialExports,
 			onRouteFailure: (routeInstance, error) =>
 				reportRoutePlanFailure(appConfig, routeInstance, error, {
 					exportedRouteKeys,

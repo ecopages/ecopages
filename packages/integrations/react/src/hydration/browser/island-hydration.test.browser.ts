@@ -34,14 +34,15 @@ it('hydrates one host while the module of a neighbour is slow and that of anothe
 		return url === '/slow.js' ? new Promise<never>(() => {}) : island;
 	});
 	const hydrateIslandHost = bootIslands({ runtime, importModule });
-	addHost('/failing.js');
-	addHost('/slow.js');
+	const failing = addHost('/failing.js');
+	const slow = addHost('/slow.js');
 	const host = addHost('/island.js');
 
 	await hydrateIslandHost(host);
 
 	expect(host.getAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe('true');
-	expect(importModule.mock.calls).toEqual([['/island.js']]);
+	expect(failing.hasAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe(false);
+	expect(slow.hasAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe(false);
 });
 
 it('lets go of an island that leaves the page while it waits for data', async () => {

@@ -24,6 +24,95 @@ test.describe('Solid beside other Integrations', () => {
 		expect(reports).toEqual([]);
 	});
 
+	for (const [owner, child] of [
+		['react', 'solid'],
+		['solid', 'react'],
+	] as const) {
+		test(`keeps a ${child} island interactive when its ${owner} owner detaches and reinserts it`, async ({
+			page,
+		}) => {
+			const reports = collectReports(page);
+			await page.goto('/island-lifecycle/');
+			await hydrated(page);
+			await reactHydrated(page);
+			const ownedCounter = page.getByTestId(`nested-${child}`);
+			const ownerContent = page.getByTestId(`${owner}-owner`);
+			const toggle = ownerContent.getByRole('button', { name: /Toggle/ });
+			const childHost = await ownerContent.locator(`[data-eco-island-integration="${child}"]`).elementHandle();
+
+			await expectCounter(page, `nested-${child}`, 0);
+			await toggle.click();
+			await expect(ownedCounter).toHaveCount(0);
+			expect(await childHost.evaluate((host) => host.hasAttribute('data-eco-hydrated'))).toBe(true);
+			await toggle.click();
+			await expect(ownedCounter).toHaveText(`nested-${child}: 1`);
+			await expectCounter(page, `nested-${child}`, 1);
+
+			await toggle.click();
+			await ownerContent.evaluate((content) => content.closest('[data-eco-island]')?.remove());
+			await expect.poll(() => childHost.evaluate((host) => host.hasAttribute('data-eco-hydrated'))).toBe(false);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('loads React partial CSS before insertion and retains one stylesheet on repeat swaps', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/partial-delivery/');
+		await page.evaluate(() => {
+			const root = document.querySelector('[data-testid=partial-target]')!;
+			new MutationObserver(() => {
+				const counter = root.querySelector('[data-testid=partial-react-counter]');
+				if (counter && !root.getAttribute('data-insert-color'))
+					root.setAttribute('data-insert-color', getComputedStyle(counter).color);
+			}).observe(root, { childList: true });
+		});
+		const trigger = page.getByRole('button', { name: 'Load React' });
+		const target = page.getByTestId('partial-target');
+		const counter = page.getByTestId('partial-react-counter');
+		const before = await page.locator('head link[rel=stylesheet]').count();
+
+		await trigger.click();
+		await expect(target).toHaveAttribute('data-insert-color', 'rgb(12, 34, 56)');
+		await expect(target).toHaveAttribute('data-loaded-partial', '/partial-delivery/react');
+		await counter.click();
+		await expect(counter).toHaveText('React partial: 1');
+		await expect(page.locator('head link[rel=stylesheet]')).toHaveCount(before + 1);
+		await trigger.click();
+		await expect(counter).toHaveText('React partial: 0');
+		await expect(page.locator('head link[rel=stylesheet]')).toHaveCount(before + 1);
+		expect(reports).toEqual([]);
+	});
+
+	test('hydrates a structured Solid partial and its lazy module on a Page without the Solid recorder', async ({
+		page,
+	}) => {
+		const reports = collectReports(page);
+		await page.goto('/partial-delivery/');
+		expect(await page.evaluate(() => '_$HY' in window)).toBe(false);
+
+		await page.getByRole('button', { name: 'Load Solid' }).click();
+		const target = page.getByTestId('partial-target');
+		await expect(target).toHaveAttribute('data-loaded-partial', '/partial-delivery/solid');
+		await expect(target.locator('script[data-eco-partial-hydration]')).toHaveCount(1);
+		await expectCounter(page, 'partial-solid-counter', 0);
+		expect(reports).toEqual([]);
+	});
+
+	test('hydrates a Lit partial in its declarative shadow root', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/partial-delivery/');
+		expect(await page.evaluate(() => customElements.get('lit-counter'))).toBeUndefined();
+
+		await page.getByRole('button', { name: 'Load Lit' }).click();
+		const target = page.getByTestId('partial-target');
+		await expect(target).toHaveAttribute('data-loaded-partial', '/partial-delivery/lit');
+		expect(
+			await target.locator('lit-counter').evaluate((host) => host.shadowRoot?.querySelector('button') !== null),
+		).toBe(true);
+		await expectCounter(page, 'partial-lit-counter', 0);
+		expect(reports).toEqual([]);
+	});
+
 	test('hydrates the other islands while one module does not arrive', async ({ page, request }) => {
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));

@@ -33,7 +33,7 @@ Each `AppRuntime` has one `AppModuleLoader`, at `requireAppRuntime(appConfig).mo
 
 ## Production
 
-The loader looks the source key up in `dist/server/server-modules.json` and imports the emitted file. A missing entry is an error that names the source and asks for `ecopages build`.
+The loader looks the source key up in `dist/server/server-modules.json` and imports the emitted file. A missing entry is an error that names the source and asks for `ecopages build`. Version 4 of the map also records Component export names for partial asset planning. A start on an older map asks for a rebuild.
 
 - **It resolves no source path when it has a key.** A view of a linked package loads even when that package's folder is gone.
 - **The emitted file must stay in the build output.** `ProductionBundle.resolve()` checks this once per module, as the start check did ([Ledger and start](/dev/ledger-and-start#one-bundle-checked-before-it-runs)).

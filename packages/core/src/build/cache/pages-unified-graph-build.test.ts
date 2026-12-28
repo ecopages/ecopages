@@ -530,7 +530,7 @@ describe('production server-module graph', () => {
 		assert.match(refSource, /createViewReference\("src\/pages\/_snippet\.html", "html-pages"\)/u);
 	});
 
-	it('records declared island components reachable from app.ts or Endpoints and omits non-island components', async () => {
+	it('records exported Components reachable from app.ts or Endpoints', async () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
 		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
@@ -563,13 +563,21 @@ describe('production server-module graph', () => {
 			serverEntry: { entryPath: path.join(appDir, 'graph-app.ts') },
 		});
 
-		assert.deepEqual(manifest.islands, ['src/components/app-island.ts', 'src/components/endpoint-island.ts']);
+		assert.deepEqual(manifest.partials, {
+			'src/components/app-island.ts': ['AppIsland'],
+			'src/components/endpoint-island.ts': ['EndpointIsland'],
+			'src/components/plain-card.ts': ['PlainCard'],
+		});
 		assert.ok(manifest.modules['src/components/app-island.ts']);
 		assert.ok(manifest.modules['src/components/endpoint-island.ts']);
 		const written = JSON.parse(readFileSync(path.join(manifest.outdir, 'server-modules.json'), 'utf8')) as {
-			islands?: string[];
+			partials?: Record<string, string[]>;
 		};
-		assert.deepEqual(written.islands, ['src/components/app-island.ts', 'src/components/endpoint-island.ts']);
+		assert.deepEqual(written.partials, {
+			'src/components/app-island.ts': ['AppIsland'],
+			'src/components/endpoint-island.ts': ['EndpointIsland'],
+			'src/components/plain-card.ts': ['PlainCard'],
+		});
 	});
 
 	it('lists the views the server entry graph imports, and none of its plain modules, without emitting', async () => {

@@ -812,9 +812,9 @@ describe('a CSP nonce', () => {
 	});
 
 	it.each([
-		['full', false, ['abc123']],
-		['partial', true, []],
-	])('reaches a %s view, whatever its cache', async (_kind, partial, scripts) => {
+		['full', false],
+		['partial', true],
+	])('reaches a %s view and its assets, whatever its cache', async (_kind, partial) => {
 		const view = page(({ nonce }) => `<b>${nonce}</b>`, { cache: 'static', stream: undefined });
 		const renderer = createStreamingApp({ globalAssets: [inlineAsset] }).renderer();
 
@@ -826,7 +826,8 @@ describe('a CSP nonce', () => {
 		const html = await response.text();
 
 		expect(html).toContain('<b>abc123</b>');
-		expect(scriptNonces(html)).toEqual(scripts);
+		expect(scriptNonces(html)).toEqual(['abc123']);
+		if (partial) expect(html).toMatch(/^<template data-eco-assets=/);
 	});
 });
 

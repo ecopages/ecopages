@@ -4,6 +4,8 @@ description: "How a matched route becomes HTML: renderer selection, the execute 
 section: rendering
 order: 10
 sources:
+  - packages/core/src/client/apply-partial.ts
+  - packages/core/src/types/partial.ts
   - packages/core/src/route-renderer/route-renderer.ts
   - packages/core/src/route-renderer/explicit-view-render-preparation.ts
   - packages/core/src/eco/page-declaration.ts
@@ -152,19 +154,25 @@ Middleware sets `context.nonce`, or a handler passes `nonce` to `ctx.render()`. 
 
 ## Explicit views
 
-An explicit view is an `eco.page()` value that code passes to core, instead of a file found in the pages directory.
+A handler gives core a View Reference or an Eco Component to render explicitly. A full explicit Page uses the same rendering pipeline as a filesystem Page.
 
 | Caller | `props` hook | Request |
 | --- | --- | --- |
 | `ctx.render(view, props)` | Not run; the handler gives the props | Yes |
 | `app.static()`, error-page helpers | Run with the build context | None |
-| `ctx.renderPartial(view, props)` | Not run | Yes; no Layouts, assets or graph check; a declared `eco.component({ island })` receives a `componentInstanceId` and has its Island Host `rootAttributes` applied to the root element |
+| `ctx.renderPartial(view, props)`, `ctx.renderPartialData(view, props)` | Not run | Yes. Renders the Component without Layouts or the Html shell |
 
 A render without a request cannot run middleware or a request handler. `assertViewRendersWithoutRequest()` therefore fails a view that lists `middleware`, or that is dynamic and has `props`. Without this, a guarded view would be served unguarded. The static export runs the same check, so the build fails first.
 
 A handler renders a view for one request, so its response is `no-store` unless the handler sets `Cache-Control`. A view of `app.static()` is sent with the headers of its own Cache Strategy, as a filesystem Page is, but is not stored in the page cache.
 
 The Locals of a handler reach only the `props` factories of the view's Layouts. The view gets exactly the props the handler passed.
+
+A partial plans the Component graph with no surrounding Page. Core resolves only that graph's Dependencies, Integration globals, and browser assets. A declared Island receives a unique instance id and its Integration's host attributes are applied to the root. Development resolves Dependencies through the live asset pipeline. Production uses the asset ledger populated by [build planning](/dev/build-pipeline#planning), including Component exports and imported views reachable only from `app.ts` or an Endpoint.
+
+The HTML form of the response leads with `template[data-eco-assets]` if the fragment uses assets. Its attribute contains the stylesheet and script URLs. The template's inert content preserves attributes such as script type and any inline Integration bootstrap. The structured form exposes the URL lists separately and keeps that metadata in an inert template in `html`. A fragment with no assets has neither template.
+
+`applyPartial()` reads these templates, loads stylesheets before the swap, then loads scripts using the same identity rules as navigation. It parses the fragment with declarative shadow roots, releases outgoing Island Hosts, and mounts the incoming hosts as one batch. Solid marks its own serialized hydration data for activation before mounting; ordinary inline fragment scripts stay inert.
 
 ## Error pages
 

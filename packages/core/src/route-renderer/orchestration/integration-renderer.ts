@@ -1,3 +1,5 @@
+import type { PartialData } from '../../types/partial.ts';
+import { collectPageIntegrationDependencies } from './ownership-graph/component-graph-collectors.ts';
 /**
  * This module contains the abstract class for the Integration Renderer
  * Every integration renderer should extend this class
@@ -596,15 +598,23 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		};
 	}
 
-	/**
-	 * Plans standalone declared `eco.component({ island })` components reachable from `app.ts` or Endpoints so the
-	 * app-wide browser build emits their browser modules, bootstraps, scripts and CSS into the production ledger.
-	 *
-	 * @remarks
-	 * Clears `declared` on the root island entries because a partial render has no hydrating Page around it: the island
-	 * always needs a root of its own, even when the Integration has `hydratePages: true`.
-	 */
-	public async planProductionIslands(
+	private preparePartialGraph(component: EcoComponent) {
+		this.assertIslandSupport(component);
+		const graphBuilder = createPreparedComponentGraphBuilder(this.name);
+		graphBuilder.addRoots([{ component, source: 'dependency' }]);
+		const graph = graphBuilder.getGraph();
+		throwIfOwnershipInvalid(new OwnershipValidationService(this.appConfig).validateGraph(graph));
+		this.prepareGraphLazyClientDependencies(graph);
+		const clientPlan = collectPageClientPlanFromGraph(graph);
+		for (const entry of clientPlan.islandEntries) delete entry.declared;
+		const dependencyComponents = graph.nodes
+			.filter((node) => node.dependencyCollectionVisible)
+			.map((node) => node.component);
+		return { clientPlan, dependencyComponents };
+	}
+
+	/** Plans assets for Components reachable from the server entry and Endpoints without a Page around them. */
+	public async planProductionPartials(
 		components: ReadonlyArray<EcoComponent>,
 	): Promise<ProductionRoutesPlan | undefined> {
 		const uniqueComponents = [...new Set(components)];
@@ -613,20 +623,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const planned = await Promise.all(
 			uniqueComponents.map(async (component) => {
-				this.assertIslandSupport(component);
-				const graphBuilder = createPreparedComponentGraphBuilder(this.name);
-				graphBuilder.addRoots([{ component, source: 'dependency' }]);
-				const graph = graphBuilder.getGraph();
-				throwIfOwnershipInvalid(new OwnershipValidationService(this.appConfig).validateGraph(graph));
-				this.prepareGraphLazyClientDependencies(graph);
-				const clientPlan = collectPageClientPlanFromGraph(graph);
-				for (const entry of clientPlan.islandEntries) {
-					if (entry.component === component) delete entry.declared;
-				}
+				const { clientPlan, dependencyComponents } = this.preparePartialGraph(component);
 				const pageClientEntries = await this.collectAppBrowserClientBuildEntries(clientPlan);
-				const dependencyComponents = graph.nodes
-					.filter((node) => node.dependencyCollectionVisible)
-					.map((node) => node.component);
 				const deliveredStylesheets = this.dependencyResolverService.collectDeliveredStylesheets(
 					dependencyComponents,
 					this.name,
@@ -1132,7 +1130,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @returns The renderers of the assigned Integrations, which also render custom elements in the finished document.
 	 */
 	private async preloadPageSsrScripts(
-		options: IntegrationRendererRenderOptions<C>,
+		options: PageSsrScriptComponents,
 	): Promise<ReadonlyArray<IntegrationRenderer<any>>> {
 		const assignment = this.assignPageSsrScripts(options);
 
@@ -1531,65 +1529,78 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.integrationHooks.renderRemote?.(_options);
 	}
 
-	/**
-	 * Renders one explicit view through the route pipeline.
-	 *
-	 * @remarks
-	 * A partial render stays on `renderComponentWithForeignChildren` and builds no browser
-	 * assets, because a fragment response carries none. A full render
-	 * goes through {@link IntegrationRenderer.executeExplicitView}, so it receives the
-	 * same layouts, metadata, and client plan as a filesystem Page.
-	 */
+	/** Renders the partial's own Component graph and collects its browser Dependencies. */
+	async renderExplicitPartial<P>(
+		view: EcoComponent<P>,
+		props: P,
+		ctx: ExplicitViewRenderContext,
+	): Promise<PartialData> {
+		await this.ensureIntegrationRuntimeActivated();
+		const session = createRenderSession(this.recordsStaticRenders());
+		const delivery = new RouteDelivery({
+			pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
+			documentId: randomUUID().slice(0, 8),
+			streams: false,
+			rejectsFailedBoundaries: false,
+			nonce: ctx.nonce,
+			clientSignal: ctx.request?.signal,
+		});
+		session.delivery = delivery;
+		const { dependencyComponents, clientPlan: plan } = this.preparePartialGraph(view);
+		const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
+		const { value } = await runWithComponentRenderContext(
+			{
+				currentIntegration: this.name,
+				wrapContent: this.integrationHooks.wrapContent,
+				renderState: { pageClientPlan: plan, session },
+			},
+			async () => {
+				const dependencies = await this.resolveDependencies(dependencyComponents, { preparedGraph: true });
+				const lazyAssets =
+					plan.lazyConfigs.length > 0 ? await this.buildPageClientBrowserAssets(plan) : undefined;
+				const componentInstanceId = view.config?.island ? `${delivery.createRenderId()}_n_1` : undefined;
+				const assigned = await this.preloadPageSsrScripts({ pageDependencyComponents: dependencyComponents });
+				delivery.customElementRenderers = assigned;
+				const rendered = await this.renderComponentWithForeignChildren({
+					component: view as EcoComponent,
+					props: (props ?? {}) as Record<string, unknown>,
+					integrationContext: {
+						rendererCache,
+						...(componentInstanceId ? { componentInstanceId } : {}),
+					},
+				});
+				delivery.assertNotAbandoned();
+				if (session.staticRenders) {
+					this.recordStaticComponentRenders(this.resolveExplicitViewFile(view, ctx), session.staticRenders);
+				}
+				const stamped =
+					rendered.canAttachAttributes && rendered.rootAttributes
+						? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
+						: rendered.html;
+				const html = await renderCustomElementsWith(assigned, stamped);
+				const hasRuntime = plan.islandEntries.length > 0 || plan.lazyClientEntries.length > 0;
+				const browser = lazyAssets ?? (hasRuntime ? await this.buildPageClientBrowserAssets(plan) : undefined);
+				const integrationNames = [...plan.integrationNames, ...assigned.map(({ name }) => name)];
+				const globalAssets = collectPageIntegrationDependencies(this.appConfig, integrationNames, this.name);
+				return this.htmlTransformer.buildPartialData(
+					html,
+					[...globalAssets, ...dependencies, ...(browser?.processedAssets ?? [])],
+					ctx.nonce,
+				);
+			},
+		).catch((error: unknown) => {
+			delivery.abandon(error);
+			throw error;
+		});
+		delivery.finish();
+		return value;
+	}
+
+	/** Renders a full document, or a partial with an inert asset manifest. */
 	async renderExplicitView<P>(view: EcoComponent<P>, props: P, ctx: ExplicitViewRenderContext): Promise<Response> {
 		if (ctx.partial) {
-			await this.ensureIntegrationRuntimeActivated();
-			const session = createRenderSession(this.recordsStaticRenders());
-			const delivery = new RouteDelivery({
-				pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
-				documentId: randomUUID().slice(0, 8),
-				streams: false,
-				rejectsFailedBoundaries: false,
-				nonce: ctx.nonce,
-				clientSignal: ctx.request?.signal,
-			});
-			session.delivery = delivery;
-			const plan = collectPageClientPlan([{ component: view }], this.name);
-			const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
-			const { value } = await runWithComponentRenderContext(
-				{
-					currentIntegration: this.name,
-					wrapContent: this.integrationHooks.wrapContent,
-					renderState: { pageClientPlan: plan, session },
-				},
-				async () => {
-					const componentInstanceId = view.config?.island ? `${delivery.createRenderId()}_n_1` : undefined;
-					const rendered = await this.renderComponentWithForeignChildren({
-						component: view as EcoComponent,
-						props: (props ?? {}) as Record<string, unknown>,
-						integrationContext: {
-							rendererCache,
-							...(componentInstanceId ? { componentInstanceId } : {}),
-						},
-					});
-					delivery.assertNotAbandoned();
-					if (session.staticRenders) {
-						this.recordStaticComponentRenders(
-							this.resolveExplicitViewFile(view, ctx),
-							session.staticRenders,
-						);
-					}
-					const html =
-						rendered.canAttachAttributes && rendered.rootAttributes
-							? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
-							: rendered.html;
-					return this.createHtmlResponse(html, ctx);
-				},
-			).catch((error: unknown) => {
-				delivery.abandon(error);
-				throw error;
-			});
-			delivery.finish();
-			return value;
+			const partial = await this.renderExplicitPartial(view, props, ctx);
+			return this.createHtmlResponse(this.htmlTransformer.formatPartialHtml(partial), ctx);
 		}
 
 		const result = await this.executeExplicitView(view, props, ctx);

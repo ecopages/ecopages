@@ -33,6 +33,8 @@ flowchart TD
 
 The router brings its own page swap. Everything else is shared, and the exact order of a commit is in [Browser router](/dev/browser-router#the-commit).
 
+The commit defers automatic Island Host mounting while activating the incoming scripts. This gives the next roots their hydration data before they start. A newer script queue cancels an older queue still waiting on a parser-blocking load.
+
 ## The coordinator
 
 `getEcoNavigationRuntime()` from `@ecopages/core/client` returns the one `EcoNavigationRuntime` of the document. It is module state of `navigation-coordinator.ts`, created on first use and shared by both routers, the React Integration, the HMR client and the Dev Toolbar.
@@ -190,7 +192,7 @@ A stylesheet counts as failed after five seconds. A later commit that removes a 
 
 - **Identity.** A script matches across pages by `data-eco-script-id`, then `id`, then its `src` resolved against the document base, then its trimmed inline text.
 - **Order.** After the swap run the new head scripts, then classic `data-eco-rerun` scripts, then the body scripts. The `data-eco-rerun` scripts that a page load runs after parsing, which are modules and `defer` scripts, run last, so the module that hydrates a Page finds the data the body scripts leave. A classic script that would block the parser holds the ones after it. A newer navigation stops a queue that waits.
-- **Global scripts.** `loadNavigationGlobalScripts()` runs before a router imports the next Page's modules. It inserts the `data-eco-global-script` scripts that the live head lacks and waits until they have run, so a hook that a Component module reads while it evaluates is in place. It returns `false` when one fails, and the caller loads the document.
+- **Global scripts.** `loadNavigationGlobalScripts()` runs before a router imports the next Page's modules. It inserts the `data-eco-global-script` scripts that the live head lacks and waits until they have run, so a hook that a Component module reads while it evaluates is in place. It returns `false` when one fails, and the caller loads the document. `applyPartial()` uses the underlying loader to share already-loaded dependencies and imports that are still in flight. Its nonce adoption is scoped to the partial assets.
 - **Rerun with a callback.** `registerRerunScript(id, callback)` makes a matching `data-eco-rerun` script call the callback and reuse the loaded module. The function it returns removes the callback if it is still the one registered.
 - **Rerun without one.** An external module script runs again at a new `?__eco_rerun=N` URL. Its original `src` stays in `data-eco-rerun-src`, so it still matches across pages with different `<base>` URLs.
 

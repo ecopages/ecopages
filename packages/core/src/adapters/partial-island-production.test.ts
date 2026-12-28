@@ -59,10 +59,13 @@ const sources: Record<string, string> = {
 		"import { ReactAppCounter } from './src/components/react-app-counter.react.tsx';",
 		"import { SolidAppCounter } from './src/components/solid-app-counter.solid.tsx';",
 		"import { ReactStaticNote } from './src/components/react-static-note.react.tsx';",
+		"import ReactPanelView from './src/views/react-panel.react.tsx';",
 		'const app = await createApp();',
 		"app.get('/partial/react-app', (ctx) => ctx.renderPartial(ReactAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/solid-app', (ctx) => ctx.renderPartial(SolidAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/react-static', (ctx) => ctx.renderPartial(ReactStaticNote, { text: 'plain-react' }));",
+		"app.get('/partial/react-view', (ctx) => ctx.renderPartial(ReactPanelView, {}));",
+		"app.get('/partial/react-assets', async (ctx) => ctx.json(await ctx.renderPartialData(ReactAppCounter, { label: 'from-app' })));",
 		'await app.start();',
 	].join('\n'),
 	'src/includes/html.eco.tsx': [
@@ -106,6 +109,26 @@ const sources: Record<string, string> = {
 		"import type { ReactNode } from 'react';",
 		'export const ReactStaticNote = eco.component<{ text: string }, ReactNode>({',
 		'\trender: ({ text }) => <p className="react-static">{text}</p>,',
+		'});',
+	].join('\n'),
+	'src/components/react-view-counter.react.tsx': [
+		'/** @jsxImportSource react */',
+		"import { eco } from '@ecopages/core';",
+		"import type { ReactNode } from 'react';",
+		'export const ReactViewCounter = eco.component<{ label: string }, ReactNode>({',
+		'\tisland: true,',
+		'\trender: ({ label }) => <button className="react-view-counter">React {label}</button>,',
+		'});',
+	].join('\n'),
+	'src/views/react-panel.css': '.react-panel { color: olive; }\n',
+	'src/views/react-panel.react.tsx': [
+		'/** @jsxImportSource react */',
+		"import './react-panel.css';",
+		"import { eco } from '@ecopages/core';",
+		"import type { ReactNode } from 'react';",
+		"import { ReactViewCounter } from '../components/react-view-counter.react.tsx';",
+		'export default eco.page<object, ReactNode>({',
+		'\trender: () => <section className="react-panel"><ReactViewCounter label="from-view" /></section>,',
 		'});',
 	].join('\n'),
 	'src/components/solid-app-counter.css': '.solid-app-counter { color: forestgreen; }\n',
@@ -186,14 +209,16 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 		const distDir = path.join(appDir, 'dist');
 		const serverDir = path.join(distDir, 'server');
 		const manifest = JSON.parse(readFileSync(path.join(serverDir, 'server-modules.json'), 'utf8')) as {
-			islands?: string[];
+			partials?: Record<string, string[]>;
 			modules: Record<string, string>;
 		};
-		expect(manifest.islands).toEqual([
+		expect(Object.keys(manifest.partials ?? {})).toEqual([
 			'src/components/react-app-counter.react.tsx',
 			'src/components/react-lazy-counter.react.tsx',
+			'src/components/react-static-note.react.tsx',
 			'src/components/solid-app-counter.solid.tsx',
 			'src/components/solid-lazy-counter.solid.tsx',
+			'src/components/solid-static-note.solid.tsx',
 		]);
 
 		const ledger = JSON.parse(readFileSync(path.join(serverDir, 'processed-assets.json'), 'utf8')) as {
@@ -238,6 +263,25 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 				expect(reactAppHtml).toContain('<eco-island');
 				expect(reactAppHtml).toContain('data-eco-island=""');
 				expect(reactAppHtml).toContain('data-eco-island-integration="react"');
+				expect(reactAppHtml).toMatch(/^<template data-eco-assets=/);
+				const reactAssetsResponse = await fetch(`${origin}/partial/react-assets`);
+				expect(reactAssetsResponse.status).toBe(200);
+				const reactAssets = (await reactAssetsResponse.json()) as {
+					html: string;
+					assets: { styles: string[]; scripts: string[] };
+				};
+				expect(reactAssets.html).toContain('React <!-- -->from-app');
+				expect(reactAssets.assets.styles).toEqual([
+					entryBySourceKey.get('src/components/react-app-counter.css')!.srcUrl,
+				]);
+				expect(reactAssets.assets.scripts).toEqual([expect.stringMatching(/^\/assets\/.+\.js$/)]);
+
+				const reactViewResponse = await fetch(`${origin}/partial/react-view`);
+				const reactViewHtml = await reactViewResponse.text();
+				expect(reactViewResponse.status, reactViewHtml).toBe(200);
+				expect(reactViewHtml).toMatch(/^<template data-eco-assets=/);
+				expect(reactViewHtml).toContain('from-view');
+
 				const reactAppModule = reactAppHtml.match(/data-eco-island-module="([^"]+)"/)?.[1];
 				expect(reactAppModule).toMatch(/^\/assets\/.+\.js$/);
 				expect(fileSystem.exists(path.join(distDir, 'client', reactAppModule!))).toBe(true);

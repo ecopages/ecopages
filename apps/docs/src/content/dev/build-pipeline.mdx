@@ -95,7 +95,7 @@ flowchart TD
 | Browser assets and chunks | `dist/client/assets/` | app-wide browser build, asset processing |
 | Server entry and serve config, with fixed names | `dist/server/app.mjs`, `eco.serve.mjs` | `emitProductionServerModules` |
 | Emitted server modules, one file per module, with source maps | `dist/server/` | `emitProductionServerModules` |
-| Server-modules map, with the views and declared islands the entry and Endpoints import | `dist/server/server-modules.json` | `writeProductionServerModulesManifest` |
+| Server-modules map, with the views and Component exports the entry and Endpoints import | `dist/server/server-modules.json` | `writeProductionServerModulesManifest` |
 | Filesystem route list | `dist/server/routes.json` | `writeProductionRouteList` |
 | Processed-asset ledger | `dist/server/processed-assets.json` | `writeProductionAssetLedger` |
 | Packages the graph imports | `dist/server/node_modules/` | `writeStandaloneServer` |
@@ -300,10 +300,10 @@ flowchart LR
 - each Page the export renders, with its Params
 - each Dynamic Page entry from `paths`
 - each route template without such entries, and every view `app.ts` or an Endpoint imports, without Params
-- each declared `eco.component({ island })` module reachable from `app.ts` or an Endpoint (`getServerGraphIslandPaths`), planned through `planProductionIslands()`
+- each `eco.component()` export reachable from `app.ts` or an Endpoint (`getServerGraphPartials`), planned through `planProductionPartials()`, as is each view they import, since a handler can render it as a partial
 - each `app.static` route instance
 
-Each Integration renderer plans its instances with `planProductionRoutes()`. Planning processes nothing: it lists the scripts, island entries and lazy entries to bundle.
+The server-module map records each partial candidate by its source key and export name. The renderer plans assets for that Component without a Layout or Html shell, including CSS and browser entries of its declared Islands. Each Integration renderer plans its Page instances with `planProductionRoutes()`. Planning processes nothing: it lists the scripts, island entries and lazy entries to bundle.
 
 **The build never runs a Dynamic Page's `props`.** That hook reads the request, its Query and its Locals, none of which exist at build. Its `dependencies` resolver receives `{ params, query }` only, because a Page Browser Graph is cached by Params and Query, and request data must not decide it.
 

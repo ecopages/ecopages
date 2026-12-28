@@ -16,7 +16,7 @@ import {
 import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
-import { declaresIslandComponent } from '../server/view-module.ts';
+import { getPartialComponentExports } from '../server/view-module.ts';
 import { isExemptFromViewReference } from '../server/view-reference.ts';
 import { requireBuildQueue } from '../runtime/build-queue.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
@@ -274,8 +274,8 @@ export type ServerGraphBuildOutput = EmittedChunks & {
 	modules: Record<string, string>;
 	/** The views a module of `app.ts`'s or an Endpoint's graph imports. */
 	views: Set<string>;
-	/** Declared `eco.component({ island })` modules reachable from `app.ts` or Endpoints. */
-	islands: Set<string>;
+	/** Exported Component modules reachable from `app.ts` or Endpoints. */
+	partials: Map<string, string[]>;
 	/**
 	 * The modules of the entry's graph a route or a View Reference's view reaches, which import real views, with one
 	 * such entry that reaches each.
@@ -286,29 +286,28 @@ export type ServerGraphBuildOutput = EmittedChunks & {
 };
 
 /**
- * The modules of `entryGraph` that locally export a declared `eco.component({ island })`, so `ecopages build` plans
- * their browser modules and CSS even when no filesystem Page imports them.
+ * Components exported by the server graph, so the build plans their partial assets without a Page around them.
  */
-function collectDeclaredIslandModules(
+function collectPartialComponentModules(
 	appConfig: EcoPagesAppConfig,
 	entryGraph: ReadonlySet<string> | undefined,
 	entryPath: string | undefined,
-): Set<string> {
-	const islands = new Set<string>();
-	if (!entryGraph) return islands;
+): Map<string, string[]> {
+	const partials = new Map<string, string[]>();
+	if (!entryGraph) return partials;
 	for (const file of entryGraph) {
 		if (
 			!isExemptFromViewReference(file, { entryPath }) &&
 			matchRoleSuffix(file) === undefined &&
 			isScriptModule(file) &&
 			findIntegrationForFile(appConfig.integrations, file) &&
-			fileSystem.exists(file) &&
-			declaresIslandComponent(file, fileSystem.readFileSync(file))
+			fileSystem.exists(file)
 		) {
-			islands.add(file);
+			const exports = getPartialComponentExports(file, fileSystem.readFileSync(file));
+			if (exports.length > 0) partials.set(file, exports);
 		}
 	}
-	return islands;
+	return partials;
 }
 
 /**
@@ -344,7 +343,7 @@ export async function buildServerGraph(
 		? (await scanServerEntryGraph(appConfig, serverEntry.entryPath, outdir, endpointEntries)).modules
 		: undefined;
 	const entryPath = serverEntry ? path.resolve(serverEntry.entryPath) : undefined;
-	const islands = collectDeclaredIslandModules(appConfig, entryGraph, entryPath);
+	const partials = collectPartialComponentModules(appConfig, entryGraph, entryPath);
 	const routeEntries = () => [
 		...Object.values(entryRecord).filter((file) => path.resolve(file) !== entryPath),
 		...ssrScripts,
@@ -430,10 +429,10 @@ export async function buildServerGraph(
 			buildResult,
 			outdir,
 			[...input.entryPaths, ...(namedEntries.app ? [namedEntries.app] : [])],
-			{ reportedEntries: serverEntry ? [...views, ...ssrScripts, ...islands] : undefined },
+			{ reportedEntries: serverEntry ? [...views, ...ssrScripts, ...partials.keys()] : undefined },
 		),
 		views,
-		islands,
+		partials,
 		...readEmittedChunks(buildResult, outdir),
 		sharedModules,
 		viewImporters,
@@ -462,12 +461,12 @@ async function emitRolldownServerModules(
 	outdir: string,
 	serverEntry: ServerGraphEntry | undefined,
 	views: Set<string>,
-	islands: Set<string>,
+	partials: Map<string, string[]>,
 ): Promise<Record<string, string>> {
 	if (entryPaths.length === 0 && !serverEntry) return {};
 	const graph = await buildServerGraph(appConfig, { entryPaths, outdir, serverEntry });
 	for (const view of graph.views) views.add(view);
-	for (const island of graph.islands) islands.add(island);
+	for (const [file, exports] of graph.partials) partials.set(file, exports);
 	if (serverEntry) {
 		requireAppRuntime(appConfig).serverGraphChunks = { chunks: graph.chunks, commonJsFiles: graph.commonJsFiles };
 	}
@@ -724,14 +723,14 @@ export async function emitProductionServerModules(options: {
 	const htmlEntries = collected.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig));
 
 	const views = new Set<string>();
-	const islands = new Set<string>();
+	const partials = new Map<string, string[]>();
 	const modules = await emitRolldownServerModules(
 		appConfig,
 		uniqueEntryPaths(rolldownEntries),
 		outdir,
 		options.serverEntry,
 		views,
-		islands,
+		partials,
 	);
 
 	for (const view of views) {
@@ -747,7 +746,11 @@ export async function emitProductionServerModules(options: {
 		buildId: ensureProductionBuildId(appConfig),
 		modules,
 		views: [...views].map((view) => requireAppRuntime(appConfig).sourceKeys.key(view)).sort(),
-		islands: [...islands].map((island) => requireAppRuntime(appConfig).sourceKeys.key(island)).sort(),
+		partials: Object.fromEntries(
+			[...partials]
+				.sort(([left], [right]) => left.localeCompare(right))
+				.map(([file, exports]) => [requireAppRuntime(appConfig).sourceKeys.key(file), exports.sort()]),
+		),
 		templates: collectEmittedTemplates(appConfig, modules),
 	};
 	assignProductionServerModules(appConfig, manifest);

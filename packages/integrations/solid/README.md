@@ -72,4 +72,6 @@ export default eco.page<object, JSX.Element>({
 
 Request `locals` stay on the server.
 
+Solid Island Hosts inserted by a DOM swap hydrate when the bootstrap and hydration data are available. An owner that temporarily detaches a nested host keeps its state.
+
 The [Solid docs](https://ecopages.app/docs/integrations/solid) cover streaming, other Integrations in one app, props, where private code goes and the differences from React.

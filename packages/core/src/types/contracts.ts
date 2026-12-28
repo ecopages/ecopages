@@ -1656,7 +1656,7 @@ export interface RenderContext {
 	): Promise<Response>;
 
 	/**
-	 * Render an eco.page view without layout (for partials/fragments).
+	 * Renders a Component or View without Layouts or the Html shell. The response includes an inert asset manifest when the partial needs dependencies.
 	 *
 	 * @remarks
 	 * Pass an imported view. Core resolves Integration-owned imports at render

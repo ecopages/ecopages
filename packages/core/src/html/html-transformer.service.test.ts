@@ -485,3 +485,18 @@ describe('HtmlTransformerService with a CSP nonce', () => {
 		);
 	});
 });
+
+describe('HtmlTransformerService packaging a partial', () => {
+	it('names an asset whose URL holds a dollar sign in the manifest', () => {
+		const transformer = new HtmlTransformerService();
+		const partial = transformer.buildPartialData(
+			'<p>content</p>',
+			[{ kind: 'stylesheet', inline: false, srcUrl: '/assets/$$id.css' }],
+			undefined,
+		);
+
+		expect(transformer.formatPartialHtml(partial)).toBe(
+			'<template data-eco-assets="{&quot;styles&quot;:[&quot;/assets/$$id.css&quot;],&quot;scripts&quot;:[]}"><link rel="stylesheet" href="/assets/$$id.css"></template><p>content</p>',
+		);
+	});
+});

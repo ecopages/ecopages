@@ -94,7 +94,7 @@ test.describe('Solid beside other Integrations', () => {
 		const target = page.getByTestId('partial-target');
 		await expect(target).toHaveAttribute('data-loaded-partial', '/partial-delivery/solid');
 		await expect(target.locator('script[data-eco-partial-hydration]')).toHaveCount(1);
-		await expectCounter(page, 'eager-island-counter', 0);
+		await expectCounter(page, 'partial-solid-counter', 0);
 		expect(reports).toEqual([]);
 	});
 

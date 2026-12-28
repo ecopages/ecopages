@@ -137,11 +137,10 @@ export class HtmlTransformerService {
 
 	/** Adds the public asset manifest to the HTML form of a partial response. */
 	formatPartialHtml({ html, assets }: PartialData): string {
-		if (!html.startsWith(`<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>`)) return html;
-		return html.replace(
-			`<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>`,
-			`<template ${PARTIAL_ASSETS_ATTRIBUTE}="${escapeHtmlAttribute(JSON.stringify(assets))}">`,
-		);
+		const metadata = `<template ${PARTIAL_DEPENDENCIES_ATTRIBUTE}>`;
+		if (!html.startsWith(metadata)) return html;
+		const manifest = escapeHtmlAttribute(JSON.stringify(assets));
+		return `<template ${PARTIAL_ASSETS_ATTRIBUTE}="${manifest}">${html.slice(metadata.length)}`;
 	}
 
 	/**

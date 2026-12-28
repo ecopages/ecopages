@@ -154,7 +154,7 @@ Middleware sets `context.nonce`, or a handler passes `nonce` to `ctx.render()`. 
 
 ## Explicit views
 
-An explicit view is an `eco.page()` value that code passes to core, instead of a file found in the pages directory.
+A handler gives core a View Reference or an Eco Component to render explicitly. A full explicit Page uses the same rendering pipeline as a filesystem Page.
 
 | Caller | `props` hook | Request |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ A handler renders a view for one request, so its response is `no-store` unless t
 
 The Locals of a handler reach only the `props` factories of the view's Layouts. The view gets exactly the props the handler passed.
 
-A partial plans the Component graph with no surrounding Page. Core resolves only that graph's Dependencies, Integration globals, and browser assets. A declared Island receives a unique instance id and its Integration's host attributes are applied to the root. Development resolves Dependencies through the live asset pipeline. Production uses the asset ledger populated by [build planning](/dev/build-pipeline#planning), including Component exports reachable only from `app.ts` or an Endpoint.
+A partial plans the Component graph with no surrounding Page. Core resolves only that graph's Dependencies, Integration globals, and browser assets. A declared Island receives a unique instance id and its Integration's host attributes are applied to the root. Development resolves Dependencies through the live asset pipeline. Production uses the asset ledger populated by [build planning](/dev/build-pipeline#planning), including Component exports and imported views reachable only from `app.ts` or an Endpoint.
 
 The HTML form of the response leads with `template[data-eco-assets]` if the fragment uses assets. Its attribute contains the stylesheet and script URLs. The template's inert content preserves attributes such as script type and any inline Integration bootstrap. The structured form exposes the URL lists separately and keeps that metadata in an inert template in `html`. A fragment with no assets has neither template.
 

@@ -300,7 +300,7 @@ flowchart LR
 - each Page the export renders, with its Params
 - each Dynamic Page entry from `paths`
 - each route template without such entries, and every view `app.ts` or an Endpoint imports, without Params
-- each `eco.component()` export reachable from `app.ts` or an Endpoint (`getServerGraphPartials`), planned through `planProductionPartials()`
+- each `eco.component()` export reachable from `app.ts` or an Endpoint (`getServerGraphPartials`), planned through `planProductionPartials()`, as is each view they import, since a handler can render it as a partial
 - each `app.static` route instance
 
 The server-module map records each partial candidate by its source key and export name. The renderer plans assets for that Component without a Layout or Html shell, including CSS and browser entries of its declared Islands. Each Integration renderer plans its Page instances with `planProductionRoutes()`. Planning processes nothing: it lists the scripts, island entries and lazy entries to bundle.

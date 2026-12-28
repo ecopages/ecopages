@@ -1578,12 +1578,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
 						: rendered.html;
 				const html = await renderCustomElementsWith(assigned, stamped);
-				const { processedAssets } = lazyAssets ?? (await this.buildPageClientBrowserAssets(plan));
+				const hasRuntime = plan.islandEntries.length > 0 || plan.lazyClientEntries.length > 0;
+				const browser = lazyAssets ?? (hasRuntime ? await this.buildPageClientBrowserAssets(plan) : undefined);
 				const integrationNames = [...plan.integrationNames, ...assigned.map(({ name }) => name)];
 				const globalAssets = collectPageIntegrationDependencies(this.appConfig, integrationNames, this.name);
 				return this.htmlTransformer.buildPartialData(
 					html,
-					[...globalAssets, ...dependencies, ...processedAssets],
+					[...globalAssets, ...dependencies, ...(browser?.processedAssets ?? [])],
 					ctx.nonce,
 				);
 			},

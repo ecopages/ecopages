@@ -139,9 +139,15 @@ async function unpack(input: Response | PartialData | string) {
 	return readPartial(await input.text(), base);
 }
 
+/** Whether a live link holds the stylesheet at `href`, also after the HMR client gave it a cache-busting URL. */
+function linksStylesheet(link: HTMLLinkElement, href: string): boolean {
+	const serverHref = link.getAttribute(ECO_HMR_HREF_ATTRIBUTE);
+	return link.href === href || (serverHref !== null && new URL(serverHref, link.baseURI).href === href);
+}
+
 function loadStylesheet(href: string, link: HTMLLinkElement): Promise<void> {
-	const existing = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')].find(
-		(element) => element.href === href || element.getAttribute(ECO_HMR_HREF_ATTRIBUTE) === href,
+	const existing = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')].find((element) =>
+		linksStylesheet(element, href),
 	);
 	if (existing) return pendingStylesheets.get(existing) ?? Promise.resolve();
 
@@ -203,6 +209,7 @@ async function apply(
 	input: Response | PartialData | string,
 	swap: NonNullable<ApplyPartialOptions['swap']>,
 ) {
+	if (!target.isConnected) throw new Error('[ecopages] The partial swap target is detached.');
 	const { html, styles, inlineStyles, scripts } = await unpack(input);
 	const policy = partialPolicy(input);
 	const permittedScripts = scripts.filter((script) => script.hasAttribute('src') || policy.accepts(script));

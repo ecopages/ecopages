@@ -101,7 +101,7 @@ app.get('/comments', async (ctx) => {
 });
 ```
 
-The fragment carries its own stylesheet and script URLs in an inert `<template data-eco-assets>` when it needs them. A fragment without assets omits the template. The same response can be inserted into a list or table body.
+The fragment carries its own stylesheet and script URLs in an inert `<template data-eco-assets>` when it needs them. A fragment without assets omits the template. The template is valid in a list or table body. Render content appropriate to the target, such as list items for a list or rows for a table body.
 
 In a Browser Script, use `applyPartial()` to load the assets and swap the markup.
 
@@ -112,7 +112,7 @@ const target = document.querySelector('#comments')!;
 await applyPartial(target, await fetch('/comments'), { swap: 'inner' });
 ```
 
-The swap defaults to `inner`, which replaces the target's children. Use `outer` to replace the target itself, or `append` and `prepend` to add content. The helper loads styles before insertion, reuses loaded assets, and mounts the new Island Hosts. It preserves Lit's declarative shadow roots and activates the Solid hydration data the server placed in the fragment. Use it with responses you trust.
+The swap defaults to `inner`, which replaces the target's children. Use `outer` to replace the target itself, or `append` and `prepend` to add content. The helper loads styles before insertion, reuses loaded assets, and mounts the new Island Hosts. With `setHTMLUnsafe()`, the parser preserves Lit's declarative shadow roots. On older browsers it inserts the HTML with `innerHTML`. The helper activates any Solid hydration data included in the fragment. Pass a connected target and a response you trust. A failed response or asset load rejects the swap.
 
 A JSON Endpoint can return the same partial as structured data.
 

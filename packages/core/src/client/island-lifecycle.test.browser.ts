@@ -79,6 +79,21 @@ it('unmounts detached descendants explicitly and waits for a new explicit mount'
 	expect(mount.mock.calls.map(([hosts]) => hosts)).toEqual([[owner, child], [owner]]);
 });
 
+it('leaves an explicitly unmounted host alone when its bootstrap runs again after a navigation', async () => {
+	const mount = vi.fn(async (_hosts: HTMLElement[]) => {});
+	const registration = registerIslandAdapter({ selector: '[data-eager]', mount, unmount: vi.fn() });
+	registrations.push(registration);
+	document.body.innerHTML = '<div data-eager></div>';
+	const host = document.querySelector<HTMLElement>('[data-eager]')!;
+	await registration.mount();
+	unmountIslands(host);
+
+	await registration.mount();
+	expect(mount).toHaveBeenCalledOnce();
+	await mountIslands(host);
+	expect(mount).toHaveBeenCalledTimes(2);
+});
+
 it('invalidates an in-flight mount before a connected host is explicitly unmounted', async () => {
 	const module = Promise.withResolvers<string>();
 	const unmount = vi.fn();

@@ -168,7 +168,8 @@ function createIslandLifecycle(doc: Document) {
 			if (adapters.size === 0) observer.observe(doc, { childList: true, subtree: true });
 			adapters.add(adapter);
 			return {
-				mount: (root: ParentNode = doc) => mount([root], [adapter], true),
+				/** Mounts what waits, for a bootstrap that starts or reruns. A host the app unmounted stays unmounted. */
+				mount: (root: ParentNode = doc) => mount([root], [adapter], false),
 				mountHost: (host: HTMLElement) => mount([host], [adapter], true, false),
 				dispose() {
 					if (!adapters.delete(adapter)) return;
@@ -205,9 +206,8 @@ function createIslandLifecycle(doc: Document) {
 	};
 }
 
-const ISLAND_LIFECYCLE = Symbol.for('ecopages.island-lifecycle');
-
 function getLifecycle() {
+	const ISLAND_LIFECYCLE = Symbol.for('ecopages.island-lifecycle');
 	const doc = document as Document & { [ISLAND_LIFECYCLE]?: ReturnType<typeof createIslandLifecycle> };
 	return (doc[ISLAND_LIFECYCLE] ??= createIslandLifecycle(doc));
 }

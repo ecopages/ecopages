@@ -38,6 +38,24 @@ it('loads a stylesheet before insertion and reuses it on repeated swaps', async 
 	expect(document.head.querySelectorAll(`link[href="${url}"]`)).toHaveLength(1);
 });
 
+it('reuses a server-rendered stylesheet the HMR client refreshed', async () => {
+	const link = document.createElement('link');
+	link.rel = 'stylesheet';
+	link.href = asset('.partial-color { color: rgb(12, 34, 56); }', 'text/css');
+	link.setAttribute('data-eco-hmr-href', '/assets/partial-refreshed.css');
+	document.head.append(link);
+	const container = document.createElement('main');
+	document.body.append(container);
+
+	await applyPartial(container, {
+		html: '<p>content</p>',
+		assets: { styles: ['/assets/partial-refreshed.css'], scripts: [] },
+	});
+
+	expect(container.textContent).toBe('content');
+	expect(document.head.querySelector('link[href="/assets/partial-refreshed.css"]')).toBeNull();
+});
+
 it.each([
 	['inner', ['new']],
 	['append', ['old', 'new']],

@@ -1,3 +1,4 @@
+export { PARTIAL_HYDRATION_ATTRIBUTE } from './types/partial.ts';
 /**
  * The renderer contract: what an Integration's serve half (its `./serve` entry) builds a renderer with.
  *

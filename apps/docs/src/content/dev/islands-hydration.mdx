@@ -20,6 +20,7 @@ sources:
   - packages/core/src/eco/global-injector-map.ts
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
+  - packages/core/src/client/island-lifecycle.ts
   - packages/core/src/client/late-islands.ts
   - packages/core/src/client/early-events.ts
   - packages/integrations/react/src/hydration/
@@ -70,8 +71,8 @@ Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-ec
 
 `eco.component({ island })` makes a Component an Island inside a tree of its own Integration: `true` hydrates it with the page, and `on:visible`, `on:idle` or `on:interaction` later. `readIslandOption` checks the value; `config.island` holds it.
 
-- **Plan.** The entry has `declared: true` when only the Page's tree renders it. Inside a Component or Layout that another Integration's Page renders, whether that Component hydrates as a whole depends on the children it gets, so the plan always counts the Island. It also counts one in the Html template, which nothing hydrates.
-- **Server render.** The Integration decides through `isolatesIsland`. An Integration without the hook fails the render of a Component that sets the option.
+- **Plan.** The entry has `declared: true` when only the Page's tree renders it. Inside a Component or Layout that another Integration's Page renders, whether that Component hydrates as a whole depends on the children it gets, so the plan always counts the Island. It also counts one in the Html template, which nothing hydrates. Declared Islands reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) are planned as standalone islands (`planProductionPartials`) without `declared: true`, so their browser entries, bootstraps, and CSS are built in production even when the Integration has `hydratePages: true`, and `ctx.renderPartial()` stamps them as Island Hosts.
+- **Server render.** The Integration decides through `isolatesIsland`. An Integration without the hook fails the render of a Component that sets the option. Rendering a declared Island without a built browser module throws an error naming the component file instead of silently rendering static HTML.
 - **React** isolates it where the tree around it does not hydrate: core queues it like a Foreign Child of its own Integration, so it gets an instance id, a root and a host. In a hydrating Page, or inside another Island, it renders in place and `selectIslands` leaves out a `declared` one.
 - **Solid** follows the same contract with its own roots ([Solid](/dev/solid#declared-islands)).
 - **Checks.** `assertIsland` (React) fails an Island with children, with a prop JSON would drop or change, or without a single root element. `assertSingleRootAroundIsland` fails a Component that would hydrate the Island with itself and has no single root to do so. In development `warnIdleTrigger` says when a trigger does nothing.
@@ -87,7 +88,7 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 - A `click` or `submit` starts the Island whatever its trigger.
 - It waits for the module of its own host alone.
 - After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure.
-- A host that leaves the document is released. When it never hydrated, that also ends its recording and its load, so its listeners and held submits go with it.
+- A detached top-level waiting host releases its trigger. A waiting host detached by an Island Host keeps its trigger until the owner is disposed.
 
 React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/internal/client`.
 
@@ -103,6 +104,19 @@ Bootstraps are module scripts, so nothing listens until the document is parsed, 
 6. React had no listener for the first dispatch, and others did. So the second goes to the element React rendered, which is the outermost `eco-foreign-subtree` for a click in a Foreign Subtree and the element itself for one in its shadow tree, and it ends at the host. Listeners inside the Foreign Subtree and bubble listeners above the host hear the click once. A capture listener above the host hears it twice, and so does one that a script or a custom element adds to an element React rendered.
 
 A click whose default action the browser ran (on a link, a submit button, a checkbox, a `<summary>` and the like) is not dispatched again. It only starts the Island.
+
+## Browser lifecycle
+
+The React and Solid bootstraps register adapters with one document-wide coordinator in `client/island-lifecycle.ts`.
+An adapter selects its own hosts and receives the new hosts of a DOM mutation batch together. This gives Solid one
+window to replay events across the roots. A mutation that finalizes a removal disposes a top-level host. The
+coordinator records each nested host's owner while the host is attached and keeps its root or lazy trigger until
+the owner is disposed. Removing an owner tears down those descendants first, including any it detached earlier.
+
+`mountIslands(root)` from `@ecopages/core/client` mounts eager hosts and binds lazy triggers under `root`, including
+the root element itself. Its default is the document. `unmountIslands(root)` releases all hosts in that scope and
+their owned descendants. Both methods use the adapters their Integration bootstraps registered. A client
+navigation defers automatic mounts until its script queue has supplied any data the next document's roots need.
 
 ## Matching a host to its entry
 
@@ -128,10 +142,10 @@ Pages and Islands hydrate through static modules, the same on every Page; nothin
 | `late-island-bootstrap` | a Page with a `data-eco-late-island-module` host | binds triggers, imports `island-bootstrap` when one fires |
 | `island-hmr-setup` | a Page with React Islands, in development | gives the Island Browser Runtime hot updates (`createIslandHmr`) |
 
-- **Navigation.** The Page and island bootstraps register with `registerRerunScript()`, so a host a navigation brings is hydrated by a rerun of the one script ([Navigation](/dev/navigation#contract-for-router-authors)).
+- **Navigation.** The Page and Island bootstraps still register with `registerRerunScript()` for document swaps. New Island Hosts are also mounted by the lifecycle coordinator ([Navigation](/dev/navigation#contract-for-router-authors)).
 - **React once.** The bootstraps import React by package name. Production builds them with every Page and island module in one build; development serves them from the vendor graph ([Dev server](/dev/dev-server), [Build pipeline](/dev/build-pipeline)). A page loads React once.
 - **No page state.** The host describes itself (`data-eco-island-module` and `data-eco-component-ref`), and the bootstrap passes React to `island-hydration` as a value.
-- **Island Browser Runtime** (`island-runtime.ts`). Holds the roots by instance id, the latest components by module and reference, and one `MutationObserver` that releases the root of a removed host. A host gets `data-eco-hydrated` after its first commit.
+- **Island Browser Runtime** (`island-runtime.ts`). Holds the roots by instance id, the latest components by module and reference, and the adapter registration that passes root teardown to core. A host gets `data-eco-hydrated` after its first commit.
 
 ### Island updates in development
 

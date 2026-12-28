@@ -117,8 +117,12 @@ The check sees only Components that render through the renderer's component entr
 
 - Same-Integration children rendered inline.
 - The Page and Layouts of an Integration that renders them as one tree, such as React.
-- Partial explicit views, which prepare no graph.
+- Partial explicit views. They collect the Component graph for assets, while the Page-only render assertion stays off.
 - Every render in production. The Component renders there without its assets.
+
+## Partial assets
+
+The build plans assets for exported Components that the server entry or an Endpoint reaches. A partial response packages the Component's resolved Dependencies in an inert template. [Build planning](/dev/build-pipeline#planning) and [Explicit views](/dev/route-rendering#explicit-views) cover both paths.
 
 ## Writing the tags
 

@@ -1,4 +1,4 @@
-import type { RecordedEvent } from '@ecopages/core/internal/client';
+import type { RecordedEvent, registerIslandAdapter } from '@ecopages/core/internal/client';
 import type { IslandComponent, IslandHydrationOptions, IslandRoot } from './island-hydration.ts';
 
 export type IslandRecord = {
@@ -34,7 +34,7 @@ export type IslandHydrationRuntime = {
 	hosts: WeakMap<HTMLElement, IslandRecord>;
 	/** The latest component of each `<module url>#<component ref>`, so a host that arrives later gets a hot update. */
 	islandComponents: Record<string, IslandComponent>;
-	observer?: MutationObserver;
+	islands?: ReturnType<typeof registerIslandAdapter>;
 	/** Set in development only, before the bootstrap hydrates. */
 	hmr?: IslandHmr;
 };

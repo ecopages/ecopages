@@ -35,9 +35,9 @@ await app.start();
 
 ## Rendering Views
 
-Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: only `eco.page` makes a view, so an Integration-owned file whose default export is a literal `eco.page(...)` call in that file, directly or through a `const` it exports as default, becomes a view reference, and development reloads it on save and production reads the built module. Any other file imports as itself: a file of named plain components, a default-exported plain component such as a UI library's `Button`, and a barrel that re-exports a default (`export { default as Button } from './button'`). A view file's default import is the reference, so import only the default from it. No folder makes a file a view: the examples use `src/views/`, but a view is any file that declares its `eco.page` as its default export and that the server entry imports, directly or through the modules it imports, such as a handler file. A view can come from a package too, linked in a workspace or installed in `node_modules`, when the package ships it as an `eco.page` script module with its Integration's extension (`.react.tsx`, `.kita.tsx`): import it by its package specifier and it is built and served like a view of the app. An `.html` or `.mdx` view of a package fails the build: move it into the app, or declare the view with `eco.page`. `ecopages dev` does not watch `node_modules`, so after editing an installed copy of a package, restart it; a linked workspace package restarts it on its own.
+Route handlers render `eco.page` views with `ctx.render(View, props)`. Import the view: only `eco.page` makes a view, so an Integration-owned file whose default export is a literal `eco.page(...)` call in that file, directly or through a `const` it exports as default, becomes a view reference, and development reloads it on save and production reads the built module. Any other file imports as itself: a file of named plain components, a default-exported plain component such as a UI library's `Button`, and a barrel that re-exports a default (`export { default as Button } from './button'`). A view file's default import is the reference, so import only the default from it. No folder makes a file a view: the examples use `src/views/`, but a view is any file that declares its `eco.page` as its default export and that the server entry or an Endpoint (`pages/**/*.api.*`) imports, directly or through the modules it imports, such as a handler file. A view can come from a package too, linked in a workspace or installed in `node_modules`, when the package ships it as an `eco.page` script module with its Integration's extension (`.react.tsx`, `.kita.tsx`): import it by its package specifier and it is built and served like a view of the app. An `.html` or `.mdx` view of a package fails the build: move it into the app, or declare the view with `eco.page`. `ecopages dev` does not watch `node_modules`, so after editing an installed copy of a package, restart it; a linked workspace package restarts it on its own.
 
-A view whose Integration compiles it itself, such as an `.html` view, can only be a view reference: import it from the server entry or from a module only the server entry reaches. Any other module that imports one, such as a Page, or a barrel both the server entry and a Page import, fails `ecopages build`, naming the importing module, the view and, for a module both reach, the route that reaches it.
+A view whose Integration compiles it itself, such as an `.html` view, can only be a view reference: import it from the server entry, an Endpoint, or a module only they reach. Any other module that imports one, such as a Page, or a barrel both the server entry (or an Endpoint) and a Page import, fails `ecopages build`, naming the importing module, the view and, for a module both reach, the route that reaches it.
 
 ```typescript
 import { HttpError } from '@ecopages/core/errors';
@@ -101,6 +101,32 @@ app.get('/comments', async (ctx) => {
 });
 ```
 
+The fragment carries its own stylesheet and script URLs in an inert `<template data-eco-assets>` when it needs them. A fragment without assets omits the template. The template is valid in a list or table body. Render content appropriate to the target, such as list items for a list or rows for a table body.
+
+In a Browser Script, use `applyPartial()` to load the assets and swap the markup.
+
+```typescript
+import { applyPartial } from '@ecopages/core/client';
+
+const target = document.querySelector('#comments')!;
+await applyPartial(target, await fetch('/comments'), { swap: 'inner' });
+```
+
+The swap defaults to `inner`, which replaces the target's children. Use `outer` to replace the target itself, or `append` and `prepend` to add content. The helper loads styles before insertion, reuses loaded assets, and mounts the new Island Hosts. With `setHTMLUnsafe()`, the parser preserves Lit's declarative shadow roots. On older browsers it inserts the HTML with `innerHTML`. The helper activates any Solid hydration data included in the fragment. Pass a connected target and a response you trust. A failed response or asset load rejects the swap.
+
+A JSON Endpoint can return the same partial as structured data.
+
+```typescript
+app.get('/comments-data', async (ctx) => {
+	const comments = await getComments();
+	return ctx.json(await ctx.renderPartialData(CommentList, { comments }));
+});
+```
+
+`renderPartialData()` returns `{ html, assets: { styles, scripts } }`. The two arrays contain URLs. The HTML carries any inline runtime dependencies and tag attributes in an inert template. Pass the JSON response or the decoded object to `applyPartial()`.
+
+For a plain DOM swap, the automatic lifecycle needs the Integration's bootstrap already loaded on the host Page. On a Page with no islands, declare a Browser Script that imports the bootstrap you need. Use `@ecopages/react/island-bootstrap` or `@ecopages/react/late-island-bootstrap` for React, and `@ecopages/solid/bootstrap` or `@ecopages/solid/late-bootstrap` for Solid. Solid also needs its recorder and the fragment's hydration data before mounting. Plain swaps leave inert asset templates in place, so load the fragment's dependencies yourself or use `applyPartial()`.
+
 ### Response Helpers
 
 ```typescript
@@ -117,7 +143,7 @@ ctx.render(View, props, { status: 200 })
 ctx.renderPartial(View, props)
 ```
 
-`ctx.render()` and `ctx.renderPartial()` also take `nonce`, for a [Content Security Policy](/docs/core/streaming#content-security-policy). A view with `stream: true` streams from `ctx.render()`; see [Streaming](/docs/core/streaming).
+`ctx.render()`, `ctx.renderPartial()` and `ctx.renderPartialData()` also take `nonce`, for a [Content Security Policy](/docs/core/streaming#content-security-policy). A view with `stream: true` streams from `ctx.render()`; see [Streaming](/docs/core/streaming).
 
 ## Route Groups
 

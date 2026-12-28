@@ -1,3 +1,4 @@
+import type { PartialData } from './partial.ts';
 import type { RenderDelivery } from './streamed-render.ts';
 import type { Readable } from 'node:stream';
 import type { ComponentIdentity } from './component-identity.ts';
@@ -1655,7 +1656,7 @@ export interface RenderContext {
 	): Promise<Response>;
 
 	/**
-	 * Render an eco.page view without layout (for partials/fragments).
+	 * Renders a Component or View without Layouts or the Html shell. The response includes an inert asset manifest when the partial needs dependencies.
 	 *
 	 * @remarks
 	 * Pass an imported view. Core resolves Integration-owned imports at render
@@ -1666,6 +1667,13 @@ export interface RenderContext {
 		props: P,
 		options?: RenderOptions,
 	): Promise<Response>;
+
+	/** Renders a partial and returns its HTML and asset URLs for a custom response. */
+	renderPartialData<P = Record<string, unknown>>(
+		view: EcoComponent<P> | ViewReference<P>,
+		props: P,
+		options?: Pick<RenderOptions, 'nonce'>,
+	): Promise<PartialData>;
 
 	/**
 	 * Return a JSON response.
@@ -1867,7 +1875,7 @@ export interface ApiMiddlewareContext<TRequest extends Request = Request, TServe
  */
 export interface FileRouteMiddlewareContext<TRequest extends Request = Request, TServer = any> extends Omit<
 	ApiMiddlewareContext<TRequest, TServer>,
-	'render' | 'renderPartial' | 'query'
+	'render' | 'renderPartial' | 'renderPartialData' | 'query'
 > {}
 
 /**

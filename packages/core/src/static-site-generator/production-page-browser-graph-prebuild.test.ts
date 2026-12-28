@@ -209,6 +209,63 @@ test('prebuildProductionPageBrowserGraphs records the browser build when no rout
 	assert.deepEqual(events, ['resolve']);
 });
 
+test('prebuildProductionPageBrowserGraphs filters, deduplicates, and routes partial exports by component owner', async () => {
+	const appConfig = await createAppConfig();
+	const partialFile = path.join(appConfig.rootDir, 'src/components/mixed.tsx');
+	const reactIsland = Object.assign(() => '<button />', {
+		config: { island: true as const, integration: 'react' },
+	});
+	const solidIsland = Object.assign(() => '<button />', {
+		config: { island: { 'on:visible': true as const }, integration: 'solid' },
+	});
+	const plainComponent = Object.assign(() => '<p />', { config: { integration: 'react' } });
+	vi.spyOn(requireAppRuntime(appConfig).moduleLoader, 'importModule').mockResolvedValue({
+		default: reactIsland,
+		ReactIsland: reactIsland,
+		SolidIsland: solidIsland,
+		PlainComponent: plainComponent,
+		helper: () => 'not-a-component',
+	});
+	const events: string[] = [];
+	buildAppBrowserClientMock.mockImplementation(async () => {
+		events.push('build');
+	});
+	const reactPlan = createPlan('react');
+	const solidPlan = createPlan('solid');
+	const reactRenderer = {
+		planProductionPartials: vi.fn(async () => ({
+			plan: reactPlan,
+			prepare: async () => void events.push('prepare react'),
+			preparations: [],
+		})),
+	};
+	const solidRenderer = {
+		planProductionPartials: vi.fn(async () => ({
+			plan: solidPlan,
+			prepare: async () => void events.push('prepare solid'),
+			preparations: [],
+		})),
+	};
+	const fallbackRenderer = { planProductionPartials: vi.fn(async () => undefined) };
+
+	await prebuildProductionPageBrowserGraphs(
+		appConfig,
+		[],
+		{
+			getPageRenderer: () => fallbackRenderer as never,
+			getExplicitViewRenderer: (name) =>
+				(name === 'react' ? reactRenderer : name === 'solid' ? solidRenderer : null) as never,
+		},
+		{ partialExports: new Map([[partialFile, ['default', 'ReactIsland', 'SolidIsland', 'PlainComponent']]]) },
+	);
+
+	assert.deepEqual(reactRenderer.planProductionPartials.mock.calls, [[[reactIsland, plainComponent]]]);
+	assert.deepEqual(solidRenderer.planProductionPartials.mock.calls, [[[solidIsland]]]);
+	assert.equal(fallbackRenderer.planProductionPartials.mock.calls.length, 0);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [reactPlan, solidPlan]]]);
+	assert.deepEqual(events, ['build', 'prepare react', 'prepare solid']);
+});
+
 test('clearProductionPageBrowserGraphSession clears production session records and the ledger file', async () => {
 	const appConfig = await createAppConfig();
 	const runtime = requireAppRuntime(appConfig);

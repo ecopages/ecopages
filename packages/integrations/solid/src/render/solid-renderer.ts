@@ -33,7 +33,7 @@ import {
 	SOLID_PLUGIN_NAME,
 } from '../solid.constants.ts';
 import { assertDocumentHead, assertLeavesDocumentToHtml, dropDocumentElements } from './document-elements.ts';
-import { renderFinished } from './finished-render.ts';
+import { markHydrationData, renderFinished } from './finished-render.ts';
 import { warnIslandInPlace } from './island-in-place.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
@@ -161,7 +161,7 @@ const createHooks = (
 			if (input.documentPart === 'page') assertLeavesDocumentToHtml(html, getPageFiles(input.component));
 			return {
 				...RESULT,
-				html: `${open}${html}${close}${lazy?.links() ?? ''}`,
+				html: `${open}${isIsland ? markHydrationData(html, renderId) : html}${close}${lazy?.links() ?? ''}`,
 				...(isIsland &&
 					componentInstanceId && {
 						rootAttributes: buildIslandHostAttributes({

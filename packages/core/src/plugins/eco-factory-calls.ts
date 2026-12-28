@@ -98,6 +98,15 @@ export function findDefaultPageCall(program: AstNode): AstNode | undefined {
 	return collectExportValues(nodes(program.body), pageCallOf).get('default');
 }
 
+/** Whether the module locally exports an `eco.component(...)` declaration. */
+export function getDeclaredComponentExports(program: AstNode): string[] {
+	const componentCallOf = (value: unknown) => {
+		const expression = unwrapExpression(value);
+		return expression && isEcoFactoryCall(expression, 'component') ? expression : undefined;
+	};
+	return [...collectExportValues(nodes(program.body), componentCallOf).keys()];
+}
+
 /** What `valueOf` gives each top-level `const`, exported or not, whose initializer it answers for. */
 function collectConstValues<T>(statements: AstNode[], valueOf: (value: unknown) => T | undefined): Map<string, T> {
 	const identities = new Map<string, T>();

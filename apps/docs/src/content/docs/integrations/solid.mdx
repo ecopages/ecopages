@@ -183,6 +183,8 @@ With `hydratePages: false`:
 
 An island works the same with either setting in a Solid Layout or Html template around a Page of another Integration, and in the `children` you pass to a component of one. On a Page that hydrates, and inside another island, the component hydrates with the tree around it. The option changes nothing there, and `ecopages dev` says so.
 
+A declared `eco.component({ island })` reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) has its browser module, integration bootstrap, and CSS emitted by `ecopages build` and is stamped as an Island Host (`<eco-solid-root>`) by `ctx.renderPartial()`. Rendering a declared `island` in production without a built browser module throws an error naming the component file instead of returning static HTML. A plain `eco.component()` without `island` that no Page shows as an island returns static HTML in production.
+
 ## Lazy components
 
 `lazy` of `solid-js` puts a component in a file of its own. The server renders it like any other, and the browser loads the file before it hydrates, so put it in a `<Loading>` for the times it first shows in the browser.
@@ -298,7 +300,6 @@ In `ecopages dev`, an edit to a script file that exports only components shows i
 - **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component apart from the rest, use [`lazy`](#lazy-components) of `solid-js`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **A Content Security Policy needs a nonce.** Solid hydrates with inline scripts: one that records events, and those with the data of late content. A page with a root therefore needs `cache: 'dynamic'` and a [nonce](/docs/core/streaming#content-security-policy) under a policy without `'unsafe-inline'`. Without one no root hydrates, and the browser's console says so.
-- **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.
 
 ## Related guides
 

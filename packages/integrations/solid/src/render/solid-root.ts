@@ -118,9 +118,10 @@ function prepareIsland(
  * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
  *
  * @remarks
- * The production build has no module for a Component that no document of the app shows as an island, such as one only
- * `ctx.renderPartial` renders. The dev server has one for every file, so there such a Component gets a root, but takes
- * any prop, as in production.
+ * A declared `island` component must have a built browser module in production instead of silently downgrading to
+ * static HTML. Non-island components that no document of the app shows as an island, such as one only
+ * `ctx.renderPartial` renders, have no production browser module and render as static HTML. The dev server has a URL
+ * for every file, so there such a Component gets a root, but takes any prop, as in production.
  */
 async function prepareComponent(
 	app: AppConfig,
@@ -131,6 +132,11 @@ async function prepareComponent(
 	const { component } = input;
 	const { children: _, ...props } = input.props;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
+	if (!moduleUrl && component.config?.island) {
+		throw new Error(
+			`[ecopages] The Solid island in ${file} has no built browser module. Import it from app.ts, an Endpoint, or a Page so \`ecopages build\` includes it.`,
+		);
+	}
 	if (component.config?.island || isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
 	return moduleUrl ? prepareIsland(app, input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
 }

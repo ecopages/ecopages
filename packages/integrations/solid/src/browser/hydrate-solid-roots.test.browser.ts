@@ -24,6 +24,7 @@ const scope = globalThis as unknown as { _$HY?: Recorder; testComponents?: Recor
 const clicks: string[] = [];
 let failures = 0;
 const modules: string[] = [];
+const stops: (() => void)[] = [];
 
 /** A module whose component claims its button as compiled Solid code does, and fails `failures` times first. */
 function createModule(name: string): string {
@@ -79,6 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	for (const stop of stops.splice(0)) stop();
 	for (const url of modules.splice(0)) URL.revokeObjectURL(url);
 	document.body.replaceChildren();
 	delete scope._$HY;
@@ -93,6 +95,7 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 	click('direct');
 	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
 	const hydrateLate = hydrateSolidRoots();
+	stops.push(hydrateLate.dispose);
 	markLoading('loading');
 
 	await vi.waitFor(() => expect(clicks).toEqual(['direct']));
@@ -106,7 +109,7 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 it('keeps the clicks made on the roots a client navigation brings, and none on a root it kept', async () => {
 	document.body.innerHTML = `${createRoot('first')}<main></main>`;
 	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
-	hydrateSolidRoots();
+	stops.push(hydrateSolidRoots().dispose);
 	click('first');
 	await vi.waitFor(() => expect(isHydrated('first')).toBe(true));
 	click('first');

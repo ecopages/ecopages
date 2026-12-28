@@ -248,7 +248,7 @@ An island is a React tree of its own, so:
 
 On a Page that hydrates, and inside another island, the component hydrates with the tree around it. `island` changes nothing there, and `ecopages dev` warns about a trigger. A React component inside a component of another Integration is an island without the option, and may set one to get a trigger. It hydrates with everything in it, unless it gets children: then only the components in it that set `island` hydrate.
 
-`ctx.renderPartial()` returns static HTML in production for an island that no Page shows as one.
+A declared `eco.component({ island })` reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) has its browser module, integration bootstrap, and CSS emitted by `ecopages build` and is stamped as an Island Host (`<eco-island>`) by `ctx.renderPartial()`. Rendering a declared `island` in production without a built browser module throws an error naming the component file instead of returning static HTML. A plain `eco.component()` without `island` returns static HTML from `ctx.renderPartial()`.
 
 Hydratable React components stamp [island host attributes](/docs/core/island-hosts) on their SSR root for devtools and client hydration.
 

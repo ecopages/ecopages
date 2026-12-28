@@ -3,7 +3,7 @@ import { createElement, useEffect, useLayoutEffect, useState, type ElementType, 
 import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { eco } from '@ecopages/core';
-import { registerRerunScript } from '@ecopages/core/client';
+import { registerIslandAdapter } from '@ecopages/core/internal/client';
 import { startPageHydration, type PageHydrationOptions } from './browser/page-hydration.ts';
 import { hydrateIslandHosts } from './browser/island-hydration.ts';
 import { foreignBoundary } from './browser/foreign-boundary.ts';
@@ -85,7 +85,7 @@ function trackErrors() {
 }
 
 afterEach(() => {
-	islandRuntimeState?.observer?.disconnect();
+	islandRuntimeState?.islands?.dispose();
 	islandRuntimeState = undefined;
 	cleanupPageRoot();
 	clearPageState();
@@ -185,19 +185,20 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 			runs: 1,
 		},
 		{ content: 'no island', island: '', runs: 0 },
-	])('A boundary filled in the browser with $content runs the island bootstrap $runs times', ({ island, runs }) => {
+	])('A boundary filled in the browser with $content mounts $runs Island Hosts', async ({ island, runs }) => {
 		const key = getForeignSubtreeKey(LitCounter, { count: 1 });
 		const fetched = new DOMParser().parseFromString(
 			`<main>${renderForeignSubtreeBoundary(key, `<lit-counter></lit-counter>${island}`)}</main>`,
 			'text/html',
 		);
 		setPageState({ module: '/assets/next.js', props: {}, document: fetched });
-		const islandsAtRun: number[] = [];
-		onTestFinished(
-			registerRerunScript('ecopages-react-island-bootstrap', () => {
-				islandsAtRun.push(document.querySelectorAll('eco-island').length);
-			}),
-		);
+		const mounted: HTMLElement[] = [];
+		const adapter = registerIslandAdapter({
+			selector: '[data-eco-island-module]',
+			mount: async (hosts) => void mounted.push(...hosts),
+			unmount: () => {},
+		});
+		onTestFinished(adapter.dispose);
 		const container = document.createElement('div');
 		document.body.append(container);
 		const root = createRoot(container);
@@ -205,7 +206,8 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 		flushSync(() => root.render(createElement(ReactPage)));
 
 		expect(container.querySelector('lit-counter')).not.toBeNull();
-		expect(islandsAtRun).toEqual(Array.from({ length: runs }, () => 1));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(mounted).toEqual(runs ? [container.querySelector('eco-island')] : []);
 		root.unmount();
 	});
 

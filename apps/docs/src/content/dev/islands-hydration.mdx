@@ -20,6 +20,7 @@ sources:
   - packages/core/src/eco/global-injector-map.ts
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
+  - packages/core/src/client/lazy-trigger-report.ts
   - packages/core/src/client/island-lifecycle.ts
   - packages/core/src/client/late-islands.ts
   - packages/core/src/client/early-events.ts
@@ -270,7 +271,7 @@ Content that React Flight renders, in a server component or what a server functi
 
 React would report the attribute as a mismatch, since its browser render has none. `liftLazyTriggers()` (`hydration/browser/lazy-triggers.ts`) takes it off the elements a Page or Island is about to hydrate and puts it back after the first commit; the injector unbinds and binds again as the attribute changes. A click between the two does not start the script. After a mismatch React creates the elements again, without their triggers, and development warns, naming the scripts. A `<Suspense>` that hydrates later than that can still report it in development.
 
-After a client navigation React Router renders the Page in the browser, where no Component knows its trigger, so its lazy scripts do not load. In development `lazy-trigger-notice.ts` compares the page with the server document and warns, naming the scripts.
+After a client navigation the React router renders the Page in the browser, where no Component knows its trigger, so its lazy scripts do not load. The Solid router does the same when a Layout stays. In development the `lazy-trigger-notice.ts` of each compares the page with the server document through `reportMissingLazyTriggers()` of core, which warns and names the scripts.
 
 ## Across Integrations
 

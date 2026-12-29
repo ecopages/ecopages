@@ -97,6 +97,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **The Page is created, not claimed.** Solid trusts the server for the text, attributes and structure of an element it claims. The server rendered the Page with the first state of its Layouts, and the live ones have moved on. So `createServedElements` turns claiming off for that render: Solid creates the elements with the live context, and still reads the server's data, so no loader runs again.
 - **Foreign Children** exist only as server HTML, so the boundary takes their elements out of the fetched document by hydration key (`withFetchedSubtrees`).
 - **Data scripts.** `adoptHydrationData` runs the next root's scripts as copies with the nonce of the live document.
+- **Lazy scripts** of the next Page do not load, since only the server's HTML has their triggers. In development `browser/lazy-trigger-notice.ts` finds them in the fetched document and warns ([Lazy triggers](/dev/islands-hydration#lazy-triggers)).
 - **Shown again.** `tier.content` holds the current Page, so a Layout that hides and shows its children renders that one.
 
 A Page that throws while it renders halts Solid's updates, so the router loads its document.

@@ -1,6 +1,8 @@
 import { isProductionRuntime } from '@ecopages/core';
 import {
+	answerUnheardTraversal,
 	type ClientRouterOptions,
+	commitHistoryEntry,
 	commitNavigationPage,
 	decideQueuedNavigationReplay,
 	DEFAULT_CLIENT_ROUTER_OPTIONS,
@@ -123,6 +125,10 @@ export class SolidRouter {
 			{ url: new URL(window.location.href), direction: 'replace' },
 			{ isSuperseded: () => signal.aborted },
 		);
+		answerUnheardTraversal((shownHref) => {
+			this.shownHref = shownHref;
+			this.onPopState();
+		});
 	}
 
 	stop(): void {
@@ -307,8 +313,7 @@ export class SolidRouter {
 			},
 			beforeCommit: () => {
 				saveScrollPositions(toPath(previousUrl));
-				if (direction === 'forward') window.history.pushState(null, '', url.href);
-				else if (url.href !== window.location.href) window.history.replaceState(null, '', url.href);
+				commitHistoryEntry(url, direction);
 			},
 			releaseOutgoingPage: () => releaseLiveOwner(ROUTER_OWNER),
 			swap: () => {

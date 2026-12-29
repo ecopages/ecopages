@@ -4,7 +4,12 @@
  */
 
 import type { EcoNavigationEvent } from '@ecopages/core/client';
-import { getEcoNavigationRuntime, recordServerHead, schedulePageLoad } from '@ecopages/core/client';
+import {
+	answerUnheardTraversal,
+	getEcoNavigationRuntime,
+	recordServerHead,
+	schedulePageLoad,
+} from '@ecopages/core/client';
 import {
 	getAnchorFromNavigationEvent,
 	isStaticAssetHref,
@@ -178,6 +183,10 @@ export class EcoRouter {
 			{ url: new URL(window.location.href), direction: 'replace' },
 			{ isSuperseded: () => !this.started },
 		);
+		answerUnheardTraversal((shownHref) => {
+			this.shownHref = shownHref;
+			this.handlePopState();
+		});
 	}
 
 	/**
@@ -335,7 +344,7 @@ export class EcoRouter {
 	 * A followed fragment of the shown page is left to the browser (`isFragmentPopState`), unless a navigation is
 	 * in flight, whose page would otherwise appear under this URL.
 	 */
-	private handlePopState(_event: PopStateEvent): void {
+	private handlePopState(): void {
 		const { fragmentClick } = this;
 		this.fragmentClick = null;
 		if (this.isAnotherNavigationRuntimeActive()) return;

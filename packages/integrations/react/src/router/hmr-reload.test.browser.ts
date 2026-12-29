@@ -170,7 +170,7 @@ describe('EcoRouter HMR Integration', () => {
 
 		await expect(reloadPromise).resolves.toBe(true);
 		await waitUntil(() => expect(pushStateSpy).toHaveBeenCalledOnce());
-		expect(pushStateSpy.mock.calls.map(([, , href]) => href)).toEqual(['/docs']);
+		expect(pushStateSpy.mock.calls.map(([, , href]) => href)).toEqual([`${window.location.origin}/docs`]);
 		expect(window.location.hash).toBe('');
 		expect(fetchSpy).toHaveBeenCalledTimes(2);
 		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^queued$/);

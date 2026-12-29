@@ -83,7 +83,7 @@ The router imports the URL as the document gives it. In development that is the 
 
 ### The swap
 
-The swap renders inside `startTransition()` and waits for a deferred that `EcoRouter`'s effect resolves once the page state is committed. `eco:after-swap` and the view transition snapshot thus come after React has rendered. History updates before the swap: `pushState` for forward, `replaceState` for replace or a redirect to another path.
+The swap renders inside `startTransition()` and waits for a deferred that `EcoRouter`'s effect resolves once the page state is committed. `eco:after-swap` and the view transition snapshot thus come after React has rendered. History updates before the swap, through core's `commitHistoryEntry()`.
 
 In the same transition the router publishes the next Page: its module URL for HMR (`setActivePageModule()`), and its module, props, tier props and fetched document (`setPageState()`). A Foreign Subtree in the new Page takes its server HTML from that document ([Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree)).
 

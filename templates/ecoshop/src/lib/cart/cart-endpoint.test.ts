@@ -3,7 +3,7 @@ import { createDemoProvider } from '@/lib/commerce/demo/demo-provider';
 import cartFixture from '@/lib/commerce/shopify/__fixtures__/cart.json';
 import { createShopifyProvider } from '@/lib/commerce/shopify/shopify-provider.server';
 import type { CartLineQuantity, CommerceProvider } from '@/lib/commerce/types';
-import { CART_COOKIE, readCartId } from './cart-cookie';
+import { CART_COOKIE, cartCookieFor, readCartId } from './cart-cookie';
 import {
 	cartActionSchema,
 	handleCartGet,
@@ -162,6 +162,55 @@ describe('cart endpoint without JavaScript', () => {
 	});
 });
 
+describe('cart saves whose answers arrive out of order', () => {
+	/** Keeps cookies as a browser does: the last answer to arrive replaces the cookies it names. */
+	function createBrowser() {
+		const cookies = new Map<string, string>();
+		const cookieHeader = () => Array.from(cookies, ([name, value]) => `${name}=${value}`).join('; ');
+		return {
+			receive(response: Response): void {
+				const [name, value] = cookieFrom(response).split('=') as [string, string];
+				cookies.set(name, value);
+			},
+			setQuantity: (variantId: string, quantity: number, leaving?: boolean) =>
+				applyCartAction(cartRequest(cookieHeader()), provider, {
+					intent: 'set-lines',
+					lines: [{ variantId, quantity }],
+					leaving,
+				}),
+			async quantities(): Promise<number[]> {
+				const cart = await provider.getCart(readCartId(new Headers({ cookie: cookieHeader() })) ?? '');
+				return cart?.lines.map((line) => line.quantity) ?? [];
+			},
+		};
+	}
+
+	it('keeps what the shopper left with when the answer to an older save arrives last', async () => {
+		const browser = createBrowser();
+		const older = await browser.setQuantity(fieldShirtM, 2);
+		const last = await browser.setQuantity(fieldShirtM, 3, true);
+
+		browser.receive(last);
+		browser.receive(older);
+
+		expect(await browser.quantities()).toEqual([3]);
+	});
+
+	it('takes the changes made after the shopper came back, and keeps what they left with the next time', async () => {
+		const browser = createBrowser();
+		browser.receive(await browser.setQuantity(fieldShirtM, 2, true));
+		browser.receive(await browser.setQuantity(fieldShirtM, 4));
+		expect(await browser.quantities()).toEqual([4]);
+
+		const older = await browser.setQuantity(fieldShirtM, 5);
+		const last = await browser.setQuantity(fieldShirtM, 6, true);
+		browser.receive(last);
+		browser.receive(older);
+
+		expect(await browser.quantities()).toEqual([6]);
+	});
+});
+
 describe('cart page script on a Shopify store', () => {
 	const { cart } = cartFixture.data;
 	const [held] = cart.lines.nodes;
@@ -185,7 +234,7 @@ describe('cart page script on a Shopify store', () => {
 			apiVersion: '2026-10',
 			fetch: async () => Response.json(answers.shift()),
 		});
-		const cookie = `${CART_COOKIE}=${encodeURIComponent(cart.id)}`;
+		const [cookie] = cartCookieFor(cart.id, cartRequest('')).split(';') as [string];
 		return applyCartAction(cartRequest(cookie), shopify, { intent: 'set-lines', lines });
 	}
 

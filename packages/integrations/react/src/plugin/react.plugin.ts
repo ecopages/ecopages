@@ -22,7 +22,6 @@ import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MAX_MS } from './react.cons
 import type { ReactMdxOptions, ReactPluginOptions } from './react.types.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactDevTransformContributor } from '../dev-transform/react-dev-transform-contributor.ts';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import type { MdxLoaderPlugin } from '@ecopages/mdx/core/loader';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
@@ -53,33 +52,17 @@ const resolveReactMdxCompilerOptions = (mdxOptions: ReactMdxOptions): CompileOpt
 	resolveMdxCompilerOptions(mdxOptions, { jsxImportSource: 'react' });
 
 /**
- * Fails a router adapter written for the generated-entry contract, which a JavaScript config can still pass.
- *
- * @remarks
- * Without `bootstrap` no Page could hydrate, and the first request would fail with an error that names no cause.
- */
-function assertValidRouterAdapter(router: ReactRouterAdapter | undefined): void {
-	if (router === undefined || typeof router.bootstrap === 'string') return;
-	throw new TypeError(
-		`reactPlugin({ router }) needs an adapter with a \`bootstrap\`, the package specifier of a module that calls bootPage from '@ecopages/react/page-hydration'. The adapter "${router.name}" has none: \`importPath\`, \`components\` and \`getRouterProps\` were removed.`,
-	);
-}
-
-/**
  * Fails the removed `explicitGraph` option, which a JavaScript config can still pass, and a router without hydration.
- *
- * @remarks
- * Ignoring `explicitGraph` would leave every Page of an app without a router static, with no error.
  */
 function assertValidHydration(options: ReactPluginOptions): void {
 	if ('explicitGraph' in options) {
 		throw new TypeError(
-			'reactPlugin: `explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
+			'reactPlugin: `explicitGraph` was removed. React Pages hydrate unless you set `hydratePages: false`.',
 		);
 	}
-	if (options.router !== undefined && options.hydratePages === false) {
+	if (options.router && options.hydratePages === false) {
 		throw new TypeError(
-			'reactPlugin: `hydratePages: false` cannot be combined with a `router`, which runs in the script that hydrates the Page. Remove one of the two.',
+			'reactPlugin: `hydratePages: false` cannot be combined with `router`, which runs in the script that hydrates the Page. Remove one of the two.',
 		);
 	}
 }
@@ -101,17 +84,19 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
  *
  * Defaults:
  * - `extensions`: `['.tsx']`
- * - `hydratePages`: `true` with a `router`, otherwise `false`
+ * - `hydratePages`: `true`
+ * - `router`: on, unless `hydratePages` is `false`
  * - MDX is disabled when `mdx` is omitted
  * - `mdx.extensions`: `['.mdx']`
  */
 const resolveReactPluginOptions = (
 	options: ReactPluginOptions = {},
 ): { serve: ReactServeOptions; mdxCompilerOptions?: CompileOptions } => {
-	const { extensions: userExtensions, router, mdx, hydratePages, dependencies, renderTimeoutMs } = options;
+	const { extensions: userExtensions, mdx, hydratePages = true, dependencies, renderTimeoutMs } = options;
 	assertValidRenderTimeout(renderTimeoutMs);
-	assertValidRouterAdapter(router);
 	assertValidHydration(options);
+	const { router: routerOption = hydratePages } = options;
+	const router = routerOption === true ? {} : routerOption || undefined;
 	const extensions = [...(userExtensions ?? ['.tsx'])];
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];
 
@@ -131,7 +116,7 @@ const resolveReactPluginOptions = (
  * contributor. It hands the serve half's renderer the HMR page metadata cache.
  */
 export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
-	private readonly routerAdapter: ReactRouterAdapter | undefined;
+	private readonly hasRouter: boolean;
 	private readonly mdxCompilerOptions: CompileOptions | undefined;
 	private readonly mdxExtensions: string[];
 	private readonly getMdxLoaderPlugin?: () => EcoBuildPlugin;
@@ -164,7 +149,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		});
 
 		this.serverComponents = serverComponents;
-		this.routerAdapter = serve.router;
+		this.hasRouter = serve.router !== undefined;
 		this.hmrPageMetadataCache = hmrPageMetadataCache;
 		this.mdxCompilerOptions = mdxCompilerOptions;
 		this.mdxExtensions = serve.mdxExtensions ?? ['.mdx'];
@@ -291,7 +276,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			context: manager.getDefaultContext(),
 			projectRoot: context.appConfig.rootDir,
 			pageMetadataCache: this.hmrPageMetadataCache,
-			routerAdapter: this.routerAdapter,
+			hasRouter: this.hasRouter,
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
 			ownedTemplateExtensions: this.extensions,
 			allTemplateExtensions: context.appConfig.templatesExt,

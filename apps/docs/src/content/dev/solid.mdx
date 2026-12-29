@@ -1,6 +1,6 @@
 ---
 title: "Solid"
-description: "How the Solid Integration compiles Solid 2 for the server and the browser, renders finished and streamed Pages, Islands and Foreign Children, and hydrates every root with one static script."
+description: "How the Solid Integration compiles Solid 2 for the server and the browser, renders finished and streamed Pages, Islands and Foreign Children, hydrates every root with one static script, and navigates between Pages."
 section: packages
 order: 24.5
 sources:
@@ -38,6 +38,7 @@ An app chooses the extension, so each plugin asks core who owns a file (`findInt
 | `content/` | `createLazyCollectionComponents` for Solid MDX content collections |
 | `render/` | the renderer |
 | `browser/` | the modules the browser loads |
+| `router/` | the client router, and `useRouter` |
 | `dev/` | HMR and the development build |
 
 Solid documents little of what `solid-internals/` reads. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned to the last release the tests ran with, since its output has to match the runtime.
@@ -58,7 +59,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **Which Pages.** The `hydratePages` setting of the renderer decides whether a Page is a root. Otherwise it renders like a static Layout.
 - **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
 - **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks declared Islands and Pages or Components a document of this process has as a root (`isRootOfDocument`); a non-island Component only `ctx.renderPartial` renders is static in production and takes any prop.
-- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. On the browser, `hydrateSolidRoots` calls `ensurePageConfigLayouts` so MDX Pages exporting `config.layout` compose the same Layout stack as the server. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
+- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. On the browser, `readPageParts` calls `ensurePageConfigLayouts` so MDX Pages exporting `config.layout` compose the same Layout stack as the server. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
 
@@ -70,6 +71,37 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - Solid replays clicks made before hydration and then stops recording for the whole document, so a root that hydrates later may lose its own. Roots with a trigger are bound before that, and keep theirs ([Declared islands](#declared-islands)).
 - Removing a top-level root disposes it and any nested Island Hosts, including hosts the root detached earlier. A nested root stays mounted while its owner temporarily removes it.
 - A client navigation brings roots after Solid stopped recording. Right after the swap, `recordNewRoots` has it record again when one of them is not hydrated yet, with Solid's own set of hydrated elements.
+
+## Client router
+
+`resolveHydration` in `solid.plugin.ts` turns the options into one setting, `router`: the options of the router, or nothing. With it, the renderer names `solid-router` as the document's owner, writes the options on the Page root (`data-eco-root-router`) and lists `./router/bootstrap`, which core links only where the HTML has that attribute. The page's bootstrap loads the same without a router, so `router: false` ships none of it.
+
+`SolidRouter` listens for links and history, fetches, and commits through the shared pipeline ([Navigation](/dev/navigation)). It is registered from the first Solid Page of the document on, and stays registered after it handed the document to another router.
+
+**Two bootstraps, one Page.** `browser/page-router.ts` is the slot between them. `hydrateSolidRoots` waits for the router when the Page root has the attribute, and has it compose the Page. The router uses the slot's `importRoot`, so both import the same instance of a module.
+
+**Outlets.** With `persistLayouts`, `composeView` puts the children of each Layout in an `<eco-solid-outlet data-eco-outlet="DEPTH:ID">`, on both sides. `ID` is the hydration id of the content, which has an owner of its own, so the browser can render the next Page with the ids the server gave it.
+
+**Three swaps** (`PageSwap`):
+
+| The two Pages | What is replaced |
+| --- | --- |
+| share outer Layouts | the content of the innermost shared outlet |
+| share none, and Solid composed all Layouts of both | the root element; it hydrates like that of a loaded document |
+| anything else | the content of `<body>` |
+
+**A shared swap** is done by `PageTree`. A Layout is kept while both Pages have the same function at the same place.
+
+- **Props.** A kept Layout reads its props through a proxy over a signal (`createLiveProps`). Solid's `merge` with a function creates an owner, which would shift the hydration ids.
+- **One place.** The outlet must stand once in both documents. If a Layout hides its children, or shows them twice, the Layout around it is tried. New props can move the children to another place, so `replace` applies them first, with no content, and then looks the outlet up again.
+- **The Page is created, not claimed.** Solid trusts the server for the text, attributes and structure of an element it claims. The server rendered the Page with the first state of its Layouts, and the live ones have moved on. So `createServedElements` turns claiming off for that render: Solid creates the elements with the live context, and still reads the server's data, so no loader runs again.
+- **Foreign Children** exist only as server HTML, so the boundary takes their elements out of the fetched document by hydration key (`withFetchedSubtrees`).
+- **Data scripts.** `adoptHydrationData` runs the next root's scripts as copies with the nonce of the live document.
+- **Shown again.** `tier.content` holds the current Page, so a Layout that hides and shows its children renders that one.
+
+A Page that throws while it renders halts Solid's updates, so the router loads its document.
+
+`useRouter()` has a server version behind the `node` export condition, like that of [React](/dev/react-router#wiring).
 
 ## Components of lazy
 

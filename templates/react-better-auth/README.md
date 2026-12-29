@@ -146,7 +146,7 @@ The database includes tables for:
 - **Runtime**: Node.js (Bun optional)
 - **Framework**: Ecopages
 - **UI**: React 19
-- **Routing**: @ecopages/react-router
+- **Routing**: The client router of `@ecopages/react`
 - **Auth**: Better Auth
 - **Database**: SQLite + Drizzle ORM + libSQL
 - **Styling**: Tailwind CSS v4

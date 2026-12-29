@@ -28,6 +28,7 @@
 - Type a Page as `eco.page<Props, JSX.Element>` and read `props.name` in the JSX. Do not destructure `props`.
 - Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. Put `<Errored>` around that `<Loading>`, or one failed part stops the whole Page. The loader's code ships to the browser and runs there too: put no secret or database query in it. `fetch` an API handler instead, or load what only one visitor may see in `props`.
 - `<html>`, `<head>` and `<body>` go in the Html template only, and page metadata in `metadata`, not `useHead`.
+- Links between hydrating Solid Pages navigate in the browser by default, and the Layouts both Pages declare keep their signals, DOM and context. Turn it off with `solidPlugin({ router: false })`. A Layout must read `props.x` where it uses it, or it shows the first Page's values.
 - Details: [/docs/integrations/solid.md](/docs/integrations/solid.md).
 
 ## MDX ownership rules
@@ -63,7 +64,7 @@ import { reactPlugin } from '@ecopages/react';
 reactPlugin({ mdx: {} });
 ```
 
-A React Page hydrates only with `router: ecoRouter()` (`@ecopages/react-router`) or `hydratePages: true`; otherwise its state and handlers do nothing. Ecopages writes the hydration scripts and data. Render `<head>` and `<body>{children}</body>` in `src/includes/html.tsx`, never `<body>` in a layout of a hydrating Page: that is an error.
+A React Page hydrates, and links between React Pages navigate in the browser, without any option. `reactPlugin({ router: false })` makes each link load a full page. With `hydratePages: false` a React Page is static HTML and only components with `island` are interactive. Ecopages writes the hydration scripts and data. Render `<head>` and `<body>{children}</body>` in `src/includes/html.tsx`, never `<body>` in a layout of a hydrating Page: that is an error.
 
 Use React only when the user requests it or a dependency requires the React ecosystem.
 

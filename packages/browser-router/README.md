@@ -8,7 +8,7 @@ Client-side navigation and view transitions for server-rendered Ecopages pages. 
 - **Lifecycle events**: `eco:before-swap`, `eco:after-swap` and `eco:page-load`.
 
 > [!WARNING]
-> Pages that React hydrates as a whole need [@ecopages/react-router](../react-router/README.md) instead. React islands work with this router. A site with both kinds of pages can use both routers, which hand navigations to each other.
+> Pages that React or Solid hydrates as a whole use the router of [@ecopages/react](https://ecopages.app/docs/ecosystem/react-router) or [@ecopages/solid](https://ecopages.app/docs/integrations/solid#client-router) instead. Islands work with this router. A site with both kinds of pages can use both routers, which hand navigations to each other.
 
 ## Installation
 

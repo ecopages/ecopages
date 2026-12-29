@@ -41,6 +41,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { hydratePages: false },
 		});
 
 		const Layout = ({ children }: { children?: ReactNode }) => (
@@ -74,6 +75,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { hydratePages: false },
 		});
 
 		const Outer = ({ children }: { children?: ReactNode }) => <div data-layout="outer">{children}</div>;
@@ -106,7 +108,11 @@ describe('ReactRenderer unified SSR layout composition', () => {
 
 	describe('a layout that does not render its children', () => {
 		function renderNested(layouts: Array<(props: { children?: ReactNode }) => ReactNode>) {
-			const renderer = new TestReactRenderer({ appConfig, assetResolver: assetService });
+			const renderer = new TestReactRenderer({
+				appConfig,
+				assetResolver: assetService,
+				reactConfig: { hydratePages: false },
+			});
 			const Page = () => <p>content</p>;
 			Page.config = {
 				identity: { id: 'page', file: '/tmp/pages/nested.tsx', integration: 'react' },

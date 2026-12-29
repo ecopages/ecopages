@@ -33,7 +33,6 @@
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.17.0",
 		"@ecopages/react": "workspace:*",
-		"@ecopages/react-router": "workspace:*",
 		"@ecopages/scripts-injector": "^0.2.0",
 		"@ecopages/solid": "workspace:*",
 		"@ecopages/testing": "workspace:*",

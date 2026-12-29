@@ -5,7 +5,7 @@
  * When every shell layout is React-managed, compose one element tree via
  * {@link composeLayoutPageTree} / {@link composeLayoutPageTreeFromShell} instead of
  * rendering each tier separately. This keeps SSR DOM shape aligned with client
- * hydration through `@ecopages/react/layout-compose`.
+ * hydration through `layout-compose.ts`.
  */
 
 import type { EcoComponent } from '@ecopages/core';

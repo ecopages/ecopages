@@ -10,7 +10,7 @@
 
 import { defineServeIntegration, type AssetDefinition, type ServeIntegration } from '@ecopages/core/integration';
 import type React from 'react';
-import type { ReactRouterAdapter } from './contracts/router-adapter.ts';
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import type { HmrPageMetadataCache } from './hmr/page-metadata-cache.ts';
 import type { ReactRendererConfig } from './plugin/react.types.ts';
 import { REACT_PLUGIN_NAME } from './plugin/react.constants.ts';
@@ -30,9 +30,9 @@ export type ReactServeOptions = {
 	extensions?: string[];
 	/** The extensions whose Pages are MDX. @default ['.mdx'] */
 	mdxExtensions?: string[];
-	/** The router adapter, as data: its name, bootstrap specifier and JSON options. */
-	router?: ReactRouterAdapter;
-	/** Whether the browser hydrates React Pages. @default `true` with a `router`, otherwise `false` */
+	/** The options of the client router. Without them it is off: the build half turns it on. */
+	router?: ClientRouterOptions;
+	/** Whether the browser hydrates React Pages. @default true */
 	hydratePages?: boolean;
 	/** How long server rendering waits for Suspense, in milliseconds. */
 	renderTimeoutMs?: number;
@@ -47,7 +47,7 @@ export type ReactBuildHooks = {
 
 /**
  * The serve half of the React Integration: `ReactRenderer`, server rendering through `react-dom`, hydration and
- * island assets named by bundle profile, the router adapter as data, and the Page payload.
+ * island assets named by bundle profile, the client router's options as data, and the Page payload.
  */
 export function createServeIntegration(
 	options: ReactServeOptions = {},
@@ -55,7 +55,7 @@ export function createServeIntegration(
 	serverComponents?: ReactRendererConfig['serverComponents'],
 ): ServeIntegration<React.ReactNode> {
 	const reactConfig = {
-		routerAdapter: options.router,
+		router: options.router,
 		mdxExtensions: options.mdxExtensions ?? ['.mdx'],
 		hmrPageMetadataCache: build?.hmrPageMetadataCache,
 		hydratePages: options.hydratePages,

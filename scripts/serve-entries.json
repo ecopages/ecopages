@@ -21,7 +21,7 @@
 		"@ecopages/react/server/serve",
 		"@ecopages/solid/serve",
 		"@ecopages/content-processor",
-		"@ecopages/react-router",
+		"@ecopages/react/router",
 		"@ecopages/core/view-reference",
 		"@ecopages/file-system",
 		"@ecopages/kitajs/eco-embed",

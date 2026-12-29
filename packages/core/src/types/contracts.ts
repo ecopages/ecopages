@@ -733,10 +733,6 @@ export type EcoComponentConfig = {
 	 * The layout receives the page content as `children` and is responsible for
 	 * providing the page structure (header, footer, navigation, etc.).
 	 *
-	 * For React pages with client-side routing, the layout also handles the router context.
-	 * Use `EcoRouter` and `PageContent` from `@ecopages/react-router` in layouts that
-	 * need SPA navigation support.
-	 *
 	 * @example
 	 * ```tsx
 	 * // Simple layout (no routing)

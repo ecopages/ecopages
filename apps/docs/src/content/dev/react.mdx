@@ -17,9 +17,7 @@ sources:
   - packages/integrations/react/src/mdx/
   - packages/integrations/react/src/content/
   - packages/integrations/react/src/app/
-  - packages/integrations/react/src/contracts/router-adapter.ts
   - packages/integrations/react/README.md
-  - packages/react-router/src/adapter.ts
 ---
 
 # React
@@ -46,7 +44,7 @@ The model has four parts:
 | Global dependencies | none of its own; `dependencies` adds the app's |
 | HMR | `ReactHmrStrategy` plus `ReactDevTransformContributor` |
 
-Options: `router` (a `ReactRouterAdapter`), `hydratePages`, `experimental.serverComponents` ([React server components](/dev/react-server)), `mdx`, `dependencies` and `renderTimeoutMs` (whole milliseconds, validated at construction).
+Options: `router` (a boolean or `ClientRouterOptions`), `hydratePages`, `experimental.serverComponents` ([React server components](/dev/react-server)), `mdx`, `dependencies` and `renderTimeoutMs` (whole milliseconds, validated at construction).
 
 ## Server rendering
 
@@ -84,7 +82,7 @@ Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 ## Which trees hydrate
 
-A Page hydrates with `hydratePages`, which defaults to `true` with a router adapter and to `false` without one. `reactPlugin()` throws for `false` with a router, whose code runs in the hydration bootstrap, and for the old name `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
+A Page hydrates unless `hydratePages` is `false`. `reactPlugin()` throws for `false` with `router` on, whose code runs in the hydration bootstrap, and for the removed `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
 
 Islands are the other way in: core decides which Components are Island Hosts and stamps `data-eco-island*` ([Islands and hydration](/dev/islands-hydration)).
 
@@ -105,7 +103,7 @@ The errors and warnings for `eco.component({ island })` are in `render/declared-
 
 - **Reruns.** Both bootstraps register a callback with `registerRerunScript()`. A navigation that activates their script id calls it without fetching the script again ([Navigation](/dev/navigation#contract-for-router-authors)).
 - **Late modules.** A Page's module can arrive after a navigation left the Page, so `bootPage()` hydrates only while the page data still names that module. The bootstrap itself can arrive that late too. A navigation keeps its tag, so it goes by the page data: a page without any is not React's, and it does nothing there.
-- **Shared state.** `page-runtime.ts` and `island-runtime.ts` are Browser Runtimes. The Page one holds the page data, the root, cleanup and HMR registration; hydration, HMR and the router share it, and `@ecopages/react/page-runtime` re-exports what react-router needs.
+- **Shared state.** `page-runtime.ts` and `island-runtime.ts` are Browser Runtimes. The Page one holds the page data, the root, cleanup and HMR registration; hydration, HMR and the router share it.
 - **Marker.** `body[data-eco-hydrated]` is set after the root's first commit and removed on cleanup or restore of server HTML. In development it returns when a repaired tree commits.
 - **Timing.** In development, `page-hydration.ts` reports the duration of the first `hydrateRoot()` to the Dev Toolbar (`hydration-clock.ts`). Production drops that code.
 
@@ -186,7 +184,7 @@ They key off the module, not the entry that reached it, because a shared module 
 
 ## React in the browser graph
 
-React, React DOM, `@ecopages/react/layout-compose`, the bootstrap packages and the router's bootstrap are ordinary packages: no Integration declares a fixed URL or rewrites their imports.
+React, React DOM and the bootstrap packages, the router's included, are ordinary packages: no Integration declares a fixed URL or rewrites their imports.
 
 - **Production.** Bootstraps, Page modules and island modules are entries of one app-wide build (`APP_BROWSER_CLIENT_BUNDLE_ID`) with code splitting. React is a content-hashed `immutable` chunk, loaded once per page. Rolldown's CommonJS interop gives the entries React's named exports.
 - **Development.** A bootstrap is served at the URL an import of its package gets from the vendor graph (`IHmrManager.resolveModuleUrl`), a Page or island module at its dev transform URL ([Dev server](/dev/dev-server)). The bootstraps' packages are declared with `getVendorEntries`, since no scanned module imports them. Registering a Page or island module crawls what it imports, so its packages are built before the HTML that loads it is sent.
@@ -221,7 +219,7 @@ exported where declared, through `export { ... }` or as a named default. A highe
 
 `page-hydration-hmr.ts` is its browser half, linked only in development by `@ecopages/react/page-hmr-setup`, ahead of the bootstrap. Production holds none of the handler, refetch, head merge or overlay code. `handlePageHmr` imports the new module, then:
 
-- **With `react-router`**, calls `reloadCurrentPage`, which fetches the page and imports the module that document names (`clearCache` only if the layout stack differs by reference).
+- **With the router**, calls `reloadCurrentPage`, which fetches the page and imports the module that document names (`clearCache` only if the layout stack differs by reference).
 - **Without**, calls `refetchServerRender()`, reads props (and the module URL, when present) from that document's page data, publishes the document, and re-renders the root. A `reload` outcome reloads; `failed` or `skipped` leaves the page.
 
 If an uncaught error tears the root down, the server HTML is restored. An update whose mount generation is stale stops. Production releases the root. Development keeps it, marked failed (`page-root-failure.ts`), so the edit that fixes the error renders into it with no reload.
@@ -272,15 +270,14 @@ export const Card = __ecoRefreshComponent(import.meta.url, "Card",
 
 ## Router hookup
 
-A `ReactRouterAdapter` is data: `name`, `bootstrap` (the package specifier of a static module that replaces `page-bootstrap`) and optional JSON `options`. `ecoRouter()` of `@ecopages/react-router` returns `name: 'eco-router'` and `bootstrap: '@ecopages/react-router/page-bootstrap'`.
+`reactPlugin()` resolves `router` once: `true`, or no value on hydrating Pages, becomes `{}`, and `false` becomes `undefined`. The serve options and the renderer carry that value, so options mean the router is on.
 
-The router writes its bootstrap once: it calls `bootPage<TOptions>` with `{ hydrateRoot }` and a `createTree(Page, data)`, where `data` holds `props`, `tiers` and `router`. The same `createTree` rebuilds the tree on a direct hot update. `readPageDataDocument` throws on script text that is not JSON, since empty props would hydrate silently; a document without a valid envelope reads as no page data.
+The router's bootstrap calls `bootPage<TOptions>` with `{ hydrateRoot }` and a `createTree(Page, data)`, where `data` holds `props`, `tiers` and `router`. The same `createTree` rebuilds the tree on a direct hot update. `readPageDataDocument` throws on script text that is not JSON, since empty props would hydrate silently; a document without a valid envelope reads as no page data.
 
-With an adapter the plugin:
+With the router on, the plugin:
 
-- links the router's bootstrap on every Page and keeps its package in the vendor graph,
-- writes `options` into the page data as `router`,
-- hydrates every React Page,
+- links `@ecopages/react/router/page-bootstrap` on every Page in place of `page-bootstrap` and keeps it in the vendor graph,
+- writes the options into the page data as `router`,
 - sets `ECO_DOCUMENT_OWNER_ATTRIBUTE` to `react-router` on the document.
 
 Navigation itself is in [React router](/dev/react-router), [Browser router](/dev/browser-router) and [Navigation](/dev/navigation).

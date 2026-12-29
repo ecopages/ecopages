@@ -2,7 +2,7 @@
  * The browser side of `ecopages dev`: HMR handlers, build errors, hydration timing and the dev toolbar contract.
  *
  * @remarks
- * Kept apart from `@ecopages/core/client`, which server-rendered packages such as `@ecopages/react-router` import,
+ * Kept apart from `@ecopages/core/client`, which server-rendered modules such as `@ecopages/react/router` import,
  * so a production start never loads HMR or dev toolbar code.
  */
 export {

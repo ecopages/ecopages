@@ -8,6 +8,8 @@ import {
 	LAZY_COLLECTION_PACKAGE,
 	MDX_RUNTIME_PACKAGE,
 	REFRESH_PACKAGE,
+	ROUTER_BOOTSTRAP_PACKAGE,
+	ROUTER_PACKAGE,
 	SOLID_PLUGIN_NAME,
 } from '../solid.constants.ts';
 import { createDevelopmentBuildPlugin } from './development-build-plugin.ts';
@@ -49,6 +51,8 @@ export function createSolidDevTransformContributor(options: {
 				DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
 				FOREIGN_BOUNDARY_PACKAGE,
 				REFRESH_PACKAGE,
+				ROUTER_BOOTSTRAP_PACKAGE,
+				ROUTER_PACKAGE,
 			],
 		}),
 	};

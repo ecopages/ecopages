@@ -44,6 +44,7 @@ describe('React SSR and hydration layout parity', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { hydratePages: false },
 		});
 		const { react } = renderer.getRuntime();
 

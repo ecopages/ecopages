@@ -90,7 +90,7 @@ flowchart TD
 | --- | --- | --- |
 | `static-export` | Node | `static-build-export.test.ts` of the kitchen sink, which runs a production build and so resolves packages without the `development` condition. |
 | `shared-core` | Node | Every `*.test.ts(x)` of the packages except Solid, plus `scripts/`, `playground/explicit-routes`, the e2e helpers, the build-output tests in `e2e/fixtures/*/*.test.ts` and the bench libraries of the kitchen sink. |
-| `browser` | Chromium through `@vitest/browser-playwright` | `*.test.browser.ts(x)` under `packages` and `apps`, and `templates/docs-starter`. The router packages (`browser-router`, `react-router`) test DOM behavior here. |
+| `browser` | Chromium through `@vitest/browser-playwright` | `*.test.browser.ts(x)` under `packages` and `apps`, and `templates/docs-starter`. The routers (`browser-router` and `integrations/react/src/router`) test DOM behavior here. The Solid router needs compiled Solid Pages, so its behavior is tested end to end (`solid.router.test.e2e.ts`). |
 | `solid` | Node, through Solid's compiler | The tests of `packages/integrations/solid`, whose JSX only that compiler reads. |
 | `docs` | Node | The tests of `apps/docs/src/lib`, with the app's own `@` alias and the Ecopages JSX runtime. |
 | `docs-starter`, `llm-wiki`, `eco-commerce`, `ecoshop` | Node | The tests of those four templates, each with its own config. |

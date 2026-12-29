@@ -33,7 +33,6 @@ import {
 	type ForeignModule,
 } from '@ecopages/core/integration/browser-graph';
 import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
 import { buildReactDevTransformPlugins, type ReactHmrBuildTarget } from './react-hmr-dev-transform-plugins.ts';
@@ -54,7 +53,7 @@ export interface ReactHmrStrategyOptions {
 	context: DefaultHmrContext;
 	projectRoot?: string;
 	pageMetadataCache: HmrPageMetadataCache;
-	routerAdapter?: ReactRouterAdapter;
+	hasRouter?: boolean;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	ownedTemplateExtensions?: string[];
 	allTemplateExtensions?: string[];
@@ -74,7 +73,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	private readonly allTemplateExtensions: string[];
 	private readonly context: DefaultHmrContext;
 	private readonly pageMetadataCache: HmrPageMetadataCache;
-	private readonly routerAdapter?: ReactRouterAdapter;
+	private readonly hasRouter: boolean;
 	private readonly replaceModule?: ReplaceBrowserModule;
 	private readonly foreignModuleOf: (filePath: string) => ForeignModule | undefined;
 
@@ -90,7 +89,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 		this.context = options.context;
 		this.projectRoot = options.projectRoot ?? path.dirname(this.context.getSrcDir());
 		this.pageMetadataCache = options.pageMetadataCache;
-		this.routerAdapter = options.routerAdapter;
+		this.hasRouter = options.hasRouter ?? false;
 		this.getMdxLoaderPlugin = options.getMdxLoaderPlugin;
 		this.replaceModule = options.replaceModule;
 		this.ownedTemplateExtensions = new Set(options.ownedTemplateExtensions ?? ['.tsx']);
@@ -294,7 +293,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	getVendorEntries(): DevTransformVendorEntries {
 		return {
 			resolveFrom: path.dirname(path.fromFileUrl(import.meta.url)),
-			specifiers: [...getReactBrowserPackages(this.routerAdapter), ...REACT_REFRESH_PACKAGES],
+			specifiers: [...getReactBrowserPackages(this.hasRouter), ...REACT_REFRESH_PACKAGES],
 		};
 	}
 

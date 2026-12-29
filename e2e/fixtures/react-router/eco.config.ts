@@ -1,6 +1,5 @@
 import { defineConfig } from '@ecopages/core/config';
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 
 const persistLayouts = process.env.ECOPAGES_PERSIST_LAYOUTS === 'true';
 const artifactScope = process.env.ECOPAGES_E2E_ARTIFACT_SCOPE?.trim();
@@ -15,7 +14,7 @@ export default defineConfig({
 	devPrewarmPaths: ['/', '/docs'],
 	integrations: [
 		reactPlugin({
-			router: ecoRouter({ persistLayouts }),
+			router: { persistLayouts },
 			mdx: {},
 		}),
 	],

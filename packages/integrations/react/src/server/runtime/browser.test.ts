@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { serverFunctionReference } from './browser.ts';
 
 vi.mock('../../hydration/browser/foreign-boundary.ts', () => ({ foreignBoundaryReference: () => () => null }));
-vi.mock('../../hydration/browser/page-runtime-api.ts', () => ({ getPageState: () => undefined }));
+vi.mock('../../hydration/browser/page-runtime.ts', () => ({ getPageState: () => undefined }));
 
 afterEach(() => vi.unstubAllGlobals());
 

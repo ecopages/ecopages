@@ -21,7 +21,8 @@ export type NavigationCommitPipelineInput = {
 	isSuperseded?: () => boolean;
 	viewTransitionsEnabled: boolean;
 	persistAttribute?: string;
-	includeBodyScripts?: boolean;
+	/** Which scripts of the new body run, all of them by default. */
+	includeBodyScripts?: boolean | ((script: HTMLScriptElement) => boolean);
 	skipScriptActivation?: (script: HTMLScriptElement) => boolean;
 	onReloadRequested?: () => void | Promise<void>;
 	/** Updates the history, inside the transition, once nothing can turn the swap into a reload. */

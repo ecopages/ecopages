@@ -31,10 +31,7 @@ import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
 import { Page } from './fixture/test-page';
 
-const mockRouterAdapter = {
-	name: 'test-router',
-	bootstrap: '@test/router/page-bootstrap',
-};
+const mockRouter = { viewTransitions: false };
 
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-renderer-test-')));
 
@@ -224,6 +221,7 @@ describeRendererContract({
 				),
 			} as never,
 			resolvedIntegrationDependencies: [],
+			reactConfig: { hydratePages: false },
 		});
 		testRenderer.htmlTemplate = HeadedHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
 		return testRenderer;
@@ -426,7 +424,7 @@ describe('ReactRenderer', () => {
 
 		it('does not stamp an island host when no componentInstanceId is provided', async () => {
 			const { testRenderer, assetResolver } = createRendererWithAssets({
-				routerAdapter: mockRouterAdapter,
+				router: mockRouter,
 			});
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
 				title: string;
@@ -1012,7 +1010,7 @@ describe('ReactRenderer', () => {
 	});
 
 	it('serializes route params and query over conflicting page props', async () => {
-		const testRenderer = createRenderer();
+		const testRenderer = createRenderer({ hydratePages: false });
 		const htmlTemplateMock = vi.fn(({ children }: HtmlTemplateProps) => children as unknown as ReactNode);
 
 		await testRenderer.render({
@@ -1068,9 +1066,9 @@ describe('ReactRenderer', () => {
 		);
 	});
 
-	it('skips hydration assets for pages unless a router or hydratePages is set', async () => {
-		const withoutHydration = createRenderer();
-		const withHydration = createRenderer({ hydratePages: true });
+	it('skips hydration assets for pages with hydratePages: false', async () => {
+		const withoutHydration = createRenderer({ hydratePages: false });
+		const withHydration = createRenderer();
 		const createPageModule = (file: string) => {
 			const declared: typeof Page = () => <div>Hello World</div>;
 			declared.config = { identity: { id: file, file, integration: 'react', defaultPage: true } };
@@ -1099,10 +1097,10 @@ describe('ReactRenderer', () => {
 	});
 
 	it.each([
-		{ router: 'a router', reactConfig: { routerAdapter: mockRouterAdapter }, shell: 'React', Html: HtmlTemplate },
+		{ router: 'a router', reactConfig: { router: mockRouter }, shell: 'React', Html: HtmlTemplate },
 		{
 			router: 'a router',
-			reactConfig: { routerAdapter: mockRouterAdapter },
+			reactConfig: { router: mockRouter },
 			shell: 'other',
 			Html: NonReactHtmlTemplate,
 		},
@@ -1121,7 +1119,7 @@ describe('ReactRenderer', () => {
 	});
 
 	it('writes no page data for a Page that never hydrates', async () => {
-		const testRenderer = createRenderer();
+		const testRenderer = createRenderer({ hydratePages: false });
 		testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
 
 		const { body } = await testRenderer.execute({ file: pageFilePath, params: {}, query: {} });
@@ -1189,7 +1187,7 @@ describe('ReactRenderer', () => {
 				layout: Layout,
 				render: () => <h1>Hello</h1>,
 			});
-			const rendering = renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), page, BodylessHtml);
+			const rendering = renderPage(createRenderer({ router: mockRouter }), page, BodylessHtml);
 
 			await expect(rendering).rejects.toThrow(
 				/In the Html template, src\/includes\/html\.\S+, render <body>{children}<\/body>/,
@@ -1199,7 +1197,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('fails and names the Page when its Page Package has no Page module', async () => {
-			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			const testRenderer = createRenderer({ router: mockRouter });
 			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
 
 			const rendering = renderPage(testRenderer, Page, HtmlTemplate);
@@ -1211,7 +1209,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('keeps a <body> in the Layout of a Page that never hydrates', async () => {
-			const html = await renderPage(createRenderer(), PageInBodyLayout, BodylessHtml);
+			const html = await renderPage(createRenderer({ hydratePages: false }), PageInBodyLayout, BodylessHtml);
 
 			expect(html).toContain('<body class="site"><h1>Hello</h1></body>');
 		});
@@ -1222,9 +1220,9 @@ describe('ReactRenderer', () => {
 				{ config: NonReactHtmlTemplate.config },
 			);
 
-			await expect(
-				renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), Page, HeadlessHtml),
-			).rejects.toThrow('The Html template renders no <head>');
+			await expect(renderPage(createRenderer({ router: mockRouter }), Page, HeadlessHtml)).rejects.toThrow(
+				'The Html template renders no <head>',
+			);
 		});
 	});
 
@@ -1267,7 +1265,7 @@ describe('ReactRenderer', () => {
 		};
 
 		it('puts only props, Params, Query and tiers in the router envelope, never locals', async () => {
-			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			const testRenderer = createRenderer({ router: mockRouter });
 			testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
 			vi.spyOn(testRenderer.pagePayloadService, 'resolvePageModuleUrl').mockReturnValue('/assets/dashboard.js');
 
@@ -1276,7 +1274,7 @@ describe('ReactRenderer', () => {
 
 			expect(html).toContain('<h1>Ada</h1>');
 			expect(html).not.toContain(SECRET_TOKEN);
-			expect(Object.keys(envelope).sort()).toEqual(['moduleUrl', 'props', 'schemaVersion', 'tiers']);
+			expect(Object.keys(envelope).sort()).toEqual(['moduleUrl', 'props', 'router', 'schemaVersion', 'tiers']);
 			expect(envelope.props).toEqual({ user: { id: 'u1', name: 'Ada' }, params: {}, query: {} });
 			expect(envelope.tiers).toEqual([{ name: 'Ada' }]);
 		});
@@ -1364,7 +1362,7 @@ describe('ReactRenderer', () => {
 
 	describe('renderExplicitView', () => {
 		it('should stamp router-backed documents with an explicit owner marker', async () => {
-			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			const testRenderer = createRenderer({ router: mockRouter });
 			const MockView = ((props: { title: string }) => <h1>{props.title}</h1>) as unknown as EcoComponent<{
 				title: string;
 			}>;
@@ -1376,7 +1374,7 @@ describe('ReactRenderer', () => {
 		});
 
 		it('should emit canonical page data for router-backed views inside non-react html templates', async () => {
-			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			const testRenderer = createRenderer({ router: mockRouter });
 			testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
 			const MockView = ((props: { title: string }) => <h1>{props.title}</h1>) as unknown as EcoComponent<{
 				title: string;

@@ -19,9 +19,10 @@ After a deploy, the first link an open tab follows into the new build loads the 
 	<RuiAlertTitle>Framework Compatibility</RuiAlertTitle>
 	<RuiAlertDescription>
 		<p>
-			This package works with server-rendered pages (Ecopages JSX, KitaJS, Lit, Solid, HTML, MDX), React islands included.
-			Pages that React hydrates as a whole need{' '}
-			<a href="/docs/ecosystem/react-router">@ecopages/react-router</a>. A site with both kinds of pages can use
+			This package works with server-rendered pages (Ecopages JSX, KitaJS, Lit, HTML, MDX), islands included.
+			Pages that React or Solid hydrates as a whole use the router of{' '}
+			<a href="/docs/ecosystem/react-router">@ecopages/react</a> or{' '}
+			<a href="/docs/integrations/solid#client-router">@ecopages/solid</a>. A site with both kinds of pages can use
 			both routers: they hand navigations to each other.
 		</p>
 	</RuiAlertDescription>

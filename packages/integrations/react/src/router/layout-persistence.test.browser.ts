@@ -8,7 +8,7 @@ import {
 	createMockPageComponent,
 	createPageWithCollidingDisplayNameLayout,
 	useRouterTestEnvironment,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 describe('EcoRouter layouts', () => {
 	const ctx = useRouterTestEnvironment();

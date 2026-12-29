@@ -12,7 +12,7 @@ import {
 	htmlPageResponse,
 	useRouterTestEnvironment,
 	waitUntil,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 describe('EcoRouter navigation runtime ownership', () => {
 	const ctx = useRouterTestEnvironment();

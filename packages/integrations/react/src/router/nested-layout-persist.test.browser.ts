@@ -23,7 +23,7 @@ vi.mock('./navigation.ts', async (importOriginal) => {
 });
 
 import { EcoRouter, PageContent } from './router.ts';
-import { waitForRouterOwner } from './react-router.harness.ts';
+import { waitForRouterOwner } from './react-router.test-helpers.ts';
 
 type NestedLayoutComponent = FC<{ children?: ReactNode }>;
 

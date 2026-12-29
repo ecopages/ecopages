@@ -13,7 +13,7 @@ import {
 	htmlPageResponse,
 	useRouterTestEnvironment,
 	waitUntil,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 type PageWithLayoutModule = typeof import('./fixtures/page-with-layout.tsx');
 

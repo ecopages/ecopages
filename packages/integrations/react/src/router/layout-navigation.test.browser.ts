@@ -24,7 +24,7 @@ vi.mock('./navigation.ts', async (importOriginal) => {
 });
 
 import { EcoRouter, PageContent } from './router.ts';
-import { htmlPageResponse, useRouterTestEnvironment } from './react-router.harness.ts';
+import { htmlPageResponse, useRouterTestEnvironment } from './react-router.test-helpers.ts';
 
 type LayoutComponent = FC<{ children?: ReactNode }> & {
 	config?: { identity?: { id: string; file: string; integration: string } };

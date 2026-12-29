@@ -3,7 +3,7 @@ import { createRoot, hydrateRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { useRouter } from '@ecopages/react/router';
 import { EcoRouter, PageContent } from './router.ts';
-import { useRouterTestEnvironment, waitUntil } from './react-router.harness.ts';
+import { useRouterTestEnvironment, waitUntil } from './react-router.test-helpers.ts';
 
 const RouterButton = () => {
 	const { isNavigating } = useRouter();

@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { createElement, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { EcoRouter, PageContent } from './router.ts';
-import { useRouterTestEnvironment } from './react-router.harness.ts';
+import { useRouterTestEnvironment } from './react-router.test-helpers.ts';
 
 /** The browser renders each layout tier from props the server resolved and never runs a layout factory. */
 describe('EcoRouter layouts rendered from server-resolved tier props', () => {

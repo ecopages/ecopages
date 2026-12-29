@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/image-processor",
-	"version": "0.17.1",
+	"version": "0.18.0",
 	"description": "Import image files in an Ecopages app and render them at the right size",
 	"keywords": [
 		"image",

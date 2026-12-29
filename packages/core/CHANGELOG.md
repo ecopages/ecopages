@@ -1,5 +1,384 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- [#1640](https://github.com/ecopages/ecopages/pull/1640) [`b7ecd82`](https://github.com/ecopages/ecopages/commit/b7ecd82cc1550248fd96f6487d798143b19944a9) Thanks [@andeeplus](https://github.com/andeeplus)! - Routes in `app.ts` that match the same URL, WebSocket routes included, are now compared segment by segment from the left. At the first difference a literal wins over a param, and a param over a wildcard or catch-all. Before, core added up points per segment, so a longer route made of params could win over a literal prefix:
+
+    ```ts
+    app.get('/:org/:project/:issue', showIssue);
+    app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [requireAdmin] });
+    ```
+
+    `GET /admin/files/7` went to `showIssue`, and `requireAdmin` never ran. It now goes to `showAdmin`, after `requireAdmin`. The same holds for routes registered with `app.get()` and the other methods, in groups, by `defineApiHandler` and with `app.websocket()`. File routes keep their order.
+
+    You are affected if two routes with the same method, or two WebSocket routes, match one URL, and one of these is true:
+
+    - One has a literal where the other has a param, and the segments before it are the same or there are none, such as `/admin/*` and `/:org/:project/:issue`, or `/docs/:slug` and `/:section/intro`. The one with the literal now answers.
+    - One is the other plus a wildcard or catch-all, such as `/admin` and `/admin/*`. The shorter one now answers `/admin`; the wildcard did before.
+    - One has segments after a wildcard, such as `/files/*/raw` and `/files/:id`. The param now answers; the wildcard did before. Segments after a wildcard were never compared with the URL.
+    - One has a param with a suffix where the other has a bare param, such as `/:name.md/:id` and `/:name/edit`. The suffix now answers `/x.md/edit`.
+
+    **Check your guards.** Only the middleware of the route that answers runs, so in each of these cases the middleware of the route that no longer answers does not run. If it guarded that URL, add it to the route that answers now:
+
+    - With `/:org/admin` guarded and `/acme/*` open, `GET /acme/admin` ran the guard. It now goes to `/acme/*`, without it.
+    - A WebSocket route often checks the caller in its `context()`, and only that of the route that answers runs. With `/admin/:id/:view` and `/:room/log/live`, a connection to `/admin/log/live` went to the second. It now goes to the first.
+    - With `/admin/*` guarded and `/admin` open, `GET /admin` ran the guard. It now goes to `/admin`, without it. Startup warns if `/admin` has no middleware at all. With other middleware on `/admin`, such as a session, startup warns only if `/admin/*` has a guard made with `createGuard()` and `/admin` has none. Any guard on `/admin`, even a weaker one, turns the warning off, and a check written another way is not known as a guard, so look at these routes yourself. If everyone may open `/admin`, add `anyone` to its `middleware`.
+
+    Startup does not compare WebSocket routes. To check an app, list its routes with `*`, `[...param]` or a param. For each one, look for a route with the same method, or another WebSocket route, that matches one of its URLs, and request that URL.
+
+- [#1662](https://github.com/ecopages/ecopages/pull/1662) [`bc06f97`](https://github.com/ecopages/ecopages/commit/bc06f97e46dce90712ccbfb4ecc8b0a181dc74d7) Thanks [@andeeplus](https://github.com/andeeplus)! - A file whose whole name is one of the denied extensions, such as `.pem` or `.key`, is now denied like `server.pem`: the development server no longer serves it, a build fails when browser code imports it, and a build no longer copies it for server code that names it with `new URL()`. List it in `serverFiles` if the server must have it.
+
+    In development, a module whose file is deleted while the server handles a request for it now counts as missing, instead of failing the request with a file read error.
+
+- [#1644](https://github.com/ecopages/ecopages/pull/1644) [`fac9563`](https://github.com/ecopages/ecopages/commit/fac9563dd66f8f1ddeedf9ba692daf420af71b3c) Thanks [@andeeplus](https://github.com/andeeplus)! - The environment helpers, such as `isDevelopmentRuntime`, `isProductionRuntime`, `isEcopagesEnvEnabled` and `getEcopagesEnv`, and the type `EcopagesEnvironmentVariable` have their types in the published package again, from every `@ecopages/core` entry that exports them. They were `any`, or an error without `skipLibCheck`, because another file took the place of their declarations. A wrong use of one can now fail your type check. `@ecopages/core/env` is unchanged.
+
+- [#1618](https://github.com/ecopages/ecopages/pull/1618) [`0a0bd18`](https://github.com/ecopages/ecopages/commit/0a0bd1810fa6dcec5af1c47eaf63f295beb98592) Thanks [@andeeplus](https://github.com/andeeplus)! - `createGuard()` makes a middleware that decides who may go on. It refuses with a `Response` or an `HttpError`, and lets the request through by returning `next(locals)`. Nothing behind it runs before it has decided. It works in the `middleware` list of a Page, a route and an endpoint, and inside `composeMiddleware()`.
+
+    ```ts
+    export const requireEditor = createGuard(async (ctx, next) => {
+    	const user = await readUser(ctx.request);
+    	if (!user) throw HttpError.Unauthorized();
+    	if (user.role !== 'editor') throw HttpError.Forbidden();
+    	return next({ user });
+    });
+    ```
+
+    A guard that builds on others takes them first, and gets their locals:
+
+    ```ts
+    export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
+    	if (!locals.user.isAdmin) throw HttpError.Forbidden();
+    	return next();
+    });
+    ```
+
+    `anyone` says that everyone may go on. List it where Ecopages reports a missing guard and there should be none: on a server function, or on a route beside a guarded wildcard. It checks nothing, and it is no guard.
+
+- [#1613](https://github.com/ecopages/ecopages/pull/1613) [`5173ac4`](https://github.com/ecopages/ecopages/commit/5173ac4c2e4a1e9bc2280db25d7a6996db38f7d9) Thanks [@andeeplus](https://github.com/andeeplus)! - Browser code can no longer import a file that may hold secrets. `ecopages build` put the content of such a file into the scripts it wrote; it now fails, and `ecopages dev` shows the same error, which lists each import with the file it leads to.
+
+    The files are the ones the development server never serves: `.env`, `.env.*`, `.npmrc`, `.yarnrc.yml`, a file with the extension `.pem`, `.key`, `.crt`, `.cer`, `.der`, `.p12` or `.pfx`, anything inside `.git`, and a link to or from one of these. The check covers page and layout scripts, component scripts, hydrated components and the packages they import. In a TypeScript file, an import whose value is never used is removed first and does not count. With `@ecopages/react`, `fs.readFileSync(path.resolve('.env'), 'utf8')` in browser code fails too; a read that only `props` makes still works.
+
+    To fix the error, read the value on the server, for example in the page's `props`, and return only what the browser may see. If the content is public, rename the file: `.env.json` to `settings.json`, for example. If a package ships the file, use that package on the server only. Server code still imports these files.
+
+    A stylesheet that a Component or an HTML file declares, or that a module imports, is refused in the same way when it is one of these files or a link to one.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`e3665e8`](https://github.com/ecopages/ecopages/commit/e3665e8c54f47c0041145483e0072c2dfd9d03f9) Thanks [@andeeplus](https://github.com/andeeplus)! - A view that fails in `ctx.render()` answers with your 500 page, and the reason is logged. The visitor got the message of the error as JSON, in production too, and nothing was logged. `app.onError` gets the failure as an error that is no `HttpError`, so a handler that sends `error.toJSON()` no longer passes the message on.
+
+    If you wrote an Integration on `IntegrationRenderer`: `createRenderError()` is gone. Throw the error itself, and `render()` adds the prefix and keeps your error as the `cause`.
+
+- [#1677](https://github.com/ecopages/ecopages/pull/1677) [`271cb19`](https://github.com/ecopages/ecopages/commit/271cb1963539faf0fb39e42dcf8a3a7eeea02985) Thanks [@andeeplus](https://github.com/andeeplus)! - A renderer can put any value in the tree in place of a Component of another Integration: the `value` of a `resolved` `ForeignChildInterceptionResult` is now `unknown` instead of `string`. If your Integration reads it as text, check its type first.
+
+- [#1643](https://github.com/ecopages/ecopages/pull/1643) [`ef34709`](https://github.com/ecopages/ecopages/commit/ef3470944b28705ff205febe30456e5d4ce16257) Thanks [@andeeplus](https://github.com/andeeplus)! - Both forms of `app.group()` join the prefix and the route path in the same way:
+
+    - `app.group('/', ...)` can hold a route at `/`. It failed with `Invalid route path for GET: ""`.
+    - `app.group('/api', (r) => r.get('users', ...))` registers `/api/users`. It registered `/apiusers`, so `/api/users` was not found. If your app requests `/apiusers`, change the request.
+    - Doubled slashes are one slash: `/users` in the prefix `/api//` is `/api/users`.
+    - An empty route path is an error in both forms. In the callback form it stood for the prefix: use `/` for that.
+
+- [#1615](https://github.com/ecopages/ecopages/pull/1615) [`5154741`](https://github.com/ecopages/ecopages/commit/5154741877b187d642054cee0041f4e4822a6d90) Thanks [@andeeplus](https://github.com/andeeplus)! - A script with `lazy: { 'on:idle': true }` now waits until the browser is idle, for two seconds at most. Before, it loaded as soon as the page had bound it. A browser without `requestIdleCallback`, such as many versions of Safari, loads it at the page's `load` event or after two seconds, whichever is first. A click that comes before the script has loaded is lost, as before, and that time is longer now. For a script that must run early, leave `lazy` out; for a control, use `on:interaction` with `click` in the list, which keeps the first click.
+
+    An app that lists `@ecopages/scripts-injector` in its own `package.json` needs `^0.2.0` there, so that it has one copy with core.
+
+- [#1577](https://github.com/ecopages/ecopages/pull/1577) [`e764aff`](https://github.com/ecopages/ecopages/commit/e764aff246f89b9424782f35d9b41f0894f3b259) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `@ecopages/core/integration/browser-graph`, for an Integration that hydrates. `removeServerOnlyCode` removes server-only imports, the server-only options of `eco.page()` and the code only they used from a module before you compile it for the browser, and returns a source map. `createForeignBoundaryPlugin` replaces the Components of other Integrations that a browser module imports with a component of yours that keeps their server HTML.
+
+    React uses both. Its browser modules now have source maps that lead back to the source as you wrote it. The build error for a foreign Component whose module changed while the build ran names the Integration as `react`.
+
+    **Breaking:** `HmrStrategy` no longer has `ownsDevTransformEntrypoint`, which core never called. Answer `ownsModule(sourcePath, variant)` of your `DevTransformBundleContributor` instead.
+
+- [#1619](https://github.com/ecopages/ecopages/pull/1619) [`91bae98`](https://github.com/ecopages/ecopages/commit/91bae984383028a47488f555295e885d5536013e) Thanks [@andeeplus](https://github.com/andeeplus)! - An Integration can add code to the server. For Integration authors:
+
+    - `routes(context)` on the serve half returns routes the Integration answers itself. They run through the pipeline of the app's own, cross-site policy included, after the Integration is set up. They come before Pages, `app.static()` views and endpoint files. An app route with the same method and path answers in their place, with a warning, as does one with a literal path that a param of the route would take, and two Integrations with one method and path are an error. Start the path with a literal segment of your own, such as `/_orders/:id` or `/_orders/*`, so an app route that starts with a param does not come before it.
+    - `listProductionServerModuleEntries()` on the Integration plugin names source files the production server graph needs besides the app's routes, as a Processor already can.
+    - `browserBuilt(outputs)` on the Integration plugin runs once in a production build, when the browser scripts are written and before any Page renders. The build waits for it and fails when it does.
+    - `listServerRequirements(app)` on the Integration plugin names what the app declares that only such a route can answer. An app needs a server for an Integration's route only when the list is not empty.
+
+- [#1688](https://github.com/ecopages/ecopages/pull/1688) [`6981602`](https://github.com/ecopages/ecopages/commit/6981602fa40b18c7e19d43843b7e3bfd307d36ca) Thanks [@andeeplus](https://github.com/andeeplus)! - `IS_PRODUCTION_BUILD`, `adoptDocumentNonce` and `applyDocumentNonce` are no longer exported from `@ecopages/core/client`. What core shares only with the official packages now has entry points of its own under `@ecopages/core/internal`, which can change in any release. In your own browser code, read `process.env.NODE_ENV`, and the nonce from the `nonce` property of a script on the page.
+
+- [#1615](https://github.com/ecopages/ecopages/pull/1615) [`0dcaf82`](https://github.com/ecopages/ecopages/commit/0dcaf826a3efb6f32523a3f37b4f8fca98271d17) Thanks [@andeeplus](https://github.com/andeeplus)! - A React component can be interactive on a Page that does not hydrate: `eco.component({ island: true })`. Set `reactPlugin({ hydratePages: false })` for such Pages. Before, a React Page without a `router` or `explicitGraph: true` was HTML only.
+
+    `island` also takes one trigger, which delays the code of the component and its hydration. A click that comes too early is kept and runs once the component has hydrated, with or without a trigger. A submit that comes too early is kept only with a trigger, once the island's script has run on the page.
+
+    ```tsx
+    export const AddToCart = eco.component({
+    	island: { 'on:visible': true }, // or { 'on:idle': true }, { 'on:interaction': 'mouseenter,focusin' }
+    	render: ({ productId }: { productId: string }) => <AddToCartButton productId={productId} />,
+    });
+    ```
+
+    An island takes JSON props and no children, and renders one root element; anything else is an error that names the component. On a Page that hydrates, the option changes nothing.
+
+- [#1647](https://github.com/ecopages/ecopages/pull/1647) [`047fd7c`](https://github.com/ecopages/ecopages/commit/047fd7c826209bacba6d74fc0b071938906bea69) Thanks [@andeeplus](https://github.com/andeeplus)! - A `lazy` script works on React and Solid Components, Layouts and Pages, whose content became `[object Object]` or failed the build, and on every Lit template. It keeps working on a `.lit.tsx` Component whose JSX returns a string of markup that starts with an element.
+
+    - A lazy script with `on:visible` never loaded when its trigger was on the host of a React or Solid Island. The trigger is now on the element of the Component.
+    - The trigger of a Page is on the Page, no longer also on its outer Layout.
+    - A Component with a lazy script that renders only text keeps its text, and the server warns once with its file: its lazy scripts do not load without an element. The same holds for a Lit Component that returns a Component of another Integration by itself, outside a template.
+    - A Component with a lazy script and a `<Suspense>` as its root fails on a Page with `stream: true`, with an error that names its file: put an element around it.
+    - A React Html template with a lazy script that renders `<html>` through another component fails, with an error that names its file. Return `<html>` from the template itself.
+    - The trigger is never on a `<style>`, `<script>`, `<link>`, `<meta>` or `<template>`, but on the first element after it. An empty `<template>` with an attribute, such as an `id`, still fails as the first element, since frameworks leave one where content is still to come.
+    - After a client navigation between React Pages, the lazy scripts of the React Components on the new Page do not load, except of those the code of a server component renders. `ecopages dev` now names them in the browser console.
+    - Integrations have a new optional renderer hook, `wrapContent(content, { tag, attributes })`, which returns what a Component rendered inside that element. It returns `content` itself when no wrapper works for it, as for text, and the server then warns that the lazy scripts need an element.
+
+- [#1620](https://github.com/ecopages/ecopages/pull/1620) [`3dcd9e1`](https://github.com/ecopages/ecopages/commit/3dcd9e13aec939a6c41ad556160c603886d490dc) Thanks [@andeeplus](https://github.com/andeeplus)! - `findLostInJson(value, path)` in `@ecopages/core/integration` finds the first value JSON would drop or change, such as a `Date` or a function, and returns what it is and where, so an Integration can refuse props the browser would not get as the server had them.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`448c73b`](https://github.com/ecopages/ecopages/commit/448c73b6ce47f9aa428b360cd2823313b80c54ff) Thanks [@andeeplus](https://github.com/andeeplus)! - An installed package whose ES modules import their own CSS, such as `import './panel.css'`, now works: the Page that uses the component links the stylesheet. Before, the build failed with `Unknown file extension ".css"`, and so did the page in development. A package that imports images or leaves out file extensions works on the server too.
+
+    - A Page can now link package CSS it did not link before. A package's `index` file brings the CSS of everything it exports, so import `ui-kit/button` where the package offers it.
+    - Package CSS that no Page would get fails the build and names the file, for example when only an `import()` loads the package. An endpoint file (`*.api.ts`), a Generated File and `app.ts` render no document, so a package only they import loads without its CSS.
+    - A standalone build no longer fails on a `'use client'` file of a linked package that does not depend on `@ecopages/react`.
+
+- [#1707](https://github.com/ecopages/ecopages/pull/1707) [`3fe7e0e`](https://github.com/ecopages/ecopages/commit/3fe7e0e2b5d0bcc31d096a94de4742944008ec57) Thanks [@andeeplus](https://github.com/andeeplus)! - Build browser modules, integration bootstraps, and CSS for declared `eco.component({ island })` components reachable from `app.ts` or Endpoint files (`pages/**/*.api.*`), and stamp them as Island Hosts in `ctx.renderPartial()`.
+
+    Rendering a declared `island` component in production without a built browser module now throws an error naming the component file instead of silently falling back to static HTML. If you hit this error, import the component from `app.ts`, an Endpoint, or a Page so `ecopages build` includes it, or remove `island` if it should render as static HTML. Non-island `eco.component()` modules imported only by server code are not pulled into the browser build.
+
+- [#1709](https://github.com/ecopages/ecopages/pull/1709) [`e763c8a`](https://github.com/ecopages/ecopages/commit/e763c8acdbb8812b3de9122e8f95f948ba088077) Thanks [@andeeplus](https://github.com/andeeplus)! - Deliver a partial View's stylesheets and scripts with `ctx.renderPartial()`, and expose its HTML and asset URLs through `ctx.renderPartialData()`. Use `applyPartial()` to load assets before the swap and mount React, Solid, and Lit content. Rebuild before upgrading a production server to record partial assets.
+
+- [#1683](https://github.com/ecopages/ecopages/pull/1683) [`99942db`](https://github.com/ecopages/ecopages/commit/99942db5cd64578bcfc069936f90e70fd40ff040) Thanks [@andeeplus](https://github.com/andeeplus)! - A capability of a Processor that names no `extensions`, or `*`, takes the usual files of its kind: `.css` for a `stylesheet`, the common image formats for an `image`, and none for a `script`. It took every file before, also in `canProcessAsset()`. In `ecopages dev`, an app with such a Processor treated every edit as an edit of that Processor's assets: the page did not update, and a new Page got no route. To take other files too, name them beside `*`: `['*', '*.scss']`. A list without `*` takes only what it names.
+
+    An extension with two dots, such as `*.module.css` or `*.lottie.json`, takes the files that end in it. It took none before.
+
+- [#1610](https://github.com/ecopages/ecopages/pull/1610) [`71807bc`](https://github.com/ecopages/ecopages/commit/71807bc00f8e1d2e17415ed7da3daadd622e61f5) Thanks [@andeeplus](https://github.com/andeeplus)! - A Processor with the `image` capability can load the images modules import. Implement `loadAsset(file)`, and `import plant from './plant.jpg'` gives the importer what it returns, on the server and in the browser. Core calls it for the files that capability matches: its extensions, or the common image formats when it names none or `*`, and its `filter`. An imported image that no Processor loads, or that does not exist, fails the build with the image and its importer named.
+
+- [#1712](https://github.com/ecopages/ecopages/pull/1712) [`1c22c14`](https://github.com/ecopages/ecopages/commit/1c22c143d75f97c3f0aeee2efd2928d51f446bf8) Thanks [@andeeplus](https://github.com/andeeplus)! - React Pages hydrate and navigate in the browser without any setup. The client router is now part of `@ecopages/react`, and `@ecopages/react-router` is no longer published.
+
+    To upgrade, remove `@ecopages/react-router` from your dependencies, and in `eco.config.ts` remove its import and `router: ecoRouter()`:
+
+    ```ts
+    reactPlugin();
+    ```
+
+    - Pass the options you gave `ecoRouter()` to `router`: `reactPlugin({ router: { viewTransitions: false } })`.
+    - Import `useRouter` from `@ecopages/react/router`.
+    - If your app hydrates its Pages without a router, replace `explicitGraph: true` with `router: false`. `explicitGraph` is now an error.
+    - If your React Pages are static, or you use React only for islands, set `hydratePages: false`. This was the default without a router.
+
+    A custom React router can no longer be plugged in. `ReactRouterAdapter`, `EcoRouter`, `PageContent` and `PageState` are gone, and so are the entries of `@ecopages/react` that only a router used: `router-adapter`, `layout-compose`, `page-runtime`, `page-hydration`, `page-data-reader` and `serialize-page-data-script`.
+
+- [#1672](https://github.com/ecopages/ecopages/pull/1672) [`d4071ae`](https://github.com/ecopages/ecopages/commit/d4071ae7761c572dde4b1374a1451f9c960f7d08) Thanks [@andeeplus](https://github.com/andeeplus)! - The React client router keeps the last 50 pages it fetched, as the browser router does, so a link or a step back to one shows it without a request. A static page is kept until the visitor leaves the site, and a `cache: { revalidate: N }` page for at most N seconds. A `cache: 'dynamic'` page is still fetched on every visit, and so is a view that a handler renders with `ctx.render()`: it is now sent with `Cache-Control: no-store` unless the handler sets that header. Before, the browser router kept such a view until the visitor left the site.
+
+    A page of `app.static()` is now sent with the `Cache-Control` of its own cache strategy, as a page in the pages directory is. It was sent without one. When a part of such a page fails to render, the response is an error instead of the page with its fallback, unless the page is dynamic.
+
+    To show a dynamic page again without a request for a short time, set `keepDynamicPages` to a number of seconds. It works in a production build; `ecopages dev` asks the server on every visit:
+
+    ```ts
+    reactPlugin({ router: { keepDynamicPages: 30 } });
+    ```
+
+    A call of a server function drops every kept page. If your app changes data another way, such as with its own `fetch`, and shows it on static or timed pages, call `clearNavigationHtmlCache()` from `@ecopages/core/client` after the change. A navigation to the page that is shown always asks the server.
+
+    The browser router now keeps 50 pages too, where it had no limit. Both routers ask the server again for a link that redirected to another page, such as one a guard sent to the sign-in page. A page that was still loading when its URL was invalidated is no longer kept by either router.
+
+- [#1685](https://github.com/ecopages/ecopages/pull/1685) [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805) Thanks [@andeeplus](https://github.com/andeeplus)! - An export that needs a Node built-in or a `.server` module is no longer `undefined` without a word when browser code uses it. A production build fails and names the export and its module, also when the import goes through a path alias. In development, calling it throws an error that says it is server-only. A server-only `import()` or `require()` counts like a static import.
+
+    `export type * from './user.server'` and `export { type User } from './user.server'` no longer fail the browser build.
+
+- [#1709](https://github.com/ecopages/ecopages/pull/1709) [`ec964ff`](https://github.com/ecopages/ecopages/commit/ec964ff3816c1af6a18de2d48d2ddd07a59cf6ec) Thanks [@andeeplus](https://github.com/andeeplus)! - Mount React and Solid Island Hosts when a DOM swap inserts them. Dispose detached top-level hosts and preserve nested hosts while their owner keeps them. Use `mountIslands(root)` and `unmountIslands(root)` from `@ecopages/core/client` to manage a subtree explicitly.
+
+- [#1713](https://github.com/ecopages/ecopages/pull/1713) [`e223705`](https://github.com/ecopages/ecopages/commit/e2237055266ecf80cc2542c796373a0965bcdf01) Thanks [@andeeplus](https://github.com/andeeplus)! - Links between Solid Pages navigate in the browser without any setup. The Layouts both Pages declare stay: their signals, elements and context live on, and their props get the values of the next Page. `useRouter` from `@ecopages/solid/router` navigates from code and tells whether a navigation is running.
+
+    To upgrade, remove `@ecopages/browser-router` and the script that starts it when every Page of your app is a Solid Page that hydrates. Then check your styles: an `<eco-solid-outlet>` with `display: contents` stands around the children of each Layout, so a child selector such as `.layout > main` no longer matches an element the Page renders.
+
+    - A [lazy script](https://ecopages.app/docs/core/components#lazy-browser-scripts) of a Solid Component does not load after a navigation between Pages that share a Layout. Declare it without `lazy`.
+    - Pass options as `solidPlugin({ router: { viewTransitions: false } })`.
+    - `router: false` loads a full page for each link, and `router: { persistLayouts: false }` renders the Layouts anew.
+    - With `hydratePages: false` there is no client router, and turning it on is an error.
+
+    For authors of a client router, `requestHandoff` gives a document to `browser-router` when the runtime it names is not on the page, and `includeBodyScripts` of `commitNavigationPage` also takes a predicate.
+
+- [#1580](https://github.com/ecopages/ecopages/pull/1580) [`8d51b62`](https://github.com/ecopages/ecopages/commit/8d51b626502116bcafcd12847ba2396f4f23284b) Thanks [@andeeplus](https://github.com/andeeplus)! - The Foreign Boundary rewrite writes plain export names in its imports where it wrote quoted ones, since Solid's compiler reprints quoted ones as invalid code. A production start leaves `@solidjs/compiler` out, as it does other build tools. In development, an edit to a module that a hydrated Page of another Integration shows only as static HTML now reloads the page. A custom HMR strategy that sends `update` events can say which Pages they reach with `updatesPage(filePath, pageFile)`; the default is every page. `findVersionedUrl` in `@ecopages/core/dev-client` gives the URL the document preloads a module at, so an Integration's development bootstrap can import the instance that other modules use. `readJsxImportSourcePragma` in `@ecopages/core/integration` reads the JSX runtime a module names.
+
+- [#1693](https://github.com/ecopages/ecopages/pull/1693) [`ba1ea3e`](https://github.com/ecopages/ecopages/commit/ba1ea3e48625e7a3301b7c73477583093140ecfc) Thanks [@andeeplus](https://github.com/andeeplus)! - A component of Solid's `lazy` now renders on the server and hydrates in the browser. Before, a render that had to hydrate one failed with `lazy() called but no asset manifest is set`. The page preloads its file, except for an island that waits for a trigger. Write the import in the call, as in `lazy(() => import('./chart'))`: the server render fails on a form it cannot read and names the file and line.
+
+    For authors of an Integration, core adds `build.exposeImport(specifier)` to build plugins, and `toBrowserImportKey` and `resolveBrowserImport` to `@ecopages/core/integration`.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`dffb625`](https://github.com/ecopages/ecopages/commit/dffb62566dcbb0bfe253a8f5d149ca441a91b7c7) Thanks [@andeeplus](https://github.com/andeeplus)! - Remove `ECOPAGES_DIST_DIR` and `ECOPAGES_WORK_DIR` from the environment types: nothing reads them. Set `distDir` and `workDir` in `eco.config.ts`. The build error of an Integration that has `compilePageModule()` without `serializeCompiledPageModule()` names the Integration.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb) Thanks [@andeeplus](https://github.com/andeeplus)! - Disconnect a WebSocket client that does not read: once more than 16 MiB wait to be sent to it, the next message ends the connection and `onClose` runs with code 1006. The server logs a warning, once for each route. Send large data with `sendStream()`, which waits for the client.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`02f388b`](https://github.com/ecopages/ecopages/commit/02f388b8f6ff0166fded32cbaa3e0c268d5621f0) Thanks [@andeeplus](https://github.com/andeeplus)! - A WebSocket message from a client is limited to 1 MiB; before, the limit was 100 MiB. A larger one closes the connection with code 1009, which `onClose` receives, and the server logs a warning, once for each route. For a route that takes larger messages, set `maxMessageSize` on it, a whole number of bytes up to 536870888: `app.websocket('/upload', { maxMessageSize: 32 * 1024 * 1024, onMessage })`.
+
+### Patch Changes
+
+- [#1681](https://github.com/ecopages/ecopages/pull/1681) [`a4966c4`](https://github.com/ecopages/ecopages/commit/a4966c46477fea7b97ca61fd728dab856dfb7c61) Thanks [@andeeplus](https://github.com/andeeplus)! - Stopping an app is reliable in more cases:
+
+    - A server that `app.start()` started again while `app.stop()` was still running handles `SIGTERM` and `SIGINT` again. The next signal ended the process at once, with open requests cut off and no `onStop()` callback run.
+    - After an `app.start()` that failed, also because the port was taken, a program that goes on without the app gets the signals back, and `app.stop()` runs the `onStop()` callbacks.
+    - Async work in the `onMessage`, `onClose` and `onError` hooks of a WebSocket may finish before the `onStop()` callbacks run. A write in `onClose` was lost when a callback closed the database.
+    - A cached page that is rendering for a visitor who left may finish before the callbacks too.
+
+- [#1649](https://github.com/ecopages/ecopages/pull/1649) [`7fd8df9`](https://github.com/ecopages/ecopages/commit/7fd8df973c5a334f8e8f498043a72dd49abbcfee) Thanks [@andeeplus](https://github.com/andeeplus)! - A Generated File now replaces a file the framework writes by default. `src/pages/robots.txt.file.ts` or `src/pages/404.html.file.ts` used to fail the build, because the default `robots.txt` or built-in error page was already in the output. The built-in files are now written last, only where the app wrote none, and an error response in `ecopages dev` and `ecopages start` uses the Generated File named after its status too: `400`, `401`, `403`, `404`, `409` or `500`, as in `404.html.file.ts`. Two files of your own for one path still fail the build.
+
+- [#1716](https://github.com/ecopages/ecopages/pull/1716) [`cf5f7bb`](https://github.com/ecopages/ecopages/commit/cf5f7bb5b7b158f4ed2cc8bb8587a6f7da47225c) Thanks [@andeeplus](https://github.com/andeeplus)! - Show the page of the URL when the visitor goes back or forward after a reload, before the client router has started. The URL changed and the old page stayed.
+
+    Two more changes come with it in `browser-router`. A page that redirects when the visitor goes back to it now shows its final URL. A navigation leaves `null` in `history.state`, as the React and Solid routers do, where it left `{}`, and one that replaces the entry with the same URL keeps the state it has.
+
+- [#1682](https://github.com/ecopages/ecopages/pull/1682) [`f55afde`](https://github.com/ecopages/ecopages/commit/f55afde90a4b7235cf7f0c1db0247adfabe1d949) Thanks [@andeeplus](https://github.com/andeeplus)! - In a built app, an installed package that the build compiles into the server, such as one published as TypeScript, can read the files beside its code by `import.meta.url`, `import.meta.dirname` or `__dirname`. The server looked for them in `dist/server`.
+
+- [#1653](https://github.com/ecopages/ecopages/pull/1653) [`9d1d8f9`](https://github.com/ecopages/ecopages/commit/9d1d8f908d167b9d15e35266f40eae380c97cf28) Thanks [@andeeplus](https://github.com/andeeplus)! - The `Missing Html template` error no longer suggests a file that can build empty pages. In an app with MDX only, it now says to write `src/includes/html.mdx` as MDX markup, with no `export default`, or to add `src/includes/html.html`.
+
+- [#1653](https://github.com/ecopages/ecopages/pull/1653) [`d73a733`](https://github.com/ecopages/ecopages/commit/d73a733bee990fff1029dfeaa85a486ff8b56046) Thanks [@andeeplus](https://github.com/andeeplus)! - The published package no longer holds test fixtures.
+
+- [#1653](https://github.com/ecopages/ecopages/pull/1653) [`400eb34`](https://github.com/ecopages/ecopages/commit/400eb34f4f4ad9f59ae1d2d44a77a006b49184de) Thanks [@andeeplus](https://github.com/andeeplus)! - `ecopages preview` serves only the files of the build. When the build wrote a server, it now says so in its output and names `ecopages start`, on the first request with a method other than `GET` or `HEAD`, or the first `GET` with no file for one of the app's routes.
+
+- [#1653](https://github.com/ecopages/ecopages/pull/1653) [`1c7af0f`](https://github.com/ecopages/ecopages/commit/1c7af0f957eda1fad6dd6ffad15514278f49e493) Thanks [@andeeplus](https://github.com/andeeplus)! - The published types of core no longer import `ws`, which ships without types of its own. An app with `skipLibCheck: false` no longer gets the error `TS7016` for `ws`.
+
+- [#1633](https://github.com/ecopages/ecopages/pull/1633) [`bf027b2`](https://github.com/ecopages/ecopages/commit/bf027b20d2f22cfbd8249cad2dd11b6a58d60acc) Thanks [@andeeplus](https://github.com/andeeplus)! - The error about browser code that uses a file such as `.env.json` names the importing file correctly when the app is in a folder with a `#` in its name, and suggests reading the value in the page's `props`. In development, a browser script that calls `require('./.env.json')` now shows this error too.
+
+- [#1607](https://github.com/ecopages/ecopages/pull/1607) [`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb) Thanks [@andeeplus](https://github.com/andeeplus)! - The development server refuses a file it does not serve, such as `.env.json`, in the packages browser code imports too, whether the package exports the file or one of its modules imports it. The import fails with an error that names the file and what imports it.
+
+    An import such as `#name` that `package.json` maps to another package resolves again when the importing package is reached through a link.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`01a2bb6`](https://github.com/ecopages/ecopages/commit/01a2bb619226d1f35e424af567592c918467d729) Thanks [@andeeplus](https://github.com/andeeplus)! - In development, an edit to the HTML template shows on an open page that uses the React client router, and an error page of a page that hydrates loads the page again once the error is fixed. Both needed a manual reload.
+
+- [#1650](https://github.com/ecopages/ecopages/pull/1650) [`90dab0e`](https://github.com/ecopages/ecopages/commit/90dab0e38ccd8e9fef5eb833376161453d60f6eb) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix the dev server missing a save to a file of a linked package made while the first Page that reads it was being built.
+
+- [#1707](https://github.com/ecopages/ecopages/pull/1707) [`bd5e290`](https://github.com/ecopages/ecopages/commit/bd5e29007198e087863b5ef83fa0dde4872879cf) Thanks [@andeeplus](https://github.com/andeeplus)! - Include Endpoint files (`pages/**/*.api.*`) in the server entry graph scan during `ecopages build` so views imported only by Endpoints are recorded in `server-modules.json` and have their production stylesheets, scripts, and island modules built.
+
+- [#1675](https://github.com/ecopages/ecopages/pull/1675) [`9df0065`](https://github.com/ecopages/ecopages/commit/9df0065999a56cff3a43c351b780c19f6be38d36) Thanks [@andeeplus](https://github.com/andeeplus)! - A Component of another Integration keeps its server HTML in a React page when the modules that import it import each other. Depending on the order of the imports, the page could load such a module without the boundary around that Component.
+
+    The same goes for `import * as ui from './components'` when that file re-exports components of several Integrations from one other file: all of them render, not only when the first one is of another Integration. It also holds for a namespace that a second file exports under another name.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb) Thanks [@andeeplus](https://github.com/andeeplus)! - The hot-update socket of the dev server closes a client that sends a message over 64 KiB.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`cde62f5`](https://github.com/ecopages/ecopages/commit/cde62f559cc35b1709f6b3ad5666f9db17682b89) Thanks [@andeeplus](https://github.com/andeeplus)! - On Bun, a handler that returns `Response.error()` no longer stops the server; it gets HTTP 500, as on Node. In development, an error that a Processor's watch `onError` throws is logged instead of ending the dev server.
+
+- [#1684](https://github.com/ecopages/ecopages/pull/1684) [`91d4ab3`](https://github.com/ecopages/ecopages/commit/91d4ab317e32af041884d6f5974a39a99c654a44) Thanks [@andeeplus](https://github.com/andeeplus)! - After a client navigation, `data-eco-rerun` scripts that are modules or have `defer` run after the scripts in the body, as on a page load. A script that hydrates the new page could start before the body had left the data for it. Classic `data-eco-rerun` scripts still run before the body scripts.
+
+    A visitor who leaves a React Page before its script has loaded, for a page without React, no longer causes the error "The React Page could not start" there.
+
+- [#1673](https://github.com/ecopages/ecopages/pull/1673) [`02cabb3`](https://github.com/ecopages/ecopages/commit/02cabb34878c9e12ecd50403942d9866d0c0b2d2) Thanks [@andeeplus](https://github.com/andeeplus)! - A relative `@import` in a partial that cannot be inlined, such as one of a missing file, now names the same file after the partial's CSS moves to the stylesheet that imports it. Before, it kept the path as written, so it named another file, whose CSS could be inlined instead. PostCSS does the same for a partial in a linked folder. The warnings for such an `@import` now say that it is not inlined.
+
+- [#1632](https://github.com/ecopages/ecopages/pull/1632) [`5591a8e`](https://github.com/ecopages/ecopages/commit/5591a8e0d2993d13081f309c37b324652fd5aedb) Thanks [@andeeplus](https://github.com/andeeplus)! - Names every JavaScript object inherits are read as plain text: `&constructor;` in an HTML title stays as written, and docs-kit accepts a code tab labelled `User.constructor` and a collection named `constructor`.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`f6b61cd`](https://github.com/ecopages/ecopages/commit/f6b61cd057e1d7d0cd18a6a4b9c418bd368ef3fc) Thanks [@andeeplus](https://github.com/andeeplus)! - Installed component libraries work in more cases:
+
+    - In development, a package that both a Page and a generated module import loads once in the browser. It could load twice, and a React context then had no value.
+    - Browser code that reads an environment variable Ecopages does not define, such as `process.env.MY_FLAG`, gets `undefined`. It failed with `process is not defined`.
+    - A package that imports an image which no Processor loads fails the build with the Processor to add, not with `Unknown file extension`.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`179280d`](https://github.com/ecopages/ecopages/commit/179280d8ad3bd69e48de2dfdfb16f61697b5bc09) Thanks [@andeeplus](https://github.com/andeeplus)! - A production server spends less time on a large page: it no longer parses the finished HTML to add the `eco-browser-build` meta. The meta is now the first element of `<head>`, where it was the last, and a copy in your own markup stays in the page, unused. It also gets past large inline scripts faster, such as the data of server components.
+
+- [#1709](https://github.com/ecopages/ecopages/pull/1709) [`b2e38a7`](https://github.com/ecopages/ecopages/commit/b2e38a7a7220f59b362337cc09c87b9bbc52b227) Thanks [@andeeplus](https://github.com/andeeplus)! - Restore lazy Island Host triggers when a parent detaches and reinserts a waiting host.
+
+- [#1685](https://github.com/ecopages/ecopages/pull/1685) [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805) Thanks [@andeeplus](https://github.com/andeeplus)! - A package linked from a workspace gets its own version of a dependency on the server when it lists another version in its `dependencies` than the app has. It got the app's version. A peer dependency, such as React, is still the app's, and so is a dependency of the same version.
+
+- [#1634](https://github.com/ecopages/ecopages/pull/1634) [`f6ecb96`](https://github.com/ecopages/ecopages/commit/f6ecb96c130068dbf4d6d58b954c97f1cbcd576b) Thanks [@andeeplus](https://github.com/andeeplus)! - In development, an open page shows the fix of an error in a linked workspace package without a reload. When the dev server had restarted with the error in it, it did not notice the fix.
+
+- [#1685](https://github.com/ecopages/ecopages/pull/1685) [`94e71f9`](https://github.com/ecopages/ecopages/commit/94e71f97499ee25e59fa2f70ca79b7d722316ebd) Thanks [@andeeplus](https://github.com/andeeplus)! - A `.mts` or `.cts` module that components of two Integrations import, and that imports a Component of one of them, builds: it was read as JavaScript and did not parse. The same holds for what the `onLoad` of a build plugin returns for such a file without a `loader`.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`489d085`](https://github.com/ecopages/ecopages/commit/489d085d3e987c0d6912f5d5c309223a396d665a) Thanks [@andeeplus](https://github.com/andeeplus)! - A workspace package of npm or Yarn, listed with a range such as `"*"` in place of `workspace:`, is bundled into the server build like a pnpm one. Before, its compiled files were loaded as installed code, which no build plugin changes.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`c2e3ea6`](https://github.com/ecopages/ecopages/commit/c2e3ea6f6d6fda5bead8d588af1eadfd85aa3562) Thanks [@andeeplus](https://github.com/andeeplus)! - A `rel` in the `attributes` of a stylesheet, such as `alternate stylesheet`, takes effect. Every stylesheet link was written with a second `rel="stylesheet"`, and the browser read that one.
+
+- [#1683](https://github.com/ecopages/ecopages/pull/1683) [`2ba428d`](https://github.com/ecopages/ecopages/commit/2ba428d2279fc33382b5f968f1b19e8f0532c4d6) Thanks [@andeeplus](https://github.com/andeeplus)! - A package can import its own CSS through the `imports` field of its `package.json`, such as `import '#styles/panel.css'`. An installed package that imports a stylesheet that is not CSS, such as `./button.scss`, fails the build and names the file, where a Page linked the uncompiled source.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`03811a8`](https://github.com/ecopages/ecopages/commit/03811a82b7a94023be9f76ff1fbef790623a5c7b) Thanks [@andeeplus](https://github.com/andeeplus)! - A Page can throw a `Response`, such as a redirect, while it renders. It answered with a 500 before. A static build that meets one says to set `cache: 'dynamic'`.
+
+    A cached Page that starts to redirect or answer with a 4xx no longer keeps its old HTML: the next revalidation removes it.
+
+    The React renderer no longer logs an error that fails the whole render, which core logs or answers.
+
+- [#1633](https://github.com/ecopages/ecopages/pull/1633) [`68c67f4`](https://github.com/ecopages/ecopages/commit/68c67f46139d032691a61b1823fd6e16ce62dadf) Thanks [@andeeplus](https://github.com/andeeplus)! - A `.pcss` or `.postcss` file can be imported with `@import` like a `.css` file. In development, an edit to one now rebuilds the stylesheets that import it, and creating one that was missing does too.
+
+- [#1650](https://github.com/ecopages/ecopages/pull/1650) [`e425ae7`](https://github.com/ecopages/ecopages/commit/e425ae7c23857c641b910ccfadd1db28b23207bf) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix a page in development that stayed without updates when the dev server restarted right after sending it, such as when you reload as you save a file that restarts the server. The page now reloads once the server is back. Under a Content Security Policy from the app's `headers` config, one that limits scripts without naming a nonce for them, or one in a `<meta>` of a document without a `<head>`, the page loads the recovery script from the server instead, and stays without updates if the server is gone before it asks.
+
+- [#1674](https://github.com/ecopages/ecopages/pull/1674) [`523f7bf`](https://github.com/ecopages/ecopages/commit/523f7bf4f9f88ff86e632e83176c54eddd972a0c) Thanks [@andeeplus](https://github.com/andeeplus)! - Clicks made on a React island before its script has run are no longer lost. A small inline script records them, only on pages with a React island, and they run once the island hydrates, with or without a trigger. A component such a click starts also keeps the events its `on:interaction` names while its code loads. A click the browser already acted on, such as on a link, a submit button or a checkbox, is not run again.
+
+    If your site sends a `Content-Security-Policy` without `'unsafe-inline'` on pages that have no nonce, such as static ones, add `'sha256-jH40mnuTsCiEAFj6Xk3Y2QZpxdGS5S6BMB1GxFck0gg='` to `script-src` to allow the script. Without it the browser reports the script and early clicks stay lost.
+
+- [#1680](https://github.com/ecopages/ecopages/pull/1680) [`ade935e`](https://github.com/ecopages/ecopages/commit/ade935ea3382555463076f1fc669c0e15416346b) Thanks [@andeeplus](https://github.com/andeeplus)! - A quick click away from a React Page no longer leaves an empty page. When the visitor left before React had rendered for the first time, that render still ran later and cleared the page they had moved to. A Page now renders for the first time as it starts, in the same step.
+
+    Two rarer causes of an empty page are gone too:
+
+    - A React Page removed a stylesheet as it left, and the next page needed it. The router puts the stylesheet back.
+    - `@ecopages/browser-router` could not finish a page that a React Page handed to it. It now loads the document, also where the click did nothing before, as when the browser refused another history entry.
+
+    An island removed while it waits for data no longer keeps its listeners. Content of another Integration in a React Page starts a search for islands only when it contains one.
+
+- [#1648](https://github.com/ecopages/ecopages/pull/1648) [`e49c5a0`](https://github.com/ecopages/ecopages/commit/e49c5a084e4cb9a26841392c5792148f8dcb6236) Thanks [@andeeplus](https://github.com/andeeplus)! - React server components and server functions, as an experimental option: `serverComponent()` renders on the server only, and browser code calls a `serverFunction()` that the server runs. Both come from `@ecopages/react/server`, and `useRefresh()` and `ServerFunctionError` from `@ecopages/react/client`.
+
+    Every function names who may call it. A guard on a Page does not protect the functions the Page uses, and a guard on a function does not check that a record belongs to the caller: do that in the handler.
+
+    ```tsx
+    export const Product = serverComponent({
+    	input: z.object({ id: z.string() }),
+    	render: async ({ id }) => <h2>{(await db.product(id)).name}</h2>,
+    });
+
+    export const renameProduct = serverFunction({
+    	input: z.object({ id: z.string(), name: z.string() }),
+    	middleware: [requireEditor],
+    	handler: ({ input, locals }) => db.renameOwn(locals.user.id, input.id, input.name),
+    });
+    ```
+
+    `IntegrationPlugin` has `importQuery()`, for an Integration that builds a variant of the modules some file imports.
+
+    They render React components only: a component of another Integration fails there with an error, unless the Page passes it in as children.
+
+    A component with a `lazy` script loads it also inside a server component and in the React a function returns.
+
+    Server components run with React's own build for them, so `cache()` works, and a `'use client'` component of an installed package can be rendered in one. They can import `react-dom/server` too, to make an HTML string such as an email.
+
+    Turn it on with `reactPlugin({ experimental: { serverComponents: true } })`, and install `react-server-dom-parcel` at the version of `react`, 19.3.1 or later. An app without the option needs neither and builds the same browser files as before. Browser code that imports `@ecopages/react/server` without it fails, in development and in the build.
+
+    When a refetch of the page fails during development, the error overlay now shows what the server answered, not only its status.
+
+- [#1684](https://github.com/ecopages/ecopages/pull/1684) [`93e4181`](https://github.com/ecopages/ecopages/commit/93e4181d8d6c7dd6b30c4961ced89a49f56edaa3) Thanks [@andeeplus](https://github.com/andeeplus)! - The server says more when a component inside a `<Suspense>` boundary cannot do what it was written for:
+
+    - A redirect or a 4xx `HttpError` thrown inside a boundary, also by a server component and on a Page with `stream: true`, still shows the fallback with the status `200`, and now gives a warning that says where to throw it. The other Integrations that stream give the same warning. React logged it as an error with a stack before, and a server component only gave a digest.
+    - A boundary that React moves out of line fails the render in an island, a Layout and a partial too, with the error a Page already gives. Before, the fallback stayed on the page under a strict Content Security Policy, and the island did not hydrate.
+
+    In `ecopages dev`, a React component inside a component of another Integration warns once, with its file and the prop, when a prop does not travel as JSON, such as a `Date` or a function. The browser gets what JSON makes of it: a date becomes a string, and a function is left out.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`016aaa4`](https://github.com/ecopages/ecopages/commit/016aaa40c9249cc62600dc9971e4a9391549ff01) Thanks [@andeeplus](https://github.com/andeeplus)! - A module added to the server graph after its first build, such as a route built in development, can import the named exports of a CommonJS module the graph already holds, such as one of a workspace package. A build plugin's `onResolve` gets `isRequire` for a `require()`, and an import of a declared package that resolves to an id with a query stays in the server build instead of loading at runtime. In such a variant, `import.meta.url` and a file named beside the source work as in the module itself.
+
+    A build plugin can set `runsFirst` to be asked before the alias resolver and the other app plugins, and may call `build.resolve()` in `onResolve`. A server module that names an installed compiled file by its absolute path leaves it to the runtime, as an import of its package does, and a standalone build copies that package, also when the graph loads another version of it by name.
+
+- [#1626](https://github.com/ecopages/ecopages/pull/1626) [`a75873f`](https://github.com/ecopages/ecopages/commit/a75873fb393fe9824fb3a0724a1632db1b173107) Thanks [@andeeplus](https://github.com/andeeplus)! - Links to a part of the same page, such as a "Skip to content" link, no longer load the page again. The reload could take the keyboard focus away from the element the link had just moved it to. Going back from such a link does not load the page either.
+
+- [#1711](https://github.com/ecopages/ecopages/pull/1711) [`7584104`](https://github.com/ecopages/ecopages/commit/758410475642f563230f5555df006432c1099f4b) Thanks [@andeeplus](https://github.com/andeeplus)! - Try a Solid Island whose module failed to load again after a client navigation that keeps its element.
+
+- Show the current CSS after a stylesheet edit in development in four cases that kept old styles on the page:
+
+    - An edit to a partial of the main Tailwind stylesheet now also refreshes the main stylesheet when other stylesheets of the app use `@apply`. With the Lightning CSS preset only those others were rebuilt.
+    - With the PostCSS Tailwind v4 preset, stylesheets that use `@apply` follow edits to the `@theme inline`, `@utility` and `@custom-variant` rules of the main stylesheet and its imports. When those files are in a linked workspace package, an edit restarts the development server.
+    - A stylesheet file that an Integration puts inline in the page is refreshed too.
+    - When a stylesheet fails together with every stylesheet that imports it, the error is shown.
+
+    The stylesheet Processor contract (`@ecopages/core/processor/contract`) now expects an edit to a nested `@import` to refresh the stylesheet in between too, where it expected the opposite before.
+
+- [#1628](https://github.com/ecopages/ecopages/pull/1628) [`9007d90`](https://github.com/ecopages/ecopages/commit/9007d90d11af19c73c0ff555daaca54d075220ed) Thanks [@andeeplus](https://github.com/andeeplus)! - A navigation is animated when a page has an element with `data-eco-transition` only. Before, one of the two pages also needed an element with `data-view-transition`.
+
+- [#1617](https://github.com/ecopages/ecopages/pull/1617) [`2dac476`](https://github.com/ecopages/ecopages/commit/2dac476e2fa31c0b900eb43f5385d5100fcf1cf8) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix three types that rejected valid apps:
+
+    - `defineConfig(() => ({ build: { standalone: false } }))` compiles; the option was read as `boolean` in a factory without parameters.
+    - `app.notFound()`, `app.serverError()`, `app.errorPage()` and the other error page methods accept a view that takes no props.
+    - `eco.layout()` accepts `children` wider than the element the Layout returns, so `eco.layout<string, LayoutProps<unknown>>` can wrap Pages of several Integrations.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`81a7631`](https://github.com/ecopages/ecopages/commit/81a76314a5d7b6029fd5fcc66759f1dab4466eae) Thanks [@andeeplus](https://github.com/andeeplus)! - In development, undoing an edit to a `'use client'` file, or restoring it after an error, renders the restored file. The server kept the edited version until the file got new content.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67) Thanks [@andeeplus](https://github.com/andeeplus)! - WebSocket messages keep their order, and an async `onConnect` loses none:
+
+    - Messages a client sends while an async `onConnect` runs are passed to `onMessage` afterwards. A client that sends more than 1000 messages in that time, or more bytes than 1 MiB or the route's message limit, whichever is larger, is closed with code 1008. A route without `onMessage` ignores them.
+    - `onClose` runs for every connection whose `onConnect` succeeded, also when the client left while it ran.
+    - Messages sent after a `Blob`, and `close()`, wait until the `Blob` is sent.
+    - `sendStream()` reads the stream as fast as the client receives it, instead of holding all of it in memory. When the client leaves, the stream is cancelled and the promise resolves.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb) Thanks [@andeeplus](https://github.com/andeeplus)! - The server pings each WebSocket connection every 30 seconds and ends one that is silent: it has not answered by the next ping and has sent nothing since, so `onClose` also runs for a client that vanished. A slow connection that is still sending or receiving is kept.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix WebSocket handling that let one client make the server stop, or hold ever more of its memory by not reading what was sent to it. Apps with an `app.websocket()` route should upgrade.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb) Thanks [@andeeplus](https://github.com/andeeplus)! - After a WebSocket handler calls `socket.close()`, no further message reaches `onMessage`.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb) Thanks [@andeeplus](https://github.com/andeeplus)! - An `HttpError` below 500 thrown by a WebSocket route's `context()`, and an invalid WebSocket frame, are logged at debug level.
+
+- [#1659](https://github.com/ecopages/ecopages/pull/1659) [`f5fb152`](https://github.com/ecopages/ecopages/commit/f5fb1524523b6e07109bd95d13d4e0ff1d58d632) Thanks [@andeeplus](https://github.com/andeeplus)! - On Bun, an `app.websocket()` route whose `context()` waits, for a database or a session lookup, opens its connections, and a client that was slow for a while receives the rest of its messages.
+- Updated dependencies [[`8ec100d`](https://github.com/ecopages/ecopages/commit/8ec100ddd67fdf188f0dfbd296fa648a2540a564), [`42ea6ce`](https://github.com/ecopages/ecopages/commit/42ea6cefc215407ac701bb8489b1e5ea70eab4ef), [`704e109`](https://github.com/ecopages/ecopages/commit/704e109934f8d529d6892705626fe9b674edce94), [`1e1ae29`](https://github.com/ecopages/ecopages/commit/1e1ae292703767f4cde4a3d2378b5d5cf9bb1c56), [`d7dfecd`](https://github.com/ecopages/ecopages/commit/d7dfecd753524c9bbf30c9f7dcb9684e2069dc90)]:
+    - @ecopages/dev-toolbar@0.18.0
+    - @ecopages/file-system@0.18.0
+
 ## 0.17.1
 
 ### Patch Changes

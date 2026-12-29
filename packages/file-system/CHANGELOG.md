@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0
+
+### Patch Changes
+
+- [#1628](https://github.com/ecopages/ecopages/pull/1628) [`42ea6ce`](https://github.com/ecopages/ecopages/commit/42ea6cefc215407ac701bb8489b1e5ea70eab4ef) Thanks [@andeeplus](https://github.com/andeeplus)! - `fileSystem.readFile()` and `fileSystem.hash()` throw an error with Node's error as its `cause`, as the other methods that read a file do, so `error.cause.code` tells a missing file from one that cannot be read.
+
+- [#1634](https://github.com/ecopages/ecopages/pull/1634) [`d7dfecd`](https://github.com/ecopages/ecopages/commit/d7dfecd753524c9bbf30c9f7dcb9684e2069dc90) Thanks [@andeeplus](https://github.com/andeeplus)! - `add()` of a file watcher reports a file that is modified after the call and before the watcher has indexed it. In development, an edit to a linked workspace package right after its first page load could be missed. `add(paths, modifiedSince)` takes an earlier time, for a caller that read the files before.
+
+    Neither `add()` nor the `modifiedSince` option reports a file dated in the future, which could restart the dev server again and again.
+
 ## 0.17.1
 
 No changes in this release.

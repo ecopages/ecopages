@@ -1,5 +1,23 @@
 # @ecopages/codemod
 
+## 0.18.0
+
+### Minor Changes
+
+- [#1610](https://github.com/ecopages/ecopages/pull/1610) [`1f03d75`](https://github.com/ecopages/ecopages/commit/1f03d756291f108188ee698a4842ceda1ae918cc) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `migrate-image-imports`, which turns `ecopages:images` names into imports of the image files, and updates `EcoImage`, front matter and the options of `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. What it cannot carry over, it reports.
+
+    It reads `.mts`, `.cts`, `.mjs`, `.cjs` and Markdown files too, and migrates `eco.config` only once no module of the app imports `ecopages:images`.
+
+### Patch Changes
+
+- [#1639](https://github.com/ecopages/ecopages/pull/1639) [`e4082d4`](https://github.com/ecopages/ecopages/commit/e4082d450da4c8a6bd96a6eccd5ca34d6f88bd93) Thanks [@andeeplus](https://github.com/andeeplus)! - `migrate-core-entrypoints` works in an app: it checks each import against the `@ecopages/core` installed there. Before, it changed no import outside the Ecopages repository. Exports that moved to `@ecopages/core/integration/build`, such as `IntegrationPlugin` and `HmrStrategy`, now go there, and an import whose names went to two entries is split. Install the core version you upgrade to before you run it.
+
+- [#1639](https://github.com/ecopages/ecopages/pull/1639) [`e4082d4`](https://github.com/ecopages/ecopages/commit/e4082d450da4c8a6bd96a6eccd5ca34d6f88bd93) Thanks [@andeeplus](https://github.com/andeeplus)! - `migrate-data-hooks` keeps the indentation of a file that uses spaces.
+
+- [#1686](https://github.com/ecopages/ecopages/pull/1686) [`f79044f`](https://github.com/ecopages/ecopages/commit/f79044fda69e007163114b35310edb55dd3119c6) Thanks [@andeeplus](https://github.com/andeeplus)! - `--dry=true` is a dry run. The command wrote the files.
+
+- [#1656](https://github.com/ecopages/ecopages/pull/1656) [`8ee07ca`](https://github.com/ecopages/ecopages/commit/8ee07ca33862a130471c708faf129004b0f7e35d) Thanks [@andeeplus](https://github.com/andeeplus)! - Exit with `1` when a transform fails on a file or a file does not parse. The command exited with `0` and left the file as it was.
+
 ## 0.17.1
 
 No changes in this release.

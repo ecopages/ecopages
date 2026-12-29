@@ -95,15 +95,17 @@ async function saveChanges(): Promise<boolean> {
  *
  * @param signal Cancels a save the page still waits for. Without one the request is the last of the page, and
  * `keepalive` lets it finish after the shopper left. Never both: Chromium and WebKit go on with a `keepalive` request
- * that was aborted, and its late answer would put the older cart cookie back.
+ * that was aborted. The answer of a cancelled save can still arrive after the last one's, so the last says `leaving`,
+ * and the store keeps its cart apart from the older one.
  */
 function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
+	const leaving = signal === undefined;
 	const lines = Array.from(unsaved, ([variantId, quantity]) => ({ variantId, quantity }));
 	return fetch(storePaths.cartApi, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ intent: 'set-lines', lines }),
-		keepalive: signal === undefined,
+		body: JSON.stringify({ intent: 'set-lines', lines, leaving }),
+		keepalive: leaving,
 		signal,
 	})
 		.then((response) => (response.ok || response.status === 409 ? response.json() : null))
@@ -128,12 +130,13 @@ window.addEventListener('pagehide', () => {
  * defined the stylesheet hides those buttons, and a change saves after a short rest. The page then loads again through
  * the router, so the lines, the subtotal and the notice of a reduced quantity follow the server's cart.
  *
- * A changed line stays in `unsaved` until the server answered for it or the last request of the page took it, and every
- * save sends all of them in one request: the demo cart is its cookie, so of two requests at once the last answer would
- * undo the other. So one save runs at a time, and leaving the page cancels it and sends every line itself. The lines are
- * also sent when the page is replaced, and "Check out" waits for them. When a save brings a notice, the shopper stays on
- * the cart to read it. A notice of a reduced quantity stays on the page until that line changes again: the change of
- * another line stops the page load that would show it, or loads the page once more, and the shopper has not read it.
+ * A changed line stays in `unsaved` until the server answered for it or the last request of the page took it, and
+ * every save sends all of them in one request: the demo cart is its cookie, so of two requests at once the last answer
+ * would undo the other. So one save runs at a time, and leaving the page cancels it and sends every line itself, for a
+ * cookie of its own. The lines are also sent when the page is replaced, and "Check out" waits for them. When a save
+ * brings a notice, the shopper stays on the cart to read it. A notice of a reduced quantity stays on the page until
+ * that line changes again: the change of another line stops the page load that would show it, or loads the page once
+ * more, and the shopper has not read it.
  *
  * After a failed save the quantities stay on screen and go out with the next one, or when the shopper leaves the store
  * from any page. They then replace what an assistant set meanwhile: the cart change event does not say which lines

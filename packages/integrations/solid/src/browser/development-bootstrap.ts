@@ -1,5 +1,8 @@
 import { findVersionedUrl, recoverRefusedImport } from '@ecopages/core/dev-client';
 import { hydrateSolidRoots } from './hydrate-solid-roots.ts';
+import { reportLazyTriggersOnNavigation } from './lazy-trigger-notice.ts';
+
+reportLazyTriggersOnNavigation();
 
 /**
  * Hydrates the roots in development, each from the instance of its module that hot updates reach.

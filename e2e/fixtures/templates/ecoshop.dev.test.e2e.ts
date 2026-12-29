@@ -862,9 +862,9 @@ async function holdFirstSaveAnswer(origin: string) {
 	};
 }
 
-/** The cookie that holds the demo cart. */
-async function cartCookieOf(page: Page): Promise<string | undefined> {
-	return (await page.context().cookies()).find(({ name }) => name === 'ecoshop_cart')?.value;
+/** Whether the store answered the save the page sent on leaving. */
+async function hasLeavingCart(page: Page): Promise<boolean> {
+	return (await page.context().cookies()).some(({ name }) => name === 'ecoshop_cart_leaving');
 }
 
 test('a save replaced on leaving the cart does not bring its older quantities back', async ({ page, app }) => {
@@ -877,9 +877,8 @@ test('a save replaced on leaving the cart does not bring its older quantities ba
 		await store.firstAnswered;
 		await increment(shirt);
 		await increment(tote);
-		const cartBefore = await cartCookieOf(page);
 		await page.evaluate(() => void window.dispatchEvent(new PageTransitionEvent('pagehide')));
-		await expect.poll(() => cartCookieOf(page)).not.toBe(cartBefore);
+		await expect.poll(() => hasLeavingCart(page)).toBe(true);
 		store.release();
 		await store.firstClosed;
 

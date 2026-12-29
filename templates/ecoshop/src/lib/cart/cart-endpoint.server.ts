@@ -17,7 +17,8 @@ const lineQuantityField = z.coerce.number().int().min(0).max(MAX_LINE_QUANTITY);
 
 /**
  * A cart change. A plain form posts `add`, which adds to the line, or `set`, which replaces its quantity, where `0`
- * removes it. The cart page's script posts `set-lines`, every changed line at once.
+ * removes it. The cart page's script posts `set-lines`, every changed line at once, with `leaving` when the shopper is
+ * leaving the page.
  */
 export const cartActionSchema = z.discriminatedUnion('intent', [
 	z.object({
@@ -33,6 +34,7 @@ export const cartActionSchema = z.discriminatedUnion('intent', [
 	z.object({
 		intent: z.literal('set-lines'),
 		lines: z.array(z.object({ variantId: variantIdField, quantity: lineQuantityField })).min(1),
+		leaving: z.boolean().optional(),
 	}),
 ]);
 
@@ -87,7 +89,8 @@ export async function handleCartPost(
 			action.intent === 'add'
 				? await provider.addToCart(cartId ? await provider.getCart(cartId) : null, [action])
 				: await provider.setCartQuantities(cartId, action.intent === 'set' ? [action] : action.lines);
-		headers.set('Set-Cookie', cartCookieFor(cart.id, request));
+		const leaving = action.intent === 'set-lines' && action.leaving;
+		headers.set('Set-Cookie', cartCookieFor(cart.id, request, { leaving }));
 		query = changeNotice(cart.messages);
 	} catch (error) {
 		if (!(error instanceof CartInputError)) throw error;

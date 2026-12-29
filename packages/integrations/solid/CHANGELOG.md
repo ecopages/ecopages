@@ -1,5 +1,15 @@
 # @ecopages/solid
 
+## 0.18.1
+
+### Patch Changes
+
+- [#1719](https://github.com/ecopages/ecopages/pull/1719) [`09b6b27`](https://github.com/ecopages/ecopages/commit/09b6b27258c66bc90ef438d3ab396c20a23672e8) Thanks [@andeeplus](https://github.com/andeeplus)! - Name the lazy scripts that do not load after a client navigation in the browser console of `ecopages dev`, as the React router does.
+- Updated dependencies []:
+    - @ecopages/core@0.18.1
+    - @ecopages/file-system@0.18.1
+    - @ecopages/mdx@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes

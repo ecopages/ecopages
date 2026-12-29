@@ -113,7 +113,7 @@ describe('EcoRouter', () => {
 				firstFetch.resolve();
 				await navigation;
 
-				expect(pushStateSpy).toHaveBeenCalledWith({}, '', expect.stringContaining('/first-route'));
+				expect(pushStateSpy).toHaveBeenCalledWith(null, '', expect.stringContaining('/first-route'));
 				expect(document.body.innerHTML).toContain('First Content');
 				expect(document.body.innerHTML).not.toContain('Recovered Content');
 			});
@@ -156,7 +156,7 @@ describe('EcoRouter', () => {
 
 				await clickWithNavigation(createLink({ href, id: 'internal-link' }));
 
-				expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}${expectedUrl}`);
+				expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}${expectedUrl}`);
 			});
 
 			it('should resolve a relative link against the base element like a full page load', async () => {
@@ -169,7 +169,7 @@ describe('EcoRouter', () => {
 
 				await clickWithNavigation(createLink({ href: 'intro', id: 'internal-link' }));
 
-				expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/docs/intro`);
+				expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/docs/intro`);
 			});
 
 			it.each([

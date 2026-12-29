@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../base-test.ts';
+import { traverseBeforeScriptsRun } from '../../utils/traverse-before-start.ts';
 import { SELECTORS, PAGE_COLORS, gotoAndWait } from '../../utils/test-helpers';
 
 async function getSharedChunkProbeResourceCount(page: Page, scriptPath: string): Promise<number> {
@@ -28,6 +29,23 @@ test.describe('Browser Router Navigation', () => {
 			return getComputedStyle(document.body).backgroundColor;
 		});
 		expect(bgColor).toBe(PAGE_COLORS.INDEX);
+	});
+
+	test('shows the page of the URL when the visitor goes back or forward before the router starts', async ({
+		page,
+	}) => {
+		await page.click(SELECTORS.LINK_ABOUT);
+		await expect(page.locator(SELECTORS.ABOUT_PAGE)).toBeVisible();
+
+		await traverseBeforeScriptsRun(page, 'back');
+		await expect(page).toHaveURL('/');
+		await expect(page.locator(SELECTORS.INDEX_PAGE)).toBeVisible();
+		await expect(page.locator(SELECTORS.ABOUT_PAGE)).toHaveCount(0);
+
+		await traverseBeforeScriptsRun(page, 'forward');
+		await expect(page).toHaveURL('/about/');
+		await expect(page.locator(SELECTORS.ABOUT_PAGE)).toBeVisible();
+		await expect(page.locator(SELECTORS.INDEX_PAGE)).toHaveCount(0);
 	});
 
 	test('navigates to about page', async ({ page }) => {

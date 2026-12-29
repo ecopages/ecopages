@@ -59,6 +59,8 @@ The browser fires `popstate` for a followed fragment link as well as for back an
 
 Two equal URLs without such a click load the page, since a script may have pushed an entry of its own and changed the page. While a navigation is in flight, the page is loaded too, or its document would appear under this URL.
 
+A back or forward navigation from before the router started is answered at `start()` ([Navigation](/dev/navigation#back-and-forward-before-the-router-starts)).
+
 ### Form submission
 
 A GET submission to a page of the app is a navigation. `getFormNavigationDecision()` in core returns the URL the browser would load, or leaves the form to the browser:
@@ -127,7 +129,7 @@ Warming is on by default because the page's author named these images, and the c
 1. Compare the browser build of the two documents. A page from another build gets a full document load, since swapping it in could load a second instance of a Browser Runtime.
 2. Dispatch `eco:before-swap` on `document`. A listener calling `event.detail.reload()` aborts the swap and the router calls `reloadDocument`.
 3. `prepareNavigationHead()` diffs the incoming `<head>` against the live one and stages new stylesheets, as described under [The head](#the-head).
-4. Inside `runNavigationViewTransition()`, after a last check for staleness and for a head that needs a document load: update history (`pushState` for `forward` when `updateHistory` is on, `replaceState` for `replace`), release the runtime that owns the live document when it is not browser-router (`releaseOutgoingPage`), commit the head, sync allowed `<html>` attributes (default `lang`, `dir`, `data-eco-document-owner`) and run `morphBody()`.
+4. Inside `runNavigationViewTransition()`, after a last check for staleness and for a head that needs a document load: update history with `commitHistoryEntry()` (a new entry for `forward` when `updateHistory` is on, otherwise the current entry when its URL differs), release the runtime that owns the live document when it is not browser-router (`releaseOutgoingPage`), commit the head, sync allowed `<html>` attributes (default `lang`, `dir`, `data-eco-document-owner`) and run `morphBody()`.
 5. Adopt the incoming document owner, activate scripts (new head scripts, then `data-eco-rerun` scripts, then body scripts, in order), run `manageWindowScroll()`.
 6. Dispatch `eco:after-swap`, then schedule `eco:page-load` on the next animation frame unless a newer navigation superseded this one. The router schedules it once at `start()` too.
 

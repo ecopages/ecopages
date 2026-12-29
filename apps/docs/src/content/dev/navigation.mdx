@@ -82,6 +82,7 @@ React Router publishes the next Page's module URL with `setActivePageModule(url)
 | `navigation-view-transition` | Wraps the swap in a View Transition. |
 | `navigation-replay` | Decides what happens to a click queued during a navigation: nothing for the same page and hash, otherwise a local navigation or one through the coordinator. |
 | `navigation-lifecycle` | Dispatches the public events. |
+| `page-history` | Records the pages the routers show in the session history, and finds a back or forward navigation from before a router started. |
 | `browser-build` | Compares the browser builds of two documents. |
 | `live-owner` | `releaseLiveOwner`: ends the ownership of the live document before a swap, unless the incoming one has the same owner. |
 | `document-element-sync` | Gives `<html>` the listed attributes of the next document. |
@@ -111,6 +112,7 @@ A declined link or form is left to the browser. The decision carries the reason.
 | Links and forms | `getLinkNavigationDecision`, `getFormNavigationDecision`, `getNavigableHrefFromClick`, `getNavigableHrefFromSubmit`, `getAnchorFromNavigationEvent`, `recoverPendingNavigationHref` |
 | Prefetch and replay | `shouldPrefetchLink`, `isSamePageHref`, `isSamePageHashNavigationHref`, `decideQueuedNavigationReplay` |
 | Fragment links | `getFragmentClick`, `isFragmentPopState` |
+| History | `commitHistoryEntry`, `answerUnheardTraversal` |
 | Commit | `commitNavigationPage`, `prepareNavigationHead`, `activatePreparedNavigationScripts`, `recordServerHead`, `isSameBrowserBuild` |
 | Scripts | `loadNavigationGlobalScripts`, `activateScriptsInOrder`, `registerRerunScript` |
 | View transitions | `ensureRootViewTransitionStyles`, `applyViewTransitionNames`, `clearViewTransitionNames`, `navigationHasNamedViewTransitions` |
@@ -119,6 +121,17 @@ A declined link or form is left to the browser. The decision carries the reason.
 | Persistence | `ECO_PERSIST_ATTRIBUTE` |
 
 A custom runtime commits through `commitNavigationPage` and does not dispatch the swap events itself. `includeBodyScripts` says which body scripts of the next page run: all, none, or those a predicate picks, for a router that replaces a part of the body. The sections below are the rules that pipeline keeps.
+
+### Back and forward before the router starts
+
+The entries a client router adds belong to one document, also after a reload. Going between them changes the URL and fires `popstate`, but loads nothing. When the visitor does so before the router listens, the document shows the page of another URL.
+
+A router therefore calls `answerUnheardTraversal()` once it listens, and handles its callback like a `popstate`. The browser's record decides, not a comparison of URLs, since a script may rewrite the URL: `navigation.activation.entry` is the entry the document was loaded for, and `navigation.currentEntry` the one it is at.
+
+- **An earlier entry** was always reached by going back.
+- **A later entry** may also be one a script of the app just pushed, whose page is the one shown. It counts only with the mark that `commitHistoryEntry()` leaves in the entry's Navigation API state. `history.replaceState()` clears the mark, and going forward to such an entry is not noticed.
+
+Only the first router of a document gets an answer. In a browser without `navigation.activation` nothing is found.
 
 ### Fetching a page
 

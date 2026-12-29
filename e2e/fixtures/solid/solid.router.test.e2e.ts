@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
 import { isSameDocument, markDocument } from './dev-test.ts';
+import { traverseBeforeScriptsRun } from '../../utils/traverse-before-start.ts';
 import { expectCounter, hydrated } from './solid-page.ts';
 
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
@@ -216,6 +217,30 @@ test.describe('The Solid client router', () => {
 		await page.goBack();
 		await expect(page.getByTestId('page-a')).toBeVisible();
 	});
+
+	for (const [name, testId] of [
+		['b', 'page-b'],
+		['react', 'react-page'],
+	] as const) {
+		test(`shows the Page of the URL when the visitor goes back from ${name}, or forward to it, before the router starts`, async ({
+			page,
+		}) => {
+			await open(page, '/routed/a/');
+			await link(page, name).click();
+			await expect(page.getByTestId('page-a')).toHaveCount(0);
+			await expect(page.getByTestId(testId)).toBeVisible();
+
+			await traverseBeforeScriptsRun(page, 'back');
+			await expect(page).toHaveURL('/routed/a/');
+			await expect(page.getByTestId('page-a')).toBeVisible();
+			await expect(page.getByTestId(testId)).toHaveCount(0);
+
+			await traverseBeforeScriptsRun(page, 'forward');
+			await expect(page).toHaveURL(`/routed/${name}/`);
+			await expect(page.getByTestId(testId)).toBeVisible();
+			await expect(page.getByTestId('page-a')).toHaveCount(0);
+		});
+	}
 
 	test('hydrates the next Page under a content security policy with a nonce', async ({ page }) => {
 		const reports = collectReports(page);

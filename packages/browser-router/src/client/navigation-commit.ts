@@ -1,6 +1,11 @@
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import type { EcoNavigationEvent } from '@ecopages/core/client';
-import { commitNavigationPage, releaseLiveOwner, syncDocumentElementAttributes } from '@ecopages/core/client';
+import {
+	commitHistoryEntry,
+	commitNavigationPage,
+	releaseLiveOwner,
+	syncDocumentElementAttributes,
+} from '@ecopages/core/client';
 import { manageWindowScroll } from '@ecopages/core/client';
 import { morphBody, recordInitialServerMarkup, type ServerMarkup } from './dom/body-morpher.ts';
 import type { PrefetchManager } from './services/prefetch-manager.ts';
@@ -68,11 +73,7 @@ export class NavigationCommit {
 				if (allowFullDocumentFallback && !isStaleNavigation()) this.options.reloadDocument(url.href);
 			},
 			beforeCommit: () => {
-				if (this.options.updateHistory && direction === 'forward') {
-					window.history.pushState({}, '', url.href);
-				} else if (direction === 'replace') {
-					window.history.replaceState({}, '', url.href);
-				}
+				if (this.options.updateHistory || direction !== 'forward') commitHistoryEntry(url, direction);
 			},
 			releaseOutgoingPage: () => releaseLiveOwner('browser-router'),
 			swap: () => {

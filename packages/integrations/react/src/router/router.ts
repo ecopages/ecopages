@@ -43,7 +43,7 @@ import { type PageState } from './navigation.ts';
 import { PageErrorBoundary } from './page-error-boundary.ts';
 import { runRouterNavigate, type RouterNavigateOptions } from './router-navigate-runner.ts';
 import { applyViewTransitionNames, ensureRootViewTransitionStyles } from '@ecopages/core/client';
-import { manageWindowScroll, schedulePageLoad } from '@ecopages/core/client';
+import { answerUnheardTraversal, manageWindowScroll, schedulePageLoad } from '@ecopages/core/client';
 import {
 	getEcoNavigationRuntime,
 	type EcoNavigationRequest,
@@ -526,6 +526,15 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 	}, []);
 
 	useNavigationCoordinator(navigate, activeNavigationRef, isNavigatingRef, runtimeActiveRef);
+
+	const handleUnheardTraversal = useEffectEvent((shownHref: string) => {
+		const { pathname, search, hash } = new URL(shownHref);
+		previousUrlRef.current = shownHref;
+		committedPathRef.current = pathname + search + hash;
+		handlePopState();
+	});
+
+	useEffect(() => answerUnheardTraversal(handleUnheardTraversal), []);
 
 	return createElement(
 		RouterContext.Provider,

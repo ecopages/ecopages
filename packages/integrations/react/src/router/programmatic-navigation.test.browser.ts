@@ -59,7 +59,9 @@ describe('EcoRouter programmatic navigation', () => {
 		expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
 			'/about?tab=team#section',
 		);
-		expect(pushState.mock.calls.map(([, , href]) => href)).toEqual(['/about?tab=team#section']);
+		expect(pushState.mock.calls.map(([, , href]) => href)).toEqual([
+			`${window.location.origin}/about?tab=team#section`,
+		]);
 	});
 
 	it('replaces the current history entry when asked to', async () => {

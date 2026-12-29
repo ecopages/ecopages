@@ -34,7 +34,6 @@ export type ReactNavigationOutcome =
 			kind: 'spa';
 			page: LoadedPageModule;
 			direction: NavigationDirection;
-			requestedUrl: string;
 	  }
 	| {
 			kind: 'handoff';
@@ -62,7 +61,7 @@ export type SpaCommitEffects = {
 	viewTransitionsEnabled: boolean;
 	saveScrollPositions: () => void;
 	restoreScrollPositions: (finalPath: string, isPopState: boolean) => void;
-	updateHistory: (finalPath: string, requestedUrl: string, direction: NavigationDirection) => void;
+	updateHistory: (finalPath: string, direction: NavigationDirection) => void;
 	commitPageData: (
 		moduleUrl: string,
 		props: Record<string, unknown>,
@@ -192,7 +191,6 @@ export async function resolveReactNavigation(input: ResolveReactNavigationInput)
 			kind: 'spa',
 			page,
 			direction,
-			requestedUrl: input.url,
 		};
 	}
 
@@ -216,7 +214,7 @@ export async function applySpaNavigation(
 	effects: SpaCommitEffects,
 	options: { skipViewTransition: boolean; isPopState: boolean },
 ): Promise<SpaCommitResult> {
-	const { page, requestedUrl } = outcome;
+	const { page } = outcome;
 	const navigationUrl = new URL(page.finalPath, window.location.origin);
 	const nextPage = {
 		Component: page.Component,
@@ -237,7 +235,7 @@ export async function applySpaNavigation(
 		onReloadRequested: () => effects.hardAssign(navigationUrl.href),
 		beforeCommit: () => {
 			effects.saveScrollPositions();
-			effects.updateHistory(page.finalPath, requestedUrl, outcome.direction);
+			effects.updateHistory(page.finalPath, outcome.direction);
 		},
 		swap: async () => {
 			const renderPromise = effects.waitForRender(nextPage);

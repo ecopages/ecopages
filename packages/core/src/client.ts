@@ -70,6 +70,7 @@ export {
 export { attachDeclarativeShadowRoots } from './router/client/declarative-shadow-dom.ts';
 export { syncDocumentElementAttributes } from './router/client/document-element-sync.ts';
 export { releaseLiveOwner } from './router/client/live-owner.ts';
+export { answerUnheardTraversal, commitHistoryEntry } from './router/client/page-history.ts';
 export { restoreScrollPositions, saveScrollPositions } from './router/client/scroll-persist.ts';
 export {
 	ECO_NAVIGATION_LIFECYCLE_EVENTS,

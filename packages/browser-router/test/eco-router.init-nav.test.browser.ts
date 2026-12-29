@@ -123,7 +123,7 @@ describe('EcoRouter', () => {
 
 			await fixtures.router.navigate('/new-page');
 
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', expect.stringContaining('/new-page'));
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', expect.stringContaining('/new-page'));
 			expect(document.body.innerHTML).toContain('New Content');
 		});
 
@@ -133,7 +133,7 @@ describe('EcoRouter', () => {
 
 			await fixtures.router.navigate('/replaced-page', { replace: true });
 
-			expect(replaceStateSpy).toHaveBeenCalledWith({}, '', expect.stringContaining('/replaced-page'));
+			expect(replaceStateSpy).toHaveBeenCalledWith(null, '', expect.stringContaining('/replaced-page'));
 		});
 	});
 

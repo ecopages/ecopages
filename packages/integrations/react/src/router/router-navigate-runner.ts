@@ -14,7 +14,7 @@ import {
 	resolveReactNavigation,
 	type ReactNavigationOutcome,
 } from './navigation-orchestrator.ts';
-import { restoreScrollPositions, saveScrollPositions } from '@ecopages/core/client';
+import { commitHistoryEntry, restoreScrollPositions, saveScrollPositions } from '@ecopages/core/client';
 import type { ClientRouterOptions } from '@ecopages/core/client';
 
 export type RouterNavigateOptions = {
@@ -105,13 +105,8 @@ async function applyRouterNavigationOutcome(
 				viewTransitionsEnabled: Boolean(input.deps.options.viewTransitions),
 				saveScrollPositions: () => saveScrollPositions(input.deps.committedPathRef.current),
 				restoreScrollPositions,
-				updateHistory: (finalPath, requestedUrl, direction) => {
-					if (direction === 'forward') {
-						window.history.pushState(null, '', finalPath);
-					} else if (direction === 'replace' || finalPath !== requestedUrl) {
-						window.history.replaceState(null, '', finalPath);
-					}
-				},
+				updateHistory: (finalPath, direction) =>
+					commitHistoryEntry(new URL(finalPath, window.location.href), direction),
 				commitPageData: (moduleUrl, props, document, tierProps) => {
 					setActivePageModule(moduleUrl);
 					setPageState({

@@ -1,4 +1,5 @@
 import { expect, test } from '../../base-test.ts';
+import { traverseBeforeScriptsRun } from '../../utils/traverse-before-start.ts';
 import { gotoAndWait } from '../../utils/test-helpers';
 import { registerLayoutPersistenceTests } from './layout-persistence.e2e-shared';
 
@@ -102,4 +103,20 @@ test('shows a page visited before without asking the server again', async ({ pag
 	await expect(page.getByTestId('mdx-docs-1')).toBeVisible();
 
 	expect(requested.map((path) => path.replace(/\/$/, ''))).toEqual(['/docs/getting-started', '/docs/mdx-docs-1']);
+});
+
+test('shows the page of the URL when the visitor goes back or forward before the router starts', async ({ page }) => {
+	await gotoAndWait(page, '/docs');
+	await page.getByRole('link', { name: '← Back to Home' }).click();
+	await expect(page.getByTestId('index-page')).toBeVisible();
+
+	await traverseBeforeScriptsRun(page, 'back');
+	await expect(page).toHaveURL('/docs/');
+	await expect(page.getByTestId('docs-page')).toBeVisible();
+	await expect(page.getByTestId('index-page')).toHaveCount(0);
+
+	await traverseBeforeScriptsRun(page, 'forward');
+	await expect(page).toHaveURL('/');
+	await expect(page.getByTestId('index-page')).toBeVisible();
+	await expect(page.getByTestId('docs-page')).toHaveCount(0);
 });

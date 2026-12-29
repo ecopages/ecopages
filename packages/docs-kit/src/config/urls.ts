@@ -9,7 +9,7 @@ export const AGENT_SKILLS_ROOT = '/.well-known/agent-skills';
 /** The Site Path of the docs collection's search index, which `searchIndexFile()` writes. */
 export const SEARCH_INDEX_PATH = '/search-index.json';
 
-/** The file name of a section's landing page, `content/docs/<section>/index.mdx`. */
+/** The index file name for a section landing page (`<section>/index.mdx`) or group parent page (`<section>/<group>/index.mdx`). */
 const LANDING_SEGMENT = 'index';
 
 /** Whether an entry is its section's landing page, `content/docs/<section>/index.mdx`. */
@@ -17,13 +17,22 @@ export function isDocsLanding(entry: { segments: readonly string[] }): boolean {
 	return entry.segments.length === 2 && entry.segments[1] === LANDING_SEGMENT;
 }
 
+/** Whether an entry is a nested page group's parent page, `content/docs/<section>/<group>/index.mdx`. */
+export function isDocsGroupIndex(entry: { segments: readonly string[] }): boolean {
+	return entry.segments.length === 3 && entry.segments[2] === LANDING_SEGMENT;
+}
+
 /**
- * The path of an entry under the docs root: its slug, or the section alone for a section's landing page, so with the
- * default root `guides/index` is served at `/docs/guides/` and its Markdown twin at `/docs/guides.md`.
+ * The path of an entry under the docs root: its slug, or the folder alone for a section's landing page
+ * (`<section>/index`) or a nested group's parent page (`<section>/<group>/index`), so with the default root
+ * `guides/index` is served at `/docs/guides/` (`/docs/guides.md`) and `integrations/react/index` at
+ * `/docs/integrations/react/` (`/docs/integrations/react.md`).
  */
 export function docsEntryPath(slug: string): string {
 	const segments = slug.split('/');
-	return isDocsLanding({ segments }) ? segments[0]! : slug;
+	if (isDocsLanding({ segments })) return segments[0]!;
+	if (isDocsGroupIndex({ segments })) return `${segments[0]}/${segments[1]}`;
+	return slug;
 }
 
 /**
@@ -57,13 +66,15 @@ export type DocsUrlEntry = {
  */
 export type DocsUrls = {
 	/**
-	 * The Site Path of a docs page, `<root>/<section>/<slug>/`, or `<root>/<section>/` for a section's landing page:
-	 * `/docs/guides/intro/` under the default root, `/guides/intro/` under `/`.
+	 * The Site Path of a docs page, `<root>/<section>/<slug>/`, `<root>/<section>/` for a section's landing page, or
+	 * `<root>/<section>/<group>/` for a nested group's parent page: `/docs/guides/intro/` under the default root,
+	 * `/guides/intro/` under `/`.
 	 */
 	page(entry: Pick<DocsUrlEntry, 'slug'>): string;
 	/**
-	 * The Site Path of a page's Markdown twin, `<root>/<section>/<slug>.md` or `<root>/<section>.md` for a section's
-	 * landing page, or `null` when it has none: the `markdownTwin` feature is off, or the entry sets `llms: false`.
+	 * The Site Path of a page's Markdown twin, `<root>/<section>/<slug>.md`, `<root>/<section>.md` for a section's
+	 * landing page, or `<root>/<section>/<group>.md` for a nested group's parent page, or `null` when it has none:
+	 * the `markdownTwin` feature is off, or the entry sets `llms: false`.
 	 */
 	markdownTwin(entry: DocsUrlEntry): string | null;
 	/** The Site Path of the `llms.txt` index. */

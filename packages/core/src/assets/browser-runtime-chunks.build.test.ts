@@ -56,11 +56,12 @@ beforeAll(async () => {
 	const navigation = writeScript(
 		'navigation.script.ts',
 		`
-		import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
+		import { applyPartial, getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
 		import { getHmrUpdateBatch, isHmrConnected, registerHmrHandler, subscribeToBuildErrors } from '@ecopages/core/dev-client';
 		console.log(
 			getEcoNavigationRuntime(),
 			getRegisteredRerunScript('fixture'),
+			applyPartial,
 			isHmrConnected(),
 			subscribeToBuildErrors(() => undefined),
 			registerHmrHandler('/fixture.js', () => undefined),
@@ -71,16 +72,14 @@ beforeAll(async () => {
 	const lazy = writeScript(
 		'lazy.script.ts',
 		`
-		import { getRegisteredRerunScript } from '@ecopages/core/client';
-		console.log(getRegisteredRerunScript('lazy'));
+		import { applyPartial, getRegisteredRerunScript } from '@ecopages/core/client';
+		console.log(getRegisteredRerunScript('lazy'), applyPartial);
 	`,
 	);
 
 	const react = path.join(REPO_ROOT, 'packages/integrations/react');
-	const reactRouter = path.join(REPO_ROOT, 'packages/react-router');
 	symlinkSync(react, path.join(scope, 'react'), 'junction');
-	symlinkSync(reactRouter, path.join(scope, 'react-router'), 'junction');
-	symlinkSync(path.join(reactRouter, 'node_modules/react'), path.join(root, 'node_modules/react'), 'junction');
+	symlinkSync(path.join(react, 'node_modules/react'), path.join(root, 'node_modules/react'), 'junction');
 	const page = writeScript(
 		'page.tsx',
 		`import { createElement } from 'react';
@@ -111,7 +110,7 @@ beforeAll(async () => {
 			),
 			'react-page-bootstrap': path.join(react, 'src/hydration/browser/page-bootstrap.ts'),
 			'react-island-bootstrap': path.join(react, 'src/hydration/browser/island-bootstrap.ts'),
-			'react-router-bootstrap': path.join(reactRouter, 'src/page-bootstrap.ts'),
+			'react-router-bootstrap': path.join(react, 'src/router/page-bootstrap.ts'),
 		},
 		outdir: path.join(root, 'dist'),
 		format: 'esm',
@@ -192,7 +191,7 @@ test('a production build of the React bootstraps holds no module that only devel
 		entrypoints: {
 			page: path.join(browser, 'page-bootstrap.ts'),
 			island: path.join(browser, 'island-bootstrap.ts'),
-			'react-router': path.join(REPO_ROOT, 'packages/react-router/src/page-bootstrap.ts'),
+			'react-router': path.join(REPO_ROOT, 'packages/integrations/react/src/router/page-bootstrap.ts'),
 		},
 		outdir: path.join(root, 'dist'),
 		format: 'esm',

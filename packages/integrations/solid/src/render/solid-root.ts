@@ -1,5 +1,7 @@
 import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import {
+	type BrowserImport,
 	type ComponentRenderInput,
 	findLostInJson,
 	type IntegrationRuntimeContext,
@@ -9,8 +11,9 @@ import {
 import { createComponent, NoHydration } from '@solidjs/web';
 import { renderPart } from '../compose-view.ts';
 import { createLazyModules, type LazyModules } from './lazy-modules.ts';
-import { isRootOfDocument, resolveRootModuleUrl } from '../root/root-assets.ts';
+import { isRootOfDocument, resolveModuleEntryImport, resolveRootModuleUrl } from '../root/root-assets.ts';
 import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
+import { COLLECTION_ENTRY_PREFIX } from '../solid.constants.ts';
 import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -62,8 +65,21 @@ function readServerChildren({ props, children }: ComponentRenderInput): string |
 	return value === undefined || value === null ? undefined : String(value);
 }
 
+async function resolveCollectionEntry(app: AppConfig, file: string): Promise<BrowserImport> {
+	const entry = await resolveModuleEntryImport(app, file);
+	if (entry) return entry;
+	throw new Error(
+		`[ecopages] The browser build has no entry for the Solid MDX file ${file}. Return getEntryDependencies(slug) from the Page's dependencies hook so the build emits its browser module for hydration.`,
+	);
+}
+
+function resolveLazyEntry(app: AppConfig, id: string): BrowserImport | Promise<BrowserImport> {
+	if (!id.startsWith(COLLECTION_ENTRY_PREFIX)) return resolveBrowserImport(app, id);
+	return resolveCollectionEntry(app, id.slice(COLLECTION_ENTRY_PREFIX.length));
+}
+
 const lazyModulesOf = (app: AppConfig, options: { preload: boolean }): LazyModules =>
-	createLazyModules((id) => resolveBrowserImport(app, id), options);
+	createLazyModules((id) => resolveLazyEntry(app, id), options);
 
 /** A view the browser never renders. */
 function prepareStatic(input: ComponentRenderInput): PreparedView {
@@ -95,7 +111,10 @@ function prepareIsland(
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: typeof island !== 'object' }),
 		view: () => renderPart({ component: input.component, props }, readChildren),
-		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
+		...renderRootElement(
+			{ ...root, kind: 'component', payload },
+			{ trigger: typeof island === 'object' ? island : undefined },
+		),
 	};
 }
 
@@ -103,9 +122,10 @@ function prepareIsland(
  * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
  *
  * @remarks
- * The production build has no module for a Component that no document of the app shows as an island, such as one only
- * `ctx.renderPartial` renders. The dev server has one for every file, so there such a Component gets a root, but takes
- * any prop, as in production.
+ * A declared `island` component must have a built browser module in production instead of silently downgrading to
+ * static HTML. Non-island components that no document of the app shows as an island, such as one only
+ * `ctx.renderPartial` renders, have no production browser module and render as static HTML. The dev server has a URL
+ * for every file, so there such a Component gets a root, but takes any prop, as in production.
  */
 async function prepareComponent(
 	app: AppConfig,
@@ -116,6 +136,11 @@ async function prepareComponent(
 	const { component } = input;
 	const { children: _, ...props } = input.props;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
+	if (!moduleUrl && component.config?.island) {
+		throw new Error(
+			`[ecopages] The Solid island in ${file} has no built browser module. Import it from app.ts, an Endpoint, or a Page so \`ecopages build\` includes it.`,
+		);
+	}
 	if (component.config?.island || isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
 	return moduleUrl ? prepareIsland(app, input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
 }
@@ -127,6 +152,7 @@ async function prepareComponent(
  * A Layout or Html template that is not in one render with the Page is static.
  *
  * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
+ * @param options.router - The options of the client router that runs the Page.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
  */
@@ -134,7 +160,11 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{ composed, hydratePages }: { composed?: ComposedPageRoot; hydratePages: boolean },
+	{
+		composed,
+		hydratePages,
+		router,
+	}: { composed?: ComposedPageRoot; hydratePages: boolean; router?: ClientRouterOptions },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
@@ -150,6 +180,6 @@ export async function prepareView(
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: true }),
 		view: () => renderPart({ component: input.component, props: input.props }),
-		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }),
+		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }, { router }),
 	};
 }

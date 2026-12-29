@@ -100,7 +100,7 @@ describe('EcoRouter form submission', () => {
 			await Promise.all([waitForNavigation(), userEvent.click(form.querySelector('button')!)]);
 
 			expect(pushStateSpy).toHaveBeenCalledOnce();
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/search?q=chair`);
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/search?q=chair`);
 			expect(fetchedUrls()).toEqual([`${window.location.origin}/search?q=chair`]);
 			expect(document.body.innerHTML).toContain('New Content');
 		});
@@ -114,7 +114,7 @@ describe('EcoRouter form submission', () => {
 			input.focus();
 			await Promise.all([waitForNavigation(), userEvent.keyboard('{Enter}')]);
 
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/search?q=chair`);
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/search?q=chair`);
 		});
 
 		it('navigates when the page submits the form with requestSubmit()', async () => {
@@ -126,7 +126,7 @@ describe('EcoRouter form submission', () => {
 			form.requestSubmit();
 			await navigation;
 
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/search?q=chair`);
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/search?q=chair`);
 		});
 
 		it('does not navigate when the form is invalid, as the browser would not submit it', async () => {
@@ -149,7 +149,7 @@ describe('EcoRouter form submission', () => {
 
 			await Promise.all([waitForNavigation(), userEvent.click(form.querySelector('button')!)]);
 
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/shop?q=chair`);
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/shop?q=chair`);
 		});
 
 		it('replays the last of two quick submissions, like two link clicks', async () => {
@@ -186,7 +186,7 @@ describe('EcoRouter form submission', () => {
 			await navigation;
 
 			expect(pushStateSpy).toHaveBeenCalledTimes(1);
-			expect(pushStateSpy).toHaveBeenCalledWith({}, '', `${window.location.origin}/search?q=second`);
+			expect(pushStateSpy).toHaveBeenCalledWith(null, '', `${window.location.origin}/search?q=second`);
 			expect(document.body.innerHTML).toContain('Second');
 		});
 	});

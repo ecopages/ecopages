@@ -53,6 +53,9 @@ jobs:
             - name: Static checks
               run: pnpm run test:ci:static
 
+            - name: Build npm packages
+              run: pnpm run build:npm
+
     unit:
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest

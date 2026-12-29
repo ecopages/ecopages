@@ -8,6 +8,7 @@
  *
  * @module
  */
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } from '@ecopages/core';
 import type {
 	ComponentRenderInput,
@@ -45,7 +46,6 @@ import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
 import { PageModuleService } from '../page/page-module.ts';
@@ -94,7 +94,7 @@ export type ReactRendererOptions = IntegrationRendererOptions & {
 };
 
 type ReactRendererRuntimeState = {
-	routerAdapter?: ReactRouterAdapter;
+	router?: ClientRouterOptions;
 	mdxExtensions: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	hydratePages: boolean;
@@ -180,8 +180,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		this.hookTargets.documentAttributes = (renderOptions) => this.getDocumentAttributesHook(renderOptions);
 	}
 
-	get routerAdapter(): ReactRouterAdapter | undefined {
-		return this.getRuntimeState().routerAdapter;
+	/** The options of the client router, or `undefined` when it is off. */
+	get router(): ClientRouterOptions | undefined {
+		return this.getRuntimeState().router;
 	}
 
 	get mdxExtensions(): string[] {
@@ -260,7 +261,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	private getRouterDocumentAttributes(): Record<string, string> | undefined {
-		if (!this.routerAdapter) {
+		if (!this.router) {
 			return undefined;
 		}
 
@@ -585,7 +586,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * island bootstrap hydrates the host from.
 	 *
 	 * @remarks
-	 * A host with no module URL, which a build that recorded none leaves, is not hydrated and stays server HTML.
+	 * A declared `island` component throws when no browser module was built for it instead of silently staying static
+	 * HTML. A non-declared island host with no module URL stays server HTML.
 	 */
 	private async buildIslandRootAttributes(options: {
 		componentFile: string;
@@ -604,7 +606,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			props,
 		});
 		const moduleUrl = await this.hydrationAssetService.resolveIslandModuleUrl(componentFile);
-		if (!moduleUrl) return attributes;
+		if (!moduleUrl) {
+			if (componentConfig?.island) {
+				throw new ReactRenderError(
+					`The React island in ${componentFile} has no built browser module. Import it from app.ts, an Endpoint, or a Page so \`ecopages build\` includes it.`,
+				);
+			}
+			return attributes;
+		}
 
 		const componentRef = componentConfig?.identity?.id;
 		return {
@@ -831,7 +840,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 					params,
 					query,
 					layoutTiers,
-					routerOptions: this.routerAdapter?.options,
+					routerOptions: this.router,
 				}),
 			},
 		];
@@ -867,10 +876,10 @@ function createReactRendererHookFactory(
 		assetProcessingIntegration,
 		assetResolver,
 	}: Parameters<IntegrationRendererHookFactory>[0]) => {
-		const routerAdapter = reactConfig?.routerAdapter;
+		const router = reactConfig?.router;
 		const mdxExtensions = reactConfig?.mdxExtensions ?? ['.mdx'];
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
-		const hydratePages = reactConfig?.hydratePages ?? routerAdapter !== undefined;
+		const hydratePages = reactConfig?.hydratePages ?? true;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
@@ -879,7 +888,7 @@ function createReactRendererHookFactory(
 		const hydrationAssetService = new HydrationAssetService({
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			srcDir: appConfig.srcDir,
-			routerAdapter,
+			hasRouter: router !== undefined,
 			assetResolver,
 			assetProcessingIntegration,
 			hmrPageMetadataCache,
@@ -887,7 +896,7 @@ function createReactRendererHookFactory(
 		});
 
 		runtimeStateRef.current = {
-			routerAdapter,
+			router,
 			mdxExtensions,
 			hmrPageMetadataCache,
 			hydratePages,

@@ -2,7 +2,7 @@
 
 ## Content
 
-- Docs live under `src/content/docs/<section>/<slug>.mdx` with YAML frontmatter (`title`, `description`, `order`, optional `llms`).
+- Docs live under `src/content/docs/<section>/<slug>.mdx` (or one sub-level deep as `src/content/docs/<section>/<group>/index.mdx` and sibling `<page>.mdx` files) with YAML frontmatter (`title`, `description`, `order`, optional `llms`).
 - Section titles and sidebar icons are the `sections` of `src/docs.config.ts`; their key order is the sidebar order.
 - MDX modules resolve through `@ecopages/content-processor` (`ecopages:content/docs`).
 - The docs sidebar is `docs.nav(entries)`, built by the kit from processor `entries`.
@@ -39,7 +39,7 @@
 
 ## Navigation
 
-- Add or edit `<section>/<slug>.mdx` under `src/content/docs/` with frontmatter metadata.
+- Add or edit `<section>/<slug>.mdx` (or `<section>/<group>/index.mdx` plus sibling `<section>/<group>/<page>.mdx` sub-pages) under `src/content/docs/` with frontmatter metadata.
 - Reorder pages with the `order` field; reorder sections in `sections` (`src/docs.config.ts`).
 
 ## Page metadata

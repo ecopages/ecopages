@@ -13,7 +13,6 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/react": "workspace:*",
-		"@ecopages/react-router": "workspace:*",
 		"@types/node": "^24.19.5",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",

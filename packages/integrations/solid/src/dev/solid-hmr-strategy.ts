@@ -2,6 +2,7 @@ import { type HmrAction, type IntegrationRuntimeContext } from '@ecopages/core/i
 import { HmrStrategy, HmrStrategyType, isRegisteredScriptEntrypoint } from '@ecopages/core/integration/build';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { SCRIPT_EXTENSION } from '../solid.constants.ts';
 import { exportsOnlyComponents } from './refreshable-module.ts';
 
 type HmrContext = ReturnType<
@@ -43,6 +44,7 @@ export class SolidHmrStrategy extends HmrStrategy {
 	isRefreshable(filePath: string): boolean {
 		const file = path.resolve(filePath);
 		return (
+			SCRIPT_EXTENSION.test(file) &&
 			this.owns(file) &&
 			!this.context.isPageFile(file) &&
 			!this.context.isLayoutFile(file) &&

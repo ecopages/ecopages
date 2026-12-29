@@ -119,4 +119,12 @@ test.describe('Solid Pages that do not hydrate', () => {
 			expect(reports).toEqual([]);
 		});
 	}
+
+	test('has no client router', async ({ page }) => {
+		const html = await (await page.goto('/declared-in-solid/'))!.text();
+
+		expect(html).not.toContain('ecopages-solid-router');
+		expect(html).not.toContain('solid-router"');
+		await expect(page.locator('eco-solid-outlet, [data-eco-root-router]')).toHaveCount(0);
+	});
 });

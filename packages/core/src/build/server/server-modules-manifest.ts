@@ -16,8 +16,10 @@ export type ProductionServerModulesManifest = {
 	outdir: string;
 	buildId?: string;
 	modules: Record<string, string>;
-	/** Source keys of the views the server entry imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
+	/** Source keys of the views the server entry or Endpoint files imported, which `ctx.render` may prepare (see `createServerGraphPlugins`). */
 	views?: string[];
+	/** Export names of Components reachable from `app.ts` or Endpoints, by source key. */
+	partials?: Record<string, string[]>;
 	/** See {@link ServerModulesManifestFile.templates}. */
 	templates?: Record<string, RecordedTemplate>;
 };
@@ -26,17 +28,18 @@ export type ProductionServerModulesManifest = {
 export type RecordedTemplate = { filePath: string; sourceKey: string };
 
 /**
- * The format of `server-modules.json`. Version 3 records the templates the build emitted (`templates`), which a start
+ * The format of `server-modules.json`. Version 4 records the Component exports that provide partials. Version 3 records the templates the build emitted (`templates`), which a start
  * takes instead of reading the source tree. Version 2 keyed sources by `toSourceKey`, a source outside the root by its
  * package; the earlier unversioned file keyed it by a path climbing out of the root.
  */
-const SERVER_MODULES_MANIFEST_VERSION = 3;
+const SERVER_MODULES_MANIFEST_VERSION = 4;
 
 type ServerModulesManifestFile = {
 	version: typeof SERVER_MODULES_MANIFEST_VERSION;
 	buildId?: string;
 	modules: Record<string, string>;
 	views?: string[];
+	partials?: Record<string, string[]>;
 	/**
 	 * The Html template (`html`) and error-page templates (`404`, ...) the build emitted, by name, each with the path
 	 * relative to the root the build's config chose and its source key, so a production start takes the same ones and
@@ -59,6 +62,7 @@ export function writeProductionServerModulesManifest(manifest: ProductionServerM
 		...(manifest.buildId ? { buildId: manifest.buildId } : {}),
 		modules: manifest.modules,
 		...(manifest.views?.length ? { views: manifest.views } : {}),
+		...(manifest.partials && Object.keys(manifest.partials).length ? { partials: manifest.partials } : {}),
 		templates: manifest.templates ?? {},
 	};
 	fileSystem.write(getServerModulesManifestPath(manifest.outdir), `${JSON.stringify(payload, null, '\t')}\n`);
@@ -161,6 +165,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 		buildId: payload.buildId,
 		modules: payload.modules,
 		views: payload.views,
+		partials: payload.partials,
 		templates: payload.templates,
 	};
 	runtime.productionServerModules = manifest;
@@ -168,7 +173,7 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 }
 
 /**
- * Absolute paths of the views the server entry imported, from the emitted server graph.
+ * Absolute paths of the views the server entry or Endpoint files imported, from the emitted server graph.
  *
  * @remarks
  * For the build that emitted the graph, which keyed every view and so resolves each key.
@@ -176,6 +181,17 @@ export function loadProductionServerModules(appConfig: EcoPagesAppConfig): Produ
 export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] {
 	const { sourceKeys } = requireAppRuntime(appConfig);
 	return (loadProductionServerModules(appConfig)?.views ?? []).map((view) => sourceKeys.resolve(view));
+}
+
+/** Components reachable from `app.ts` or Endpoints, by absolute path and export name. */
+export function getServerGraphPartials(appConfig: EcoPagesAppConfig): Map<string, string[]> {
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	return new Map(
+		Object.entries(loadProductionServerModules(appConfig)?.partials ?? {}).map(([file, names]) => [
+			sourceKeys.resolve(file),
+			names,
+		]),
+	);
 }
 
 /**

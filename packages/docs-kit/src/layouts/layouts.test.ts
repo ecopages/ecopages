@@ -68,6 +68,48 @@ describe('DocsLayout', () => {
 		expect(breadcrumb(html)).toContain('Home');
 		expect(breadcrumb(html)).not.toContain('Guides');
 	});
+
+	it('renders nested child pages in a sub-menu, resolves child badges, and builds the parent crumb', async () => {
+		const nestedNav = {
+			sections: [
+				{
+					id: 'guides',
+					title: 'Guides',
+					items: [
+						{
+							title: 'React',
+							href: '/docs/guides/react/',
+							children: [
+								{
+									title: 'Server components',
+									href: '/docs/guides/react/server-components/',
+									badge: 'experimental',
+								},
+							],
+						},
+					],
+				},
+			],
+		};
+		const html = await renderToString(
+			DocsLayout({
+				docs,
+				nav: nestedNav,
+				currentPath: '/docs/guides/react/server-components/',
+				children: 'Body',
+			}),
+		);
+		const sidebar = html.slice(0, html.indexOf('docs-breadcrumb'));
+		const header = html.slice(html.indexOf('docs-layout__badges'), html.indexOf('docs-layout__article'));
+
+		expect(sidebar).toContain('class="rui-sidebar__menu docs-layout__sub-menu"');
+		expect(sidebar).toContain('aria-label="React links"');
+		expect(sidebar).toContain('href="/docs/guides/react/server-components/"');
+		expect(sidebar).toMatch(/docs-layout__sub-menu[\s\S]*data-badge="experimental"/u);
+		expect(header).toContain('<span class="docs-badge__label">Experimental</span>');
+		expect(breadcrumb(html)).toContain('href="/docs/guides/react/">React<');
+		expect(breadcrumb(html)).toContain('Server components');
+	});
 });
 
 describe('the labels', () => {

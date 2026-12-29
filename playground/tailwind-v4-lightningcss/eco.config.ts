@@ -6,7 +6,7 @@ import { reactPlugin } from '@ecopages/react';
 
 export default defineConfig({
 	baseUrl: process.env.ECOPAGES_BASE_URL,
-	integrations: [reactPlugin({ hydratePages: true })],
+	integrations: [reactPlugin()],
 	processors: [
 		lightningCssProcessorPlugin(
 			tailwindV4Preset({

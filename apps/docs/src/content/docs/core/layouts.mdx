@@ -104,7 +104,9 @@ The factory never runs in the browser: the browser build removes the factory of 
 
 ### Shared outer layouts and SPA navigation
 
-On React sites with [`@ecopages/react-router`](/docs/ecosystem/react-router), `persistLayouts` is enabled by default. A layout module has one URL, so every page that imports a layout gets the same function, and React keeps a tier mounted while consecutive pages pass the same function at the same position. Two routes such as `[AppShell, Docs]` and `[AppShell, Settings]` share one mounted **AppShell** during client navigation; only the inner tier swaps. React state in the outer layout survives SPA transitions.
+On React sites, the [client router](/docs/ecosystem/react-router) has `persistLayouts` on by default. A layout module has one URL, so every page that imports a layout gets the same function, and React keeps a tier mounted while consecutive pages pass the same function at the same position. Two routes such as `[AppShell, Docs]` and `[AppShell, Settings]` share one mounted **AppShell** during client navigation; only the inner tier swaps. React state in the outer layout survives SPA transitions.
+
+The [Solid router](/docs/integrations/solid#client-router) keeps shared Layouts in the same way, with their signals and context.
 
 When a Layout and multiple Pages need one module instance for shared state (for example, a query client or MobX store), Ecopages already loads that package once for every Page and Layout. See [Shared browser modules](/docs/integrations/react#shared-browser-modules) in the React integration guide.
 

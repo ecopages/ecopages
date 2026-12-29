@@ -21,7 +21,7 @@ export type EcoPageDataManifest = {
 	props: EcoPageDataProps;
 	/** The props each layout tier renders with, outer to inner, resolved on the server. */
 	tiers?: readonly EcoPageDataProps[];
-	/** The JSON options of the router adapter, which its bootstrap reads. */
+	/** The JSON options of the client router, which its bootstrap reads. */
 	router?: unknown;
 };
 

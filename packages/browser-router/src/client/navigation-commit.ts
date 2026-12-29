@@ -1,11 +1,15 @@
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import type { EcoNavigationEvent } from '@ecopages/core/client';
-import { commitNavigationPage } from '@ecopages/core/client';
+import {
+	commitHistoryEntry,
+	commitNavigationPage,
+	releaseLiveOwner,
+	syncDocumentElementAttributes,
+} from '@ecopages/core/client';
 import { manageWindowScroll } from '@ecopages/core/client';
 import { morphBody, recordInitialServerMarkup, type ServerMarkup } from './dom/body-morpher.ts';
 import type { PrefetchManager } from './services/prefetch-manager.ts';
 import type { EcoRouterOptions } from './types.ts';
-import { syncDocumentElementAttributes } from './document-element-sync.ts';
 
 export type NavigationCommitOptions = {
 	isStaleNavigation?: () => boolean;
@@ -14,28 +18,6 @@ export type NavigationCommitOptions = {
 	/** Set when the router reloads the current page; ignored when the response ends on another URL. */
 	reload?: boolean;
 };
-
-/**
- * Releases the client state of another runtime that owns the live document, whichever runtime the incoming one names.
- *
- * @remarks
- * The owner is read when the body is about to be replaced and not when the navigation starts: a visitor can leave a
- * React Page while it hydrates, and it may take the document while the navigation prepares or the browser captures the
- * page. The incoming document may name the same owner, but its body still replaces the one the owner rendered into, and
- * a React root left mounted would hold elements that are no longer in the document.
- *
- * A runtime that fails to release is logged and the swap goes on: the page it held is going away.
- */
-function releaseLiveOwner(): void {
-	const navigationRuntime = getEcoNavigationRuntime();
-	const { owner } = navigationRuntime.getOwnerState();
-	if (owner === 'none' || owner === 'browser-router') return;
-	try {
-		navigationRuntime.cleanupOwner(owner);
-	} catch (error) {
-		console.error('[ecopages] Releasing the outgoing page failed:', error);
-	}
-}
 
 function isSameDocumentUrl(left: URL, right: URL): boolean {
 	return left.origin === right.origin && left.pathname === right.pathname && left.search === right.search;
@@ -91,13 +73,9 @@ export class NavigationCommit {
 				if (allowFullDocumentFallback && !isStaleNavigation()) this.options.reloadDocument(url.href);
 			},
 			beforeCommit: () => {
-				if (this.options.updateHistory && direction === 'forward') {
-					window.history.pushState({}, '', url.href);
-				} else if (direction === 'replace') {
-					window.history.replaceState({}, '', url.href);
-				}
+				if (this.options.updateHistory || direction !== 'forward') commitHistoryEntry(url, direction);
 			},
-			releaseOutgoingPage: releaseLiveOwner,
+			releaseOutgoingPage: () => releaseLiveOwner('browser-router'),
 			swap: () => {
 				syncDocumentElementAttributes(document, newDocument, this.options.documentElementAttributesToSync);
 				morphBody(newDocument, this.options.persistAttribute, { serverMarkup: this.serverMarkup, reload });

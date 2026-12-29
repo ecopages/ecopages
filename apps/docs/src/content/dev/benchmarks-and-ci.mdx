@@ -104,7 +104,7 @@ The comment is posted only for pull requests from the repository itself; a fork 
 
 | Job | Runs | When |
 | --- | --- | --- |
-| `static` | the ignore, template, lint, format and type checks (`pnpm run test:ci:static`) | pull requests |
+| `static` | the ignore, template, lint, format and type checks (`pnpm run test:ci:static`), then the build of the npm packages (`pnpm run build:npm`) | pull requests |
 | `unit` | the Vitest projects, then the smoke builds of the templates, the recipes and the standalone output | pull requests |
 | `node-26` | the recipe smoke builds on Node 26 | pull requests |
 | `fast` | nothing; fails if `static` or `unit` did, so one check stands for both | pull requests |

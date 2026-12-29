@@ -35,7 +35,6 @@ function collectCorePeerPackagePaths(): string[] {
 		...collectPackageManifestPaths('packages/integrations'),
 		...collectPackageManifestPaths('packages/processors'),
 		'packages/browser-router/package.json',
-		'packages/react-router/package.json',
 	];
 
 	return packagePaths.filter((packagePath) => {

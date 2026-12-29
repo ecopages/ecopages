@@ -50,7 +50,7 @@ describe('server-modules.json', () => {
 		});
 
 		expect(JSON.parse(readFileSync(path.join(outdir, 'server-modules.json'), 'utf8'))).toMatchObject({
-			version: 3,
+			version: 4,
 		});
 		expect(readProductionServerTemplates(outdir)).toEqual({
 			html: { filePath: 'src/includes/html.tsx', sourceKey: 'src/shell/frame.tsx' },
@@ -76,7 +76,7 @@ describe('server-modules.json', () => {
 	it.each([
 		['an earlier version', { modules: { 'src/pages/index.tsx': 'index.mjs' } }],
 		['a version that recorded no templates', { version: 2, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
-		['a later version', { version: 4, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
+		['a later version', { version: 5, modules: { 'src/pages/index.tsx': 'index.mjs' } }],
 	])('reads a file %s wrote as no record, so config loading and dev go on', (_writer, payload) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
@@ -86,13 +86,13 @@ describe('server-modules.json', () => {
 	});
 
 	it.each([
-		['no templates', { version: 3, modules: {} }],
-		['a template that is a path alone', { version: 3, modules: {}, templates: { html: 'src/includes/html.tsx' } }],
+		['no templates', { version: 4, modules: {} }],
+		['a template that is a path alone', { version: 4, modules: {}, templates: { html: 'src/includes/html.tsx' } }],
 		[
 			'a template with no source key',
-			{ version: 3, modules: {}, templates: { html: { filePath: 'src/includes/html.tsx' } } },
+			{ version: 4, modules: {}, templates: { html: { filePath: 'src/includes/html.tsx' } } },
 		],
-	])('takes a format 3 file with %s as no record, and fails a production start on it', async (_case, payload) => {
+	])('takes a format 4 file with %s as no record, and fails a production start on it', async (_case, payload) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
 		writeFileSync(path.join(rootDir, 'dist/server/server-modules.json'), JSON.stringify(payload));
@@ -100,14 +100,15 @@ describe('server-modules.json', () => {
 
 		expect(readProductionServerTemplates(path.join(rootDir, 'dist/server'))).toBeUndefined();
 		expect(() => requireProductionServerModules(appConfig)).toThrow(
-			'dist/server/server-modules.json is invalid: format 3 records each emitted template by name, with its path and source key. Run `ecopages build` again.',
+			'dist/server/server-modules.json is invalid: format 4 records each emitted template by name, with its path and source key. Run `ecopages build` again.',
 		);
 	});
 
 	it.each([
 		['an earlier version', { modules: {} }, 'format 1'],
 		['a version that recorded no templates', { version: 2, modules: {} }, 'format 2'],
-		['a later version', { version: 4, modules: {} }, 'format 4'],
+		['a build without partial assets', { version: 3, modules: {}, templates: {} }, 'format 3'],
+		['a later version', { version: 5, modules: {} }, 'format 5'],
 	])('fails a production start on a file %s wrote, asking for a new build', async (_writer, payload, format) => {
 		const rootDir = createRoot();
 		mkdirSync(path.join(rootDir, 'dist/server'), { recursive: true });
@@ -115,7 +116,7 @@ describe('server-modules.json', () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir });
 
 		expect(() => requireProductionServerModules(appConfig)).toThrow(
-			`dist/server/server-modules.json was written by another version of Ecopages (${format}; this version reads format 3). Run \`ecopages build\` again.`,
+			`dist/server/server-modules.json was written by another version of Ecopages (${format}; this version reads format 4). Run \`ecopages build\` again.`,
 		);
 	});
 });

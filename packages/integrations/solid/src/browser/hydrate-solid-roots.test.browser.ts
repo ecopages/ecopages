@@ -24,6 +24,7 @@ const scope = globalThis as unknown as { _$HY?: Recorder; testComponents?: Recor
 const clicks: string[] = [];
 let failures = 0;
 const modules: string[] = [];
+const stops: (() => void)[] = [];
 
 /** A module whose component claims its button as compiled Solid code does, and fails `failures` times first. */
 function createModule(name: string): string {
@@ -54,7 +55,7 @@ function createModule(name: string): string {
 function createRoot(name: string, trigger?: object): string {
 	const { open, close } = renderRootElement(
 		{ kind: 'component', moduleUrl: createModule(name), componentId: name, renderId: name, payload: { props: {} } },
-		trigger,
+		{ trigger },
 	);
 	return `${open}<button _hk="${name}0" id="${name}">${name}</button>${close}`;
 }
@@ -79,6 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	for (const stop of stops.splice(0)) stop();
 	for (const url of modules.splice(0)) URL.revokeObjectURL(url);
 	document.body.replaceChildren();
 	delete scope._$HY;
@@ -93,6 +95,7 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 	click('direct');
 	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
 	const hydrateLate = hydrateSolidRoots();
+	stops.push(hydrateLate.dispose);
 	markLoading('loading');
 
 	await vi.waitFor(() => expect(clicks).toEqual(['direct']));
@@ -106,7 +109,7 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 it('keeps the clicks made on the roots a client navigation brings, and none on a root it kept', async () => {
 	document.body.innerHTML = `${createRoot('first')}<main></main>`;
 	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
-	hydrateSolidRoots();
+	stops.push(hydrateSolidRoots().dispose);
 	click('first');
 	await vi.waitFor(() => expect(isHydrated('first')).toBe(true));
 	click('first');
@@ -189,4 +192,44 @@ it('fails when a listed module does not load', async () => {
 	(scope._$HY as unknown as { r: Record<string, unknown> }).r['a-_assets'] = { 'a-0': '/missing-panel.js' };
 
 	await expect(loadLazyModules('a-')).rejects.toThrow();
+});
+
+it('hydrates a Page root whose config declares config.layout (MDX page shape)', async () => {
+	const layoutComponent = (props: { children?: unknown }) => {
+		const main = getNextElement() as HTMLElement;
+		void props.children;
+		return main;
+	};
+	const pageComponent = Object.assign(
+		() => {
+			const button = getNextElement() as HTMLElement & { _$$click?: () => void };
+			button._$$click = () => void clicks.push('mdx-page');
+			delegateEvents(['click']);
+			runHydrationEvents();
+			return button;
+		},
+		{ config: { identity: { id: 'mdx-page' }, layout: layoutComponent } },
+	);
+	(scope.testComponents ??= {})['mdx-page'] = pageComponent;
+	const url = URL.createObjectURL(
+		new Blob([`export default globalThis.testComponents['mdx-page'];`], { type: 'text/javascript' }),
+	);
+	modules.push(url);
+	const { open, close } = renderRootElement({
+		kind: 'page',
+		moduleUrl: url,
+		componentId: 'mdx-page',
+		renderId: 'mdx-',
+		payload: { props: {}, layouts: [{}] },
+	});
+	document.body.innerHTML = `${open}<main _hk="mdx-0"><button _hk="mdx-1" id="mdx-btn">Go</button></main>${close}`;
+
+	const { hydrateSolidRoots } = await import('./hydrate-solid-roots.ts');
+	hydrateSolidRoots();
+	await vi.waitFor(() =>
+		expect(document.querySelector('eco-solid-root')!.hasAttribute(HYDRATED_ATTRIBUTE)).toBe(true),
+	);
+
+	document.getElementById('mdx-btn')!.click();
+	expect(clicks).toEqual(['mdx-page']);
 });

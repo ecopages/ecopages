@@ -47,14 +47,16 @@
 			"default": "./src/app/dynamic.ts"
 		},
 		"./utils/client-only": "./src/app/client-only.ts",
-		"./router-adapter": "./src/contracts/router-adapter.ts",
-		"./layout-compose": "./src/render/layout-compose.ts",
+		"./router": {
+			"types": "./src/router/index.ts",
+			"node": "./src/router/index-server.ts",
+			"default": "./src/router/index.ts"
+		},
+		"./router/page-bootstrap": "./src/router/page-bootstrap.ts",
 		"./island-hydration": "./src/hydration/browser/island-hydration.ts",
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
 		"./late-island-bootstrap": "./src/hydration/browser/late-island-bootstrap.ts",
 		"./island-hmr-setup": "./src/hydration/browser/island-hmr-setup.ts",
-		"./page-runtime": "./src/hydration/browser/page-runtime-api.ts",
-		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
 		"./page-hmr-setup": "./src/hydration/browser/page-hmr-setup.ts",
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
@@ -64,9 +66,7 @@
 			"types": "./src/content/lazy-collection-components.ts",
 			"node": "./src/content/lazy-collection-components-server.ts",
 			"default": "./src/content/lazy-collection-components.ts"
-		},
-		"./serialize-page-data-script": "./src/hydration/serialize-page-data-script.ts",
-		"./page-data-reader": "./src/hydration/page-data-reader.ts"
+		}
 	},
 	"repository": {
 		"type": "git",

@@ -51,7 +51,7 @@ export default eco.page({
 });
 ```
 
-The server renders every React page. The browser hydrates a whole page only with a `router` or `hydratePages: true`. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
+The server renders every React page. The browser hydrates the whole page, and links between React pages navigate without a full load. Set `router: false` to load a full page on each link, or `hydratePages: false` for static pages with islands. The [React docs](https://ecopages.app/docs/integrations/react) list the options and cover hydration, streaming, server-only code and `ClientOnly`.
 
 ## Component-Level Islands
 
@@ -72,13 +72,14 @@ For component-level islands, Ecopages React uses this contract:
 - A stable island host contract is stamped on the component SSR root via core (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`, optional `data-eco-component-key` / `data-eco-props`).
 - Each island file is one entry of the browser build, whatever number of components it exports, and each host hydrates the export whose identity matches the `data-eco-component-ref` it carries.
 - The island runtime keeps the SSR host and its children in place and hydrates that host with `hydrateRoot()`. The host uses `display: contents` so it does not introduce an extra layout box. Full-page hydration paths also use `hydrateRoot()`.
+- React Island Hosts inserted by a DOM swap hydrate when the bootstrap is present. A nested host retains its state if its owner detaches and reinserts it.
 - In browser tests, wait for `body[data-eco-hydrated]` to see when the React Page root has committed. The marker clears when the root is cleaned up or the server HTML is restored.
-- Hydration runs from two static bootstraps, `@ecopages/react/page-bootstrap` (or the router's) and `@ecopages/react/island-bootstrap`, which every Page links as package scripts. Islands with a trigger use a third, `@ecopages/react/late-island-bootstrap`, which loads no React until a trigger fires. Nothing is generated per Page or island: the bootstrap reads `__ECO_PAGE_DATA__` or the host's attributes, imports the Page or island module they name, and hydrates it. Outside HMR the bootstraps and every Page and island module are entries of one grouped browser build (the app-wide build in production), so React and the lifecycle are content-hashed chunks the entries share and a page loads React once; the Page and island modules are preloaded with their static chunks. With HMR a bootstrap is served from the vendor graph and a module at its dev transform URL. No server process compiles a bootstrap, so `ecopages start` serves islands from the bundled server.
+- Hydration runs from two static bootstraps, `@ecopages/react/page-bootstrap` (or the router's) and `@ecopages/react/island-bootstrap`, which load on Pages with a React Page root or an eager React Island Host, respectively. Islands with a trigger use a third, `@ecopages/react/late-island-bootstrap`, which loads no React until a trigger fires. Nothing is generated per Page or island: the bootstrap reads `__ECO_PAGE_DATA__` or the host's attributes, imports the Page or island module they name, and hydrates it. Outside HMR the bootstraps and every Page and island module are entries of one grouped browser build (the app-wide build in production), so React and the lifecycle are content-hashed chunks the entries share and a page loads React once; the Page and island modules are preloaded with their static chunks. With HMR a bootstrap is served from the vendor graph and a module at its dev transform URL. No server process compiles a bootstrap, so `ecopages start` serves islands from the bundled server.
 - In `ecopages dev`, an edit to a React component module is applied in place with React Fast Refresh, and each component keeps its state. A module refreshes only when it exports components and nothing else, `eco.component` declarations included; any other edit updates the Page. A React island on a page that another Integration renders refreshes in place too when its module exports only components, the Html template does not import it, and no page that imports it rendered React as plain HTML; otherwise the edit reloads that page. `react-refresh` is loaded only in development.
 
 > [!TIP]
-> **Full React SPA Routing:**
-> If you are building full React pages and want client-side navigation (SPA), use [@ecopages/react-router](../../react-router/README.md) and pass it to the react plugin: `reactPlugin({ router: ecoRouter() })`.
+> **Client-side navigation:**
+> `useRouter()` from `@ecopages/react/router` navigates from code, and `reactPlugin({ router: { ... } })` takes the router's options. See [React Router](https://ecopages.app/docs/ecosystem/react-router).
 
 ## MDX Support
 
@@ -132,7 +133,7 @@ export const Product = serverComponent({
 
 **What a guard does not protect.** A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it, so each function has its own. And a guard knows who calls, not what they ask for: check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` do not run when a Page renders the component: the Page decides who sees it.
 
-The [Server components docs](https://ecopages.app/docs/integrations/react-server) cover interactive parts, refresh, server functions and who may call them, limits, runtimes and React security updates.
+The [Server components docs](https://ecopages.app/docs/integrations/react/server-components) cover interactive parts, refresh, server functions and who may call them, limits, runtimes and React security updates.
 
 ## Server-Only Code
 

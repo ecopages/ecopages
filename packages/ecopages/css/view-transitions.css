@@ -4,7 +4,7 @@
  * Import this file in your CSS:
  * @import 'ecopages/css/view-transitions.css';
  *
- * Works with both @ecopages/browser-router and @ecopages/react-router.
+ * Works with both @ecopages/browser-router and the router of @ecopages/react.
  *
  * Root opt-out (`html { view-transition-name: none }`) is injected by the router when
  * view transitions are enabled — do not duplicate here.

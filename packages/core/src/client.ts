@@ -1,3 +1,6 @@
+export { applyPartial, type ApplyPartialOptions } from './client/apply-partial.ts';
+export type { PartialAssets, PartialData } from './types/partial.ts';
+export { mountIslands, unmountIslands } from './client/island-lifecycle.ts';
 export { setActivePageModule } from './client/active-page-module.ts';
 export { getBasePath, getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { toPagePath } from './utils/page-format.ts';
@@ -12,6 +15,7 @@ export {
 } from './client/view-transitions.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { isSameBrowserBuild } from './router/client/browser-build.ts';
+export { DEFAULT_CLIENT_ROUTER_OPTIONS, type ClientRouterOptions } from './router/client/client-router-options.ts';
 export {
 	isNonExecutableHeadScript,
 	isRerunScript,
@@ -63,6 +67,11 @@ export {
 	getEcoDocumentOwner,
 	getEcoNavigationRuntime,
 } from './router/client/navigation-coordinator.ts';
+export { attachDeclarativeShadowRoots } from './router/client/declarative-shadow-dom.ts';
+export { syncDocumentElementAttributes } from './router/client/document-element-sync.ts';
+export { releaseLiveOwner } from './router/client/live-owner.ts';
+export { answerUnheardTraversal, commitHistoryEntry } from './router/client/page-history.ts';
+export { restoreScrollPositions, saveScrollPositions } from './router/client/scroll-persist.ts';
 export {
 	ECO_NAVIGATION_LIFECYCLE_EVENTS,
 	schedulePageLoad,

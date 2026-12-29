@@ -1,5 +1,5 @@
 /** JSX runtimes ecopages ships integrations for. */
-export type KnownJsxImportSource = '@kitajs/html' | 'react' | '@ecopages/jsx';
+export type KnownJsxImportSource = '@kitajs/html' | 'react' | '@ecopages/jsx' | '@solidjs/web';
 
 /**
  * Any jsxImportSource. Known runtimes surface in autocomplete; the
@@ -9,4 +9,5 @@ export type KnownJsxImportSource = '@kitajs/html' | 'react' | '@ecopages/jsx';
 export type JsxImportSource = KnownJsxImportSource | (string & {});
 
 /** JSX runtimes valid for standalone `mdxPlugin()` (excludes ecopages-owned integrations). */
-export type ThirdPartyJsxImportSource = Exclude<KnownJsxImportSource, 'react' | '@ecopages/jsx'> | (string & {});
+export type ThirdPartyJsxImportSource =
+	Exclude<KnownJsxImportSource, 'react' | '@ecopages/jsx' | '@solidjs/web'> | (string & {});

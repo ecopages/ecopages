@@ -5,14 +5,13 @@
  * The bootstraps import React and their lifecycle by package name, the development vendor graph builds them up
  * front, and the client-graph boundary keeps their imports in every client graph.
  */
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
 export const REACT_PACKAGE = 'react';
 export const REACT_DOM_CLIENT_PACKAGE = 'react-dom/client';
 export const PAGE_LAYOUT_NORMALIZATION_PACKAGE = '@ecopages/core/client';
-export const LAYOUT_COMPOSE_PACKAGE = '@ecopages/react/layout-compose';
-export const PAGE_RUNTIME_PACKAGE = '@ecopages/react/page-runtime';
 export const PAGE_BOOTSTRAP_PACKAGE = '@ecopages/react/page-bootstrap';
+/** The Page bootstrap that also runs the client router, in place of {@link PAGE_BOOTSTRAP_PACKAGE}. */
+export const ROUTER_PAGE_BOOTSTRAP_PACKAGE = '@ecopages/react/router/page-bootstrap';
 export const ISLAND_BOOTSTRAP_PACKAGE = '@ecopages/react/island-bootstrap';
 export const LATE_ISLAND_BOOTSTRAP_PACKAGE = '@ecopages/react/late-island-bootstrap';
 export const FOREIGN_BOUNDARY_PACKAGE = '@ecopages/react/foreign-boundary';
@@ -52,19 +51,17 @@ const REACT_RUNTIME_PACKAGES = [
 	REACT_DOM_CLIENT_PACKAGE,
 ] as const;
 
-/** Every package the browser loads for React: the bootstraps, what Page modules import, and the router's bootstrap. */
-export function getReactBrowserPackages(routerAdapter?: ReactRouterAdapter): string[] {
+/** Every package the browser loads for React, with the bootstrap of the client router when `hasRouter`. */
+export function getReactBrowserPackages(hasRouter: boolean): string[] {
 	return [
 		...REACT_RUNTIME_PACKAGES,
 		PAGE_BOOTSTRAP_PACKAGE,
-		PAGE_RUNTIME_PACKAGE,
 		PAGE_HMR_SETUP_PACKAGE,
 		ISLAND_BOOTSTRAP_PACKAGE,
 		LATE_ISLAND_BOOTSTRAP_PACKAGE,
 		ISLAND_HMR_SETUP_PACKAGE,
 		FOREIGN_BOUNDARY_PACKAGE,
-		LAYOUT_COMPOSE_PACKAGE,
 		PAGE_LAYOUT_NORMALIZATION_PACKAGE,
-		...(routerAdapter ? [routerAdapter.bootstrap] : []),
+		...(hasRouter ? [ROUTER_PAGE_BOOTSTRAP_PACKAGE] : []),
 	];
 }

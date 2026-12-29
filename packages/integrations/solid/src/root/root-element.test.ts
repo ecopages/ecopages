@@ -37,7 +37,7 @@ describe('root element', () => {
 			payload: { props: {} },
 		};
 
-		const { open } = renderRootElement(root, { 'on:visible': '200px' });
+		const { open } = renderRootElement(root, { trigger: { 'on:visible': '200px' } });
 
 		expect(parse(open).getAttribute('data-eco-late-root-module')).toBe('/a.js');
 		expect(parse(open).getAttribute('data-eco-late-root-trigger')).toBe('{"on:visible":"200px"}');

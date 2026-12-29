@@ -12,11 +12,10 @@ import { ReactDevTransformContributor } from './react-dev-transform-contributor.
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactPlugin } from '../plugin/react.plugin.ts';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
-function createStrategy(routerAdapter?: ReactRouterAdapter, srcDir = '/tmp/src'): ReactHmrStrategy {
+function createStrategy(hasRouter = false, srcDir = '/tmp/src'): ReactHmrStrategy {
 	return new ReactHmrStrategy({
-		routerAdapter,
+		hasRouter,
 		integrationOf: () => undefined,
 		context: {
 			getWatchedFiles: () => new Map(),
@@ -188,7 +187,6 @@ describe('ReactDevTransformContributor', () => {
 				'react/jsx-runtime',
 				'react-dom/client',
 				'@ecopages/react/page-bootstrap',
-				'@ecopages/react/page-runtime',
 				'@ecopages/react/island-bootstrap',
 				'@ecopages/react/late-island-bootstrap',
 				'@ecopages/react/island-hmr-setup',
@@ -197,13 +195,11 @@ describe('ReactDevTransformContributor', () => {
 		expect(resolveFrom).toContain(path.join('packages', 'integrations', 'react'));
 	});
 
-	it('declares the bootstrap of a router adapter, which no scanned module imports', () => {
-		const router: ReactRouterAdapter = { name: 'test-router', bootstrap: '@test/router/page-bootstrap' };
-
-		const withRouter = new ReactDevTransformContributor({ strategy: createStrategy(router) }).getVendorEntries();
+	it('declares the bootstrap with the client router, which no scanned module imports', () => {
+		const withRouter = new ReactDevTransformContributor({ strategy: createStrategy(true) }).getVendorEntries();
 		const withoutRouter = new ReactDevTransformContributor({ strategy: createStrategy() }).getVendorEntries();
 
-		expect(withRouter.specifiers).toContain('@test/router/page-bootstrap');
-		expect(withoutRouter.specifiers).not.toContain('@test/router/page-bootstrap');
+		expect(withRouter.specifiers).toContain('@ecopages/react/router/page-bootstrap');
+		expect(withoutRouter.specifiers).not.toContain('@ecopages/react/router/page-bootstrap');
 	});
 });

@@ -41,7 +41,9 @@ export default eco.page({
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Note</RuiAlertTitle>
 	<RuiAlertDescription>
-		Dynamic pages set `Cache-Control: no-store` headers to prevent browser and CDN caching.
+		<p>
+			Dynamic pages set <code>Cache-Control: no-store</code> headers to prevent browser and CDN caching.
+		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 
@@ -179,7 +181,7 @@ A view that a handler renders with `ctx.render()` or `ctx.renderPartial()` is se
 
 Static and ISR pages carry an `ETag`. The browser keeps its copy but asks the server before it shows it, and an unchanged page answers `304 Not Modified` with no body. `s-maxage`, the page's `revalidate` time, is for a cache that many visitors share, such as a CDN: it may serve its copy for that long without asking.
 
-An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) and the [React router](/docs/ecosystem/react-router#kept-pages) how long to keep it. A proxy that filters response headers must let this one through, or they keep the page until the visitor leaves the site.
+An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) and the [React and Solid routers](/docs/ecosystem/react-router#kept-pages) how long to keep it. A proxy that filters response headers must let this one through, or they keep the page until the visitor leaves the site.
 
 To keep a shared cache out as well, so that an invalidation reaches every visitor at once, have it ignore `s-maxage` for those pages, or purge it in the handler that invalidates.
 

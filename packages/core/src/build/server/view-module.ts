@@ -1,10 +1,21 @@
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import {
 	findDefaultPageCall,
+	getDeclaredComponentExports,
 	isScriptModule,
 	mayCallEcoFactory,
 	type AstNode,
 } from '../../plugins/eco-factory-calls.ts';
+
+function parseEcoProgram(filePath: string, source: string): AstNode | undefined {
+	if (!mayCallEcoFactory(source)) return undefined;
+	try {
+		const parsed = parseModuleSource(filePath, source, { sourceType: 'module' });
+		return parsed.errors.length > 0 ? undefined : (parsed.program as unknown as AstNode);
+	} catch {
+		return undefined;
+	}
+}
 
 /**
  * Whether the default export of `contents` is a literal `eco.page(...)` call, directly or through a top-level
@@ -16,16 +27,8 @@ import {
  * neither is a module that does not parse.
  */
 export function exportsEcoPageAsDefault(contents: string, filePath: string): boolean {
-	if (!mayCallEcoFactory(contents)) return false;
-	let program: AstNode;
-	try {
-		const parsed = parseModuleSource(filePath, contents, { sourceType: 'module' });
-		if (parsed.errors.length > 0) return false;
-		program = parsed.program as unknown as AstNode;
-	} catch {
-		return false;
-	}
-	return findDefaultPageCall(program) !== undefined;
+	const program = parseEcoProgram(filePath, contents);
+	return program !== undefined && findDefaultPageCall(program) !== undefined;
 }
 
 /**
@@ -45,4 +48,11 @@ export function isViewModule(filePath: string, source: string): boolean {
 	}
 
 	return exportsEcoPageAsDefault(source, filePath);
+}
+
+/** Names the local `eco.component(...)` exports the build can plan for a partial. */
+export function getPartialComponentExports(filePath: string, source: string): string[] {
+	if (!isScriptModule(filePath)) return [];
+	const program = parseEcoProgram(filePath, source);
+	return program ? getDeclaredComponentExports(program) : [];
 }

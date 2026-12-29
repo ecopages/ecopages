@@ -4,9 +4,6 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import './base-layout.css';
 
 export const BaseLayout = eco.layout<JSX.Element, LayoutProps<JSX.Element>>({
-	dependencies: {
-		scripts: ['./router.script.ts'],
-	},
 	render: (props) => (
 		<div class="layout-container">
 			<header class="site-header">

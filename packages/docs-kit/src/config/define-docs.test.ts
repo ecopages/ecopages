@@ -126,12 +126,32 @@ describe('defineDocs', () => {
 		expect(nav.sections[0]?.items.map((item) => item.href)).toEqual(['/docs/guides/c%23%20and%20100%25/']);
 	});
 
-	it('serves only a section index at its folder, so a deeper index keeps its slug', () => {
+	it('serves a section index and a group index at their folders, while deeper indexes keep their slug', () => {
 		const { urls } = defineDocs(base);
 
 		expect(urls.page({ slug: 'guides/index' })).toBe('/docs/guides/');
 		expect(urls.markdownTwin({ slug: 'guides/index' })).toBe('/docs/guides.md');
-		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/index/');
+		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/');
+		expect(urls.markdownTwin({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced.md');
+		expect(urls.page({ slug: 'guides/advanced/deep/index' })).toBe('/docs/guides/advanced/deep/index/');
+	});
+
+	it('nests <section>/<group>/* pages under <section>/<group>/index in docs.nav() at clean URLs', () => {
+		const docs = defineDocs(base);
+		const nav = docs.nav([
+			entry('guides/intro', 'Intro', 1),
+			entry('guides/react/server-components', 'Server components', 1),
+			entry('guides/react/index', 'React', 2),
+		]);
+
+		expect(nav.sections[0]?.items).toEqual([
+			{ title: 'Intro', href: '/docs/guides/intro/' },
+			{
+				title: 'React',
+				href: '/docs/guides/react/',
+				children: [{ title: 'Server components', href: '/docs/guides/react/server-components/' }],
+			},
+		]);
 	});
 
 	it("makes <section>/index its section's landing page, at /docs/<section>", () => {

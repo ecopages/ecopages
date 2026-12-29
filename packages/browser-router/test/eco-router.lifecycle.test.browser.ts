@@ -51,7 +51,7 @@ describe('EcoRouter', () => {
 				await fixtures.router.navigate('/react-content');
 
 				expect(reloadDocument).not.toHaveBeenCalled();
-				expect(pushStateSpy).toHaveBeenCalledWith({}, '', expect.stringContaining('/react-content'));
+				expect(pushStateSpy).toHaveBeenCalledWith(null, '', expect.stringContaining('/react-content'));
 				expect(afterSwapSpy).toHaveBeenCalled();
 				expect(document.documentElement.getAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE)).toBe('react-router');
 				expect(document.body.innerHTML).toContain('React Route');

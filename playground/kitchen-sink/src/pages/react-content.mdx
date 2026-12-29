@@ -16,7 +16,7 @@ export const config = {
 This route is rendered through `@ecopages/react`, while the document shell stays on the shared Kita HTML template and the page shell is owned by a React layout.
 
 - The first navigation into this page can still come from the global browser router.
-- Once hydrated, links between React-owned pages use `@ecopages/react-router`.
+- Once hydrated, links between React-owned pages use the client router of `@ecopages/react`.
 - Navigating back to a non-React route hands control back to the browser router for a smooth transition.
 - The page shell is a React Layout, so React Router renders the whole page body itself.
 

@@ -106,13 +106,13 @@ A site `schema` runs on the same frontmatter after the kit's. Its value is merge
 
 A badge from `DEFAULT_DOCS_BADGES` carries `kit: true` and a site badge `kit: false`. Config modules hold no JSX, so an icon cannot travel in the config: `DocsBadge` attaches the kit's icon at render, and only to a `kit` badge. A site badge under a kit key therefore replaces the icon too.
 
-### Sections and landing pages
+### Sections, landing pages and nested pages
 
 `buildDocsNav()` groups entries with `groupBySection()`, which `llms.txt` uses as well, so the sidebar and the index list sections alike. Declared sections come first in key order, then the others alphabetically.
 
-The entry `<section>/index` is the section's landing page. `docsEntryPath()` maps it to the section's own path, so `guides/index` is `/docs/guides/` and its twin `/docs/guides.md`. A deeper `guides/advanced/index` keeps its slug.
+The entry `<section>/index` is the section's landing page, and `<section>/<group>/index` is a nested page group's parent item (`isDocsGroupIndex()`). `docsEntryPath()` maps both to their folders, so `guides/index` is `/docs/guides/` (`/docs/guides.md`) and `integrations/react/index` is `/docs/integrations/react/` (`/docs/integrations/react.md`). Sibling `<section>/<group>/<child>` entries become indented `children` under that parent item in the sidebar (`docs-layout__sub-menu`), add the parent crumb to `buildDocsCrumbs()`, and follow their parent in `flattenDocsNav()`, `llms.txt` and generated section indexes through the shared `nestSectionEntries()` helper. A group keeps its parent's order among top-level pages regardless of its children's `order`. Nesting deeper than one sub-level (`segments.length > 3`), a child without `<section>/<group>/index`, or a flat `<section>/<group>` colliding with `<section>/<group>/index` throws from `nestSectionEntries()`.
 
-A section with pages and no landing page gets a generated one, a list of its pages, so the section's URL never answers 404. The sidebar and the previous and next links still point to the section's first page.
+A section with pages and no landing page gets a generated one, a list of its pages (with nested children under their parent), so the section's URL never answers 404. The sidebar and the previous and next links still point to the section's first page.
 
 The generated entry is derived twice from the same nav: `sectionIndexesOf()` in `page/section-index.tsx` and `sectionIndexes()` in `files/section-index.ts`. `page` is compiled into `lib/` and reaches other kit modules only through package exports, and this helper is not one. Change both together, or the route, the twin, `llms.txt` and the search index stop agreeing on which sections have one.
 

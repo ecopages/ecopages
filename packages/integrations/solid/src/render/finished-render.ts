@@ -1,4 +1,4 @@
-import type { RenderDelivery } from '@ecopages/core/integration';
+import { PARTIAL_HYDRATION_ATTRIBUTE, type RenderDelivery } from '@ecopages/core/integration';
 import { renderToStream, renderToString } from '@solidjs/web';
 import type { LazyModules } from './lazy-modules.ts';
 import { guardView } from './guard-view.ts';
@@ -92,4 +92,16 @@ export async function renderFinished(input: SolidRenderInput): Promise<string> {
 		stop();
 	}
 	return renderFallbacks(input, signal.reason);
+}
+
+/**
+ * Identifies Solid's own serialized data by its per-render seroval header, so a fragment can activate that data
+ * without starting unrelated scripts in the Component's HTML.
+ */
+export function markHydrationData(html: string, renderId: string): string {
+	const header = `(self.$R=self.$R||{})[${JSON.stringify(renderId)}]=[];`;
+	if (!html.includes(header)) return html;
+	return html.replace(/<script(?: nonce="[^"]*")?>/g, (tag, offset: number) =>
+		html.startsWith(header, offset + tag.length) ? `${tag.slice(0, -1)} ${PARTIAL_HYDRATION_ATTRIBUTE}>` : tag,
+	);
 }

@@ -1,6 +1,6 @@
-import { eco, type EcoComponent, type EcoPageFile } from '@ecopages/core';
+import { bindComponentIdentity, eco, type EcoComponent, type EcoPageFile } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import { requireAppRuntime } from '@ecopages/core/integration';
+import { type PageClientPlan, requireAppRuntime } from '@ecopages/core/integration';
 import { createTestAppConfig } from '@ecopages/testing';
 import { type JSX, useHead } from '@solidjs/web';
 import { createMemo, Loading, Show } from 'solid-js';
@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { createRootAssets } from '../root/root-assets.ts';
 import { readRootElement } from '../root/root-element.ts';
-import { SolidRenderer } from './solid-renderer.ts';
+import { SolidRenderer, type SolidRendererSettings } from './solid-renderer.ts';
 import { prepareView } from './solid-root.ts';
 
 const FILE = '/app/src/pages/report.tsx';
@@ -41,19 +41,31 @@ class TestRenderer extends SolidRenderer {
 	}
 }
 
-async function createRenderer() {
+async function createRendererWithApp(settings?: Partial<SolidRendererSettings>) {
 	const appConfig = await createTestAppConfig({ rootDir: '/app' });
 	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
 		(key) => ({ srcUrl: `/assets/${key}.js` }) as never,
 	);
-	return new TestRenderer({
-		appConfig,
-		assetResolver: {
-			processDependencies: async (dependencies: { groupedBundle?: object }[]) =>
-				dependencies.map(({ groupedBundle }) => ({ kind: 'script', srcUrl: '/assets/a.js', groupedBundle })),
-		} as never,
-		resolvedIntegrationDependencies: [],
-	});
+	const renderer = new TestRenderer(
+		{
+			appConfig,
+			assetResolver: {
+				processDependencies: async (dependencies: { groupedBundle?: object }[]) =>
+					dependencies.map(({ groupedBundle }) => ({
+						kind: 'script',
+						srcUrl: '/assets/a.js',
+						groupedBundle,
+					})),
+			} as never,
+			resolvedIntegrationDependencies: [],
+		},
+		{ hydratePages: true, ...settings },
+	);
+	return { renderer, appConfig };
+}
+
+async function createRenderer(settings?: Partial<SolidRendererSettings>) {
+	return (await createRendererWithApp(settings)).renderer;
 }
 
 type PageOptions = { stream?: boolean; layout?: EcoComponent; render: (props: { name?: string }) => JSX.Element };
@@ -69,8 +81,13 @@ const createPage = ({ render, stream = false, layout }: PageOptions) =>
 		...(layout && { layout: layout as never }),
 	});
 
-async function execute(page: object, signal?: AbortSignal, htmlTemplate = HtmlTemplate): Promise<BodyInit> {
-	const { body } = await Object.assign(await createRenderer(), { htmlTemplate }).execute({
+async function execute(
+	page: object,
+	signal?: AbortSignal,
+	htmlTemplate = HtmlTemplate,
+	settings?: Partial<SolidRendererSettings>,
+): Promise<BodyInit> {
+	const { body } = await Object.assign(await createRenderer(settings), { htmlTemplate }).execute({
 		file: FILE,
 		pageModule: { default: page } as unknown as EcoPageFile,
 		request: new Request('http://localhost/report'),
@@ -119,6 +136,35 @@ describe('SolidRenderer', () => {
 			payload: { props: { name: 'Ada' }, layouts: [{}] },
 		});
 		expect(html).toMatch(/<html><head>.*<\/head><body>/);
+	});
+
+	it.each([
+		['marks where Layouts show the Page for a router that keeps them', { router: {} }, 2, '{}'],
+		[
+			'has no marks for a router that renders them again',
+			{ router: { persistLayouts: false } },
+			0,
+			'{"persistLayouts":false}',
+		],
+		['has no marks without a router', {}, 0, null],
+	])('%s', async (_, settings, outlets, options) => {
+		const Layout = eco.layout<JSX.Element>({
+			identity: identity('layout'),
+			integration: 'solid',
+			render: (props) => <main>{props.children}</main>,
+		});
+		const page = eco.page<object, JSX.Element>({
+			identity: identity('report'),
+			integration: 'solid',
+			layout: [Layout, Layout] as never,
+			render: () => <h1>Ada</h1>,
+		});
+
+		const html = await readHtml(await execute(page, undefined, HtmlTemplate, settings));
+
+		expect(html.match(/<eco-solid-outlet /g) ?? []).toHaveLength(outlets);
+		expect(/ data-eco-root-router="([^"]*)"/.exec(html)?.[1]?.replaceAll('&quot;', '"') ?? null).toBe(options);
+		expect(html.includes('data-eco-document-owner="solid-router"')).toBe(options !== null);
 	});
 
 	it('hydrates a Layout written as a plain function with its Page', async () => {
@@ -374,5 +420,104 @@ describe('SolidRenderer', () => {
 		await read;
 
 		for (const report of reports) expect(report).not.toHaveBeenCalled();
+	});
+
+	describe('MDX Pages', () => {
+		it('normalizes an MDX Page module loaded via moduleLoader and composes its Layout in one root', async () => {
+			const Layout = eco.layout<JSX.Element>({
+				identity: identity('layout'),
+				integration: 'solid',
+				render: (props) => <article class="mdx-layout">{props.children}</article>,
+			});
+			const mdxFile = '/app/src/pages/guide.mdx';
+			const config = bindComponentIdentity(
+				{ id: 'guide', file: mdxFile, integration: 'solid' },
+				{ layout: Layout },
+			);
+			const MdxPage = Object.assign(() => <h1>Guide</h1>, { config });
+			const { renderer, appConfig } = await createRendererWithApp({ mdxExtensions: ['.mdx'] });
+			vi.spyOn(requireAppRuntime(appConfig).moduleLoader, 'importModule').mockResolvedValue({
+				default: MdxPage,
+				config,
+				getMetadata: () => ({ title: 'Guide Title', description: 'Guide Description' }),
+			});
+
+			const { body } = await renderer.execute({
+				file: mdxFile,
+				request: new Request('http://localhost/guide/'),
+			});
+			const html = await readHtml(body as BodyInit);
+
+			expect(html).toMatch(
+				/<eco-solid-root[^>]*><article[^>]*class="mdx-layout"[^>]*>.*<h1[^>]*>Guide<\/h1>.*<\/article><\/eco-solid-root>/,
+			);
+			expect(readRoot(html)).toMatchObject({
+				kind: 'page',
+				componentId: 'guide',
+				payload: { props: {}, layouts: [{}] },
+			});
+		});
+
+		it('rejects an MDX Page whose default export is not callable', async () => {
+			const { renderer, appConfig } = await createRendererWithApp({ mdxExtensions: ['.mdx'] });
+			vi.spyOn(requireAppRuntime(appConfig).moduleLoader, 'importModule').mockResolvedValue({
+				default: 'not-a-function',
+			});
+
+			await expect(
+				renderer.execute({ file: '/app/src/pages/bad.mdx', request: new Request('http://localhost/bad/') }),
+			).rejects.toThrow('MDX file must export a callable default component.');
+		});
+
+		it('emits deduplicated browser build entries for Solid MDX sourceComponents when hydrating, excluding islands and foreign entries', async () => {
+			const postA = eco.component<object, JSX.Element>({
+				identity: { id: 'post-a', file: 'src/content/posts/a.mdx', integration: 'solid' },
+				integration: 'solid',
+				render: () => <p>A</p>,
+			}) as unknown as EcoComponent;
+			const postB = eco.component<object, JSX.Element>({
+				identity: { id: 'post-b', file: 'src/content/posts/b.mdx', integration: 'solid' },
+				integration: 'solid',
+				render: () => <p>B</p>,
+			}) as unknown as EcoComponent;
+			const foreignMdx = eco.component<object, JSX.Element>({
+				identity: { id: 'foreign', file: 'src/content/posts/foreign.mdx', integration: 'react' },
+				integration: 'react',
+				render: () => <p>Foreign</p>,
+			}) as unknown as EcoComponent;
+			const tsxComp = eco.component<object, JSX.Element>({
+				identity: { id: 'card', file: 'src/components/card.tsx', integration: 'solid' },
+				integration: 'solid',
+				render: () => <p>Card</p>,
+			}) as unknown as EcoComponent;
+
+			const plan: PageClientPlan = {
+				currentIntegrationName: 'solid',
+				integrationNames: new Set(['solid']),
+				lazyTriggers: [],
+				lazyClientEntries: [],
+				lazyConfigs: [],
+				islandEntries: [
+					{ file: 'src/content/posts/b.mdx', component: postB, integrationName: 'solid', declared: true },
+				],
+				sourceComponents: [postA, postA, postB, foreignMdx, tsxComp],
+			};
+
+			const hydrating = await createRenderer({ hydratePages: true, mdxExtensions: ['.mdx'] });
+			const entries = await hydrating['integrationHooks'].collectAppBrowserClientBuildEntries!(plan);
+			const sourceKeys = entries
+				.map(({ dependency }) => (dependency.source === 'file' ? dependency.sourceKey : undefined))
+				.filter((key): key is string => key !== undefined);
+
+			expect(sourceKeys).toEqual(['src/content/posts/b.mdx', 'src/content/posts/a.mdx']);
+
+			const staticNoIslands = await createRenderer({ hydratePages: false, mdxExtensions: ['.mdx'] });
+			expect(
+				await staticNoIslands['integrationHooks'].collectAppBrowserClientBuildEntries!({
+					...plan,
+					islandEntries: [],
+				}),
+			).toEqual([]);
+		});
 	});
 });

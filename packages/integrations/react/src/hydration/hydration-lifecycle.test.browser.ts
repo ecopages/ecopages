@@ -1091,7 +1091,7 @@ describe('React Island Host lifecycle', () => {
 
 		host.remove();
 		await vi.waitFor(() => expect(calls.unmount).toBe(1), { interval: 1 });
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it.each([
@@ -1117,7 +1117,7 @@ describe('React Island Host lifecycle', () => {
 			reports,
 		);
 		host.remove();
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('hydrates with props that contain non-Latin-1 text', async () => {
@@ -1147,7 +1147,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 
 		expect(renderedProps).toEqual([{ label: '10 €', city: '東京', icon: '🙂' }]);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('preserves a focused uncontrolled input with the real React hydrator', async () => {
@@ -1195,7 +1195,7 @@ describe('React Island Host lifecycle', () => {
 		expect(host.firstElementChild).toBe(input);
 		expect(input.value).toBe('typed before hydration');
 		expect(document.activeElement).toBe(input);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('resolves the component matching the component ref when a module exports several components', async () => {
@@ -1208,7 +1208,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 
 		expect([...renderedComponents.values()]).toEqual([Target]);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('imports each module once for the hosts that name it, and hydrates two instances of one component', async () => {
@@ -1241,7 +1241,7 @@ describe('React Island Host lifecycle', () => {
 		expect(renderedComponents.get(second)).toBe(Counter);
 		expect(renderedComponents.get(cart)).toBe(Cart);
 		expect(renderedComponents.get(otherHost)).toBe(other);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('leaves a host that names no module as server HTML', async () => {
@@ -1255,7 +1255,7 @@ describe('React Island Host lifecycle', () => {
 
 		expect(renderedComponents.size).toBe(0);
 		expect(options.importModule).not.toHaveBeenCalled();
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('hydrates the hosts a navigation added and keeps the ones already hydrated', async () => {
@@ -1271,7 +1271,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 
 		expect([...renderedComponents.keys()]).toEqual([kept, added]);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('updates every island of one file when its module is hot-updated', async () => {
@@ -1295,7 +1295,7 @@ describe('React Island Host lifecycle', () => {
 		expect(options.importModule).toHaveBeenLastCalledWith('/assets/widgets.js?t=1');
 		expect(renderedComponents.get(counterHost)).toBe(NextCounter);
 		expect(renderedComponents.get(cartHost)).toBe(NextCart);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('imports the module at the versioned URL its preload link names, as the modules that import it do', async () => {
@@ -1314,7 +1314,7 @@ describe('React Island Host lifecycle', () => {
 
 		expect(options.importModule.mock.calls).toEqual([['/assets/versioned.js?v=4&g=a.1']]);
 		expect(renderedComponents.size).toBe(1);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('watches the import of a module without a version until a host uses it, and reloads then for an update in between', async () => {
@@ -1340,7 +1340,7 @@ describe('React Island Host lifecycle', () => {
 		document.body.appendChild(createHost({ key: 'left', module: '/assets/left.js' }));
 		await hydrateIslandHosts(options);
 		expect(reload).toHaveBeenCalledTimes(1);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('reloads when a host uses a version an update already replaced, not when it uses the new one', async () => {
@@ -1381,7 +1381,7 @@ describe('React Island Host lifecycle', () => {
 		recordUnhandledUpdate('/assets/stayed.js?v=2');
 		await staying;
 		expect(reload).toHaveBeenCalledTimes(1);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('declines an update that comes while no host is shown, and gives it to the next host', async () => {
@@ -1408,7 +1408,7 @@ describe('React Island Host lifecycle', () => {
 		await hydrateIslandHosts(options);
 		expect(renderedComponents.get(later)).toBe(NextCounter);
 		await expect(hmrHandler('/assets/late.js')!('/assets/late.js?v=2')).resolves.toBe(true);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 
 	it('rejects a hot update whose module no longer exports the island component, so the page reloads', async () => {
@@ -1426,7 +1426,7 @@ describe('React Island Host lifecycle', () => {
 
 		await expect(hmrHandler('/assets/renamed.js')!('/assets/renamed.js?t=1')).rejects.toThrow('counter-id');
 		expect(renderedComponents.get(host)).toBe(Counter);
-		options.runtimeState.observer?.disconnect();
+		options.runtimeState.islands?.dispose();
 	});
 });
 

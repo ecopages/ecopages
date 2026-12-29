@@ -21,6 +21,12 @@ import { solidPlugin } from '@ecopages/solid';
 export default defineConfig({ integrations: [solidPlugin()] });
 ```
 
+Pass `mdx: {}` (or remark/rehype/recma plugin options) to compile `.mdx` Pages and imported MDX modules with Solid 2:
+
+```ts
+export default defineConfig({ integrations: [solidPlugin({ mdx: {} })] });
+```
+
 Set Solid's JSX types in `tsconfig.json`:
 
 ```json
@@ -65,11 +71,17 @@ export default eco.page<object, JSX.Element>({
 });
 ```
 
+## Navigation
+
+Links between Solid Pages navigate in the browser, and the Layouts both Pages declare keep their state. `solidPlugin({ router: false })` turns that off, and `useRouter` from `@ecopages/solid/router` navigates from code. See [Client router](https://ecopages.app/docs/integrations/solid#client-router).
+
 ## What a Page sends to the browser
 
 - Its props, with Params and Query, the props of its Layouts and those of each island. They travel as JSON.
 - The code of each loader, such as the function in a `createMemo`, and of the modules it imports, with the value the server got from it. Put no API key, database query or other secret in one.
 
 Request `locals` stay on the server.
+
+Solid Island Hosts inserted by a DOM swap hydrate when the bootstrap and hydration data are available. An owner that temporarily detaches a nested host keeps its state.
 
 The [Solid docs](https://ecopages.app/docs/integrations/solid) cover streaming, other Integrations in one app, props, where private code goes and the differences from React.

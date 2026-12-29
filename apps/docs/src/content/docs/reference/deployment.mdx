@@ -46,9 +46,11 @@ A static host does not read the `Accept` header, so it serves a page's HTML even
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Base URL Configuration</RuiAlertTitle>
 	<RuiAlertDescription>
-		A static site keeps the origin of its build in canonical links, `sitemap.xml` and metadata. Before you build,
-		set `baseUrl` in `eco.config.ts` to the public origin. `ECOPAGES_BASE_URL` sets it only when the config has no
-		`baseUrl`.
+		<p>
+			A static site keeps the origin of its build in canonical links, <code>sitemap.xml</code> and metadata. Before
+			you build, set <code>baseUrl</code> in <code>eco.config.ts</code> to the public origin.{' '}
+			<code>ECOPAGES_BASE_URL</code> sets it only when the config has no <code>baseUrl</code>.
+		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 

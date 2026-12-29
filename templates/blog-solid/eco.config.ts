@@ -4,7 +4,6 @@ import { defineConfig } from '@ecopages/core/config';
 import { POSTS_CONTENT_DIR, comparePosts, postsFrontmatterSchema } from './src/content/posts';
 import { blogMdxPluginOptions } from './src/lib/mdx-plugin-options';
 import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
-import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { imageProcessorPlugin } from '@ecopages/image-processor';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
@@ -25,13 +24,7 @@ export default defineConfig({
 		extraUrls: ['/rss.xml', ...postPaths],
 		exclude: ['/404', '/500'],
 	},
-	integrations: [
-		solidPlugin(),
-		ecopagesJsxPlugin({
-			extensions: ['.eco.tsx'],
-			mdx: blogMdxPluginOptions,
-		}),
-	],
+	integrations: [solidPlugin({ mdx: blogMdxPluginOptions })],
 	processors: [
 		contentProcessorPlugin({
 			options: {

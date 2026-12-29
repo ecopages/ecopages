@@ -140,6 +140,21 @@ export function createRenderContext(options: CreateRenderContextOptions): Render
 			);
 		},
 
+		async renderPartialData<P>(
+			this: HandlerRequestScope | undefined,
+			view: EcoComponent<P> | ViewReference<P>,
+			props: P,
+			renderOptions?: Pick<RenderOptions, 'nonce'>,
+		) {
+			const resolvedView = await resolveView(view);
+			const renderer = await getRendererForView(resolvedView);
+			return renderer.renderExplicitPartial(
+				resolvedView,
+				props,
+				createExplicitViewContext(this, renderOptions, true),
+			);
+		},
+
 		json(data: unknown, responseOptions?: ResponseOptions): Response {
 			return createBodyResponse('json', data, {
 				status: responseOptions?.status,

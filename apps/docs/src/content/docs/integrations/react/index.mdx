@@ -1,0 +1,451 @@
+---
+title: 'React'
+description: 'Use React 19 components and SSR within the Ecopages rendering model.'
+order: 4
+---
+
+import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+
+# React Integration
+
+The `@ecopages/react` package renders [React](https://react.dev/) 19 pages, layouts and components on the server, and hydrates them in the browser.
+
+## Installation
+
+<CodeTabs
+	name="react-install"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react react react-dom' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react react react-dom' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react react react-dom' },
+	]}
+	defaultSelectedKey="npm"
+/>
+
+`react` and `react-dom` 19 are required peer dependencies, and so are `@types/react` and `@types/react-dom` 19: add those two as dev dependencies.
+
+## Usage
+
+To enable React support, add the `reactPlugin` to your Ecopages configuration.
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { reactPlugin } from '@ecopages/react';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [reactPlugin()],
+});
+```
+
+### Options
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `extensions` | `string[]` | `['.tsx']` | File endings React owns |
+| `hydratePages` | `boolean` | `true` | Hydrate every React Page. With `false`, Pages are static HTML and only [islands](#islands) are interactive |
+| `router` | `boolean \| object` | `true`, or `false` with `hydratePages: false` | Navigate between React Pages in the browser, with the [options](/docs/ecosystem/react-router#router-options) you set. With `false`, each link loads a full page |
+| `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
+| `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
+| `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
+| `experimental.serverComponents` | `true \| object` | off | [Server components and server functions](/docs/integrations/react/server-components) |
+
+## Hydration
+
+The server renders every React Page. The browser then hydrates the whole Page, its layouts included, and links between React Pages navigate without a full load ([React Router](/docs/ecosystem/react-router)). With `hydratePages: false`, a React Page is static HTML: `useState` and event handlers do nothing outside [islands](#islands).
+
+Ecopages writes the scripts and the page data hydration needs, so the HTML template only has to render the document, with `<head>` and `<body>`:
+
+```tsx
+// src/includes/html.tsx
+import { eco } from '@ecopages/core';
+import type { ReactNode } from 'react';
+
+export default eco.html<ReactNode>({
+	render: ({ children, metadata }) => (
+		<html lang="en">
+			<head>
+				<title>{metadata.title}</title>
+			</head>
+			<body>{children}</body>
+		</html>
+	),
+});
+```
+
+Render `<html>` and `<body>` here and not in a page or a layout. React hydrates the Page inside `<body>`, and either tag in its tree freezes the browser tab when a visitor types in a text field, so rendering such a page is an error that names the page and its layouts. Classes and other attributes of `<body>` go on the `<body>` of the template, or on an element inside the layout when they differ between layouts.
+
+`ecopages build` reports the error for the pages it renders. It skips pages with `cache: 'dynamic'` and views rendered with `ctx.render`, which fail on request instead, so open those in `ecopages dev`. HTML you insert with `dangerouslySetInnerHTML` counts too: leave `<html>` and `<body>` out of it, since the browser ignores them there.
+
+When a page hydrates and an error no error boundary catches is thrown before the first client navigation, React removes its tree and Ecopages puts the server HTML back: the page stays readable but is not interactive. After a client navigation, such an error loads the page in full instead.
+
+In browser tests, wait for `body[data-eco-hydrated]`, which is set once the Page has hydrated.
+
+### Server-only code
+
+`cache`, `middleware`, `metadata`, `props`, `paths`, `dependencies` and the `props` factory of a layout entry written inline in `layout` run on the server only. The browser build removes them, and the imports and helpers only they use:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { requireUser } from '@/lib/auth.server';
+import { getPost } from '@/lib/posts.server';
+
+export default eco.page({
+	cache: 'dynamic',
+	middleware: [requireUser],
+	props: async ({ locals }) => ({ post: await getPost(locals.user.id) }),
+	render: ({ post }) => <article>{post.title}</article>,
+});
+```
+
+- Node built-ins and `.server` modules never reach the browser. Code the browser needs that uses one fails the build, which names the import and where it is used. Move that code into a `.server` module and call it from a server-only option.
+- One module can hold server and browser helpers. An export that uses a server-only import has no code in the browser. When browser code uses it, the build fails and names it; in development, calling it throws.
+- A package that needs a server, such as a database client, is found by the build only when it uses a Node built-in. Import it in a `.server` module.
+- A page that hydrates sends everything `props` returns to the browser. Return the fields the page shows, not a whole session.
+- A top-level call the browser needs for its effect, such as `customElements.define()`, must be a statement of its own. `const registered = register()` is removed when only server-only options use `registered`.
+
+## Creating Components
+
+### With `eco.component`
+
+Use `eco.component` for a component that declares scripts or that a page of another Integration renders:
+
+```tsx
+import { useState } from 'react';
+import { eco } from '@ecopages/core';
+
+export const Counter = eco.component({
+	dependencies: {
+		stylesheets: ['./counter.css'],
+	},
+	render: () => {
+		const [count, setCount] = useState(0);
+
+		return (
+			<div className="counter">
+				<p>Count: {count}</p>
+				<button onClick={() => setCount((prev) => prev - 1)}>-</button>
+				<button onClick={() => setCount((prev) => prev + 1)}>+</button>
+			</div>
+		);
+	},
+});
+```
+
+Its stylesheet is beside it, in `src/components/counter.css`:
+
+```css
+.counter {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+```
+
+### Plain React Components
+
+You can also write standard React components directly when they only need React runtime behavior. A plain component can import its own stylesheet (`import './counter.css'`): Ecopages hands it to the nearest declared component, layout or page that imports the component.
+
+Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, rendering by another Integration, or to be an [island](#islands) of its own. A layout follows the same rule ([Layout components](/docs/core/layouts#layout-components)); the document shell uses `eco.html()`. A page of another Integration cannot render a plain React component; for a Kita or Ecopages JSX page the build fails and suggests `eco.component()`, which renders it as a Foreign Child.
+
+```tsx
+import { useState } from 'react';
+
+export function SimpleCounter() {
+	const [count, setCount] = useState(0);
+	return (
+		<button
+			className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
+			onClick={() => setCount(count + 1)}
+		>
+			Count: {count}
+		</button>
+	);
+}
+```
+
+### Using in Pages
+
+A [Layout](/docs/core/layouts) wraps the content of a Page. Here it is `src/layouts/base-layout.tsx`:
+
+```tsx
+import type { LayoutProps } from '@ecopages/core';
+import type { ReactNode } from 'react';
+
+export function BaseLayout({ children }: LayoutProps<ReactNode>) {
+	return <main>{children}</main>;
+}
+```
+
+Import the component and assign the layout on `eco.page()`. Ecopages discovers local component imports automatically.
+
+```tsx
+import { Counter } from '@/components/counter';
+import { BaseLayout } from '@/layouts/base-layout';
+import { eco } from '@ecopages/core';
+
+export default eco.page({
+	layout: BaseLayout,
+	render: () => (
+		<>
+			<h1>Welcome to React on Ecopages</h1>
+			<Counter />
+		</>
+	),
+});
+```
+
+### Islands
+
+A React Page hydrates as a whole, and every component in it is interactive. To send less JavaScript, set `reactPlugin({ hydratePages: false })`: each React Page is then HTML only, and `island` makes one component of it interactive:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { useState } from 'react';
+
+function AddToCart({ productId }: { productId: string }) {
+	const [added, setAdded] = useState(false);
+	return <button onClick={() => setAdded(true)}>{added ? `Added ${productId}` : 'Add to cart'}</button>;
+}
+
+export const AddToCartIsland = eco.component({
+	island: true,
+	render: ({ productId }: { productId: string }) => <AddToCart productId={productId} />,
+});
+```
+
+The component renders on the server in every case. `island` also says when the browser loads its code and hydrates it:
+
+| `island` | Loads and hydrates |
+| --- | --- |
+| `true` | with the page |
+| `{ 'on:visible': true }`, or a margin such as `'200px 0px'` | when the component comes near the viewport |
+| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
+| `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
+
+It takes one trigger. A click that comes before the component is ready is kept and runs when it is ready, whatever the trigger is, also on an `island: true` component. It starts a component with a trigger at once. A short inline script records the clicks made before the island's script has run, so this works on a slow connection and while a page [streams](#streaming). Once the script has run, a component with a trigger keeps a submit and the events of `on:interaction` too.
+
+A static page cannot carry a [nonce](/docs/core/streaming), so under a `Content-Security-Policy` without `'unsafe-inline'` the browser blocks that inline script: it reports it, and clicks made before the island's script has run are lost. Add its hash to `script-src` to allow it. The hash changes only when a release changes the script:
+
+```text
+script-src 'self' 'sha256-jH40mnuTsCiEAFj6Xk3Y2QZpxdGS5S6BMB1GxFck0gg='
+```
+
+A click that the browser acts on by itself, such as on a link, a submit button, a checkbox or a `<summary>`, is not run a second time. Made before the island's script has run, or before an `island: true` component hydrates, it does what the browser does, so a form is submitted without your `onSubmit`, and your handlers do not run for it. The same holds for a link or a checkbox while a component loads that an earlier click started.
+
+A click on a Component of another Integration inside the island runs there at once when it is made before the island's script has run, or on an `island: true` component. Your React handlers around it get the click when the island is ready, with the element that holds the other Component as its `target`. Once a component waits for its trigger, the click waits too: both get it when the component is ready, with the element clicked as its `target`.
+
+Nothing else is kept: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. For `onMouseEnter`, list `mouseover` in `on:interaction`: React derives one from the other, so the first `mouseenter` would only start the island. List `keydown` or `input` in `on:interaction` for such a component, and read what is typed with `onInput`: React never calls `onChange` for text typed before it hydrated the field. If the code fails to load, the next click tries again in browsers that ask for a failed file once more. Others keep the failure until the visitor reloads the page.
+
+The choice belongs to the component, not to each place that uses it. Declare a second component for another trigger.
+
+An island is a React tree of its own, so:
+
+- Its props travel as JSON. A function, a React element, a `Date`, a `Map` or `NaN` in them is an error, or a warning of `ecopages dev` for a component that does not set `island`.
+- It takes no children, and it renders one root element.
+- It shares no React context with the page or with another island.
+
+On a Page that hydrates, and inside another island, the component hydrates with the tree around it. `island` changes nothing there, and `ecopages dev` warns about a trigger. A React component inside a component of another Integration is an island without the option, and may set one to get a trigger. It hydrates with everything in it, unless it gets children: then only the components in it that set `island` hydrate.
+
+A declared `eco.component({ island })` reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) has its browser module, integration bootstrap, and CSS emitted by `ecopages build` and is stamped as an Island Host (`<eco-island>`) by `ctx.renderPartial()`. Rendering a declared `island` in production without a built browser module throws an error naming the component file instead of returning static HTML. A plain `eco.component()` without `island` returns static HTML from `ctx.renderPartial()`.
+
+Hydratable React components stamp [island host attributes](/docs/core/island-hosts) on their SSR root for devtools and client hydration.
+
+## Streaming
+
+A React Page can [stream](/docs/core/streaming). Each `<Suspense>` fallback is sent at once and its content follows when it is ready. There is no error view on the server: the browser retries a failed part on a Page that hydrates.
+
+```tsx
+import { Suspense } from 'react';
+import { eco } from '@ecopages/core';
+import { Report } from '@/components/report';
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<Suspense fallback={<p>Loading the report</p>}>
+			<Report />
+		</Suspense>
+	),
+});
+```
+
+Limits:
+
+- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. The components of a Page that hydrates run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
+- **Interactivity.** A Page that hydrates does so after the last content has arrived, and clicks before that are lost. An [island](#islands) keeps them. A form whose `action` is a function is submitted again once the Page hydrates.
+- **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
+- **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.
+- **Layouts.** A Page that hydrates needs React Layouts: with a Layout of another Integration, `stream: true` is an error that names the Layout. A Page that does not hydrate streams in any Layout. Components of other Integrations work in both.
+- **Children of another Integration's component.** A `<Suspense>` passed as `children` to one is sent finished, and the page waits for it. Put the `<Suspense>` around that component.
+
+## Server Components (Experimental)
+
+`@ecopages/react/server` adds opt-in `serverComponent()` and `serverFunction()` primitives for React Pages. Server components render on the server only so their code never ships to the browser, while server functions run guarded server handlers called from browser code.
+
+Turn the feature on with `reactPlugin({ experimental: { serverComponents: true } })` and install `react-server-dom-parcel` at the exact version of `react` (19.3.1 or later).
+
+Read [Server components](/docs/integrations/react/server-components) for installation, interactive islands inside server components, `refresh`, server function guards, and limits.
+
+## Utilities
+
+### `dynamic`
+
+`dynamic` puts a component in a file the browser loads on demand. The server renders nothing in its place unless `ssr` is `true`.
+
+```tsx
+import { dynamic } from '@ecopages/react/utils/dynamic';
+
+const HeavyComponent = dynamic(() => import('@/components/heavy-chart'), {
+	ssr: true,
+});
+```
+
+With `ssr: true`, the component is a `React.lazy()` component, and the server renders its content into the HTML. `React.lazy()` itself always loads and renders its module on the server, so it does not suit a module that needs the browser.
+
+Without it, the browser loads the component once React has hydrated. Put a `<Suspense>` of its own close around it. While the component loads, React shows the fallback of the nearest `<Suspense>` in place of everything inside it, so one high in the page hides content the server already rendered:
+
+```tsx
+import { Suspense } from 'react';
+import { dynamic } from '@ecopages/react/utils/dynamic';
+
+const Editor = dynamic(() => import('@/components/editor'));
+
+export const EditorPanel = () => (
+	<Suspense fallback={<p>Loading the editor</p>}>
+		<Editor />
+	</Suspense>
+);
+```
+
+The server leaves the place empty, so the content below moves when the fallback appears. To keep the room from the start, put the `<Suspense>` in [`ClientOnly`](#clientonly), and give both a `fallback` of the size of the component.
+
+### Suspense on the server
+
+Server rendering waits for every `<Suspense>` boundary before it returns HTML, in Pages, Layouts and every other React component they render, so `React.lazy()` and `<Suspense>` render their content, not their fallback. A streamed Page is the exception: see [Streaming](#streaming). A finished document waits at most 10 seconds by default. The limit covers the whole Page render, every React tree in it included: unfinished boundaries stay in their fallback for the browser to retry, the rest of the Page is served, and one warning names the Page. A tree that is still waiting outside every boundary has no HTML to serve, so the render fails instead. React components in a Page of another Integration each get the full limit. Pass `reactPlugin({ renderTimeoutMs: 5_000 })` to change the limit, a whole number of milliseconds from 1 to 2147483647. A component that throws, or an import that rejects, inside a boundary is logged on the server and that boundary's fallback is served for the browser to retry; an error outside every boundary fails the render. A boundary with an image inside a `<ViewTransition>` also fails the render, unless the image has `loading="lazy"`. In React 19.2 only, so does a boundary that renders a `<link rel="stylesheet" precedence>`: declare the stylesheet as a Dependency instead.
+
+### `ClientOnly`
+
+`ClientOnly` renders its children in the browser only, for UI that reads `window` or `localStorage`. The server and the first client render show `fallback`, which is `null` by default. `useIsClient()` from the same module returns the same distinction as a boolean.
+
+```tsx
+import { ClientOnly } from '@ecopages/react/utils/client-only';
+
+<ClientOnly fallback={<Spinner />}>
+	<BrowserSpecificFeature />
+</ClientOnly>;
+```
+
+## Fast Refresh
+
+In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a page that hydrates and in a React island on a page of another Integration. A module refreshes this way when it exports only components, those declared with `eco.component` included. See [HMR](/docs/core/hmr) for the other cases.
+
+## Mixed rendering and EcoEmbed
+
+When a React route nests shells owned by another integration, import `EcoEmbed` from `@ecopages/react/eco-embed`, the JSX form of [`eco.embed()`](/docs/reference/eco-namespace#ecoembed).
+
+```tsx
+/** @jsxImportSource react */
+import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/react/eco-embed';
+import { KitaShell } from '@/components/kita-shell.kita';
+
+export default eco.page({
+	render: () => (
+		<EcoEmbed component={KitaShell} props={{ id: 'kita-shell' }}>
+			React-owned leaf
+		</EcoEmbed>
+	),
+});
+```
+
+See [Cross-integration children](/docs/integrations/ecopages-jsx#cross-integration-children) for what can be passed as children.
+
+## MDX Support
+
+With the `mdx` option, React also owns `.mdx` pages, with the same routing, hydration and HMR as `.tsx` pages.
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { reactPlugin } from '@ecopages/react';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [
+		reactPlugin({
+			mdx: {
+				remarkPlugins: [],
+				rehypePlugins: [],
+			},
+		}),
+	],
+});
+```
+
+`mdx` takes `extensions` (default `['.mdx']`), `remarkPlugins`, `rehypePlugins`, `recmaPlugins`, and `compilerOptions` for other [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions). An empty object enables MDX with the defaults. [MDX](/docs/integrations/mdx#features) describes layouts and metadata in MDX pages.
+
+### Content collections
+
+A page that hydrates and renders an entry of a [content collection](/docs/ecosystem/content-processor) loads the entry in the browser too. Create the entry components once, at module level, with `createLazyCollectionComponents()`:
+
+```tsx
+import { Suspense } from 'react';
+import { eco } from '@ecopages/core';
+import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
+import { entries, getEntry } from 'ecopages:content/posts';
+import { loadComponent } from 'ecopages:content/posts/component';
+import { getEntryDependencies } from 'ecopages:content/posts/server';
+
+const posts = createLazyCollectionComponents(loadComponent);
+
+export default eco.page({
+	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
+	props: async ({ params }) => ({ entry: getEntry(params.slug as string) }),
+	dependencies: async ({ props }) => getEntryDependencies(props.entry.slug),
+	render: ({ entry }) => {
+		const Content = posts.get(entry.slug);
+		return (
+			<Suspense fallback={null}>
+				<Content />
+			</Suspense>
+		);
+	},
+});
+```
+
+The server puts the entry in the HTML. Keep the `<Suspense>` at one place in the page, without a `key` for the slug: on a client navigation, the current entry then stays on screen until the next one has loaded. If the browser cannot load an entry during a client navigation, the router loads the page in full. An error boundary of your own that offers a retry should call `location.reload()`, since rendering again does not load the entry again.
+
+<RuiAlert variant="info" layout="banner" class="unstyled">
+	<RuiAlertTitle>Standalone MDX</RuiAlertTitle>
+	<RuiAlertDescription>
+		<p>
+			Use the standalone <a href="/docs/integrations/mdx">MDX Integration</a> only when MDX should compile against
+			a non-React JSX runtime. React-backed MDX belongs on the React plugin even when you are not using
+			client-side routing.
+		</p>
+	</RuiAlertDescription>
+</RuiAlert>
+
+## Shared browser modules
+
+The [router](/docs/ecosystem/react-router) keeps outer Layout tiers mounted across client navigation (`persistLayouts` defaults to `true`). A package used by both a Layout and a Page must then be one browser module instance, or libraries with shared state, such as React context and TanStack Query, break.
+
+Ecopages keeps every package to one instance without configuration. A production build bundles every browser entry of the app in one build with code splitting, so a package that several Pages, Layouts or islands import is one chunk with one URL. In `ecopages dev`, Page modules are served from `/assets/__eco_dev__/` and import each package from one vendor URL under `/assets/vendors/`; React, React DOM and the configured router are no exception. In production they are content-hashed chunks, cached `immutable`, and each page loads React once. Use the dev toolbar **Deps** panel to inspect the vendor URLs loaded by the active Page.
+
+A library that depends on a singleton such as MobX or TanStack Query should declare it as a `peerDependency` and keep it external in its own build, so it imports the app's copy instead of inlining its own. In a monorepo, keep one version of `react` for the app and the packages it uses.
+
+### Vendor troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| Store updates / `reaction` / `observer` no-op, or `No QueryClient set` | Duplicate singleton (for example MobX) — a library inlines one copy and app code loads another | Peer the singleton in the library and keep it external in the library build |
+| `does not provide an export named …` in dev | An inline or non-module script imports a CommonJS package such as React by name, which the dev rewrite skips | Move the import into a module file or a non-inline `type="module"` script |
+
+## Related guides
+
+- [Server components](/docs/integrations/react/server-components) — server-only React components and guarded server functions
+- [React Router](/docs/ecosystem/react-router) — SPA navigation and layout persistence
+- [Creating Layouts](/docs/core/layouts) — nested layout stacks and dependencies
+- [Dev Toolbar](/docs/core/dev-toolbar) — inspect page browser graph entries and vendor URLs

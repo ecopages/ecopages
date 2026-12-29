@@ -1,7 +1,7 @@
 import { ECO_PERSIST_ATTRIBUTE } from '../navigation-attributes.ts';
 import { isNonExecutableHeadScript, isRerunScript } from './classification.ts';
 
-let navigationScriptGeneration = 0;
+let navigationScriptActivation: AbortController | undefined;
 
 export type ScriptActivation = {
 	attributes: Iterable<readonly [string, string]>;
@@ -37,10 +37,17 @@ function isParserBlocking(script: HTMLScriptElement): boolean {
 	);
 }
 
-function whenLoaded(script: HTMLScriptElement): Promise<void> {
+function whenLoaded(script: HTMLScriptElement, cancellation?: AbortSignal): Promise<void> {
 	return new Promise((resolve) => {
-		script.addEventListener('load', () => resolve(), { once: true });
-		script.addEventListener('error', () => resolve(), { once: true });
+		const listeners = new AbortController();
+		const finish = () => {
+			listeners.abort();
+			resolve();
+		};
+		script.addEventListener('load', finish, { signal: listeners.signal });
+		script.addEventListener('error', finish, { signal: listeners.signal });
+		cancellation?.addEventListener('abort', finish, { signal: listeners.signal });
+		if (cancellation?.aborted) finish();
 	});
 }
 
@@ -55,6 +62,7 @@ function whenLoaded(script: HTMLScriptElement): Promise<void> {
 export async function activateScriptsInOrder(
 	activations: readonly ScriptActivation[],
 	isStale: () => boolean = () => false,
+	cancellation?: AbortSignal,
 ): Promise<void> {
 	let blockingLoads: Promise<void>[] = [];
 	for (const activation of activations) {
@@ -76,7 +84,7 @@ export async function activateScriptsInOrder(
 		}
 		activation.insert(script);
 		if (script.isConnected && isParserBlocking(script)) {
-			blockingLoads.push(whenLoaded(script));
+			blockingLoads.push(whenLoaded(script, cancellation));
 		}
 	}
 }
@@ -100,17 +108,23 @@ function runsAfterParsing({ attributes }: ScriptActivation): boolean {
  */
 export function activateNavigationScripts(
 	{ head, rerun }: { head: readonly ScriptActivation[]; rerun: readonly ScriptActivation[] },
-	options: { persistAttribute?: string; includeBodyScripts?: boolean } = {},
-): void {
-	const generation = ++navigationScriptGeneration;
-	const bodyActivations = options.includeBodyScripts ? collectBodyScripts(options.persistAttribute) : [];
+	options: {
+		persistAttribute?: string;
+		includeBodyScripts?: boolean | ((script: HTMLScriptElement) => boolean);
+	} = {},
+): Promise<void> {
+	navigationScriptActivation?.abort();
+	const { signal } = (navigationScriptActivation = new AbortController());
+	const { includeBodyScripts, persistAttribute } = options;
+	const isIncluded = typeof includeBodyScripts === 'function' ? includeBodyScripts : undefined;
+	const bodyActivations = includeBodyScripts ? collectBodyScripts(persistAttribute, isIncluded) : [];
 	const queue = [
 		...head,
 		...rerun.filter((activation) => !runsAfterParsing(activation)),
 		...bodyActivations,
 		...rerun.filter(runsAfterParsing),
 	];
-	void activateScriptsInOrder(queue, () => generation !== navigationScriptGeneration);
+	return activateScriptsInOrder(queue, () => signal.aborted, signal);
 }
 
 /**
@@ -121,10 +135,13 @@ export function activateNavigationScripts(
  * because each committed body represents a new page visit. The browser hides the CSP nonce of a connected script from
  * its attribute, so the copy takes it from the property.
  */
-export function collectBodyScripts(persistAttribute: string = ECO_PERSIST_ATTRIBUTE): ScriptActivation[] {
+export function collectBodyScripts(
+	persistAttribute: string = ECO_PERSIST_ATTRIBUTE,
+	isIncluded: (script: HTMLScriptElement) => boolean = () => true,
+): ScriptActivation[] {
 	const persistedSelector = `[${persistAttribute}], [${ECO_PERSIST_ATTRIBUTE}]`;
 	return Array.from(document.body.querySelectorAll<HTMLScriptElement>('script'))
-		.filter((script) => isActivatableScript(script) && !script.closest(persistedSelector))
+		.filter((script) => isActivatableScript(script) && !script.closest(persistedSelector) && isIncluded(script))
 		.map((script) => ({
 			attributes: Array.from(script.attributes, (attribute): [string, string] => [
 				attribute.name,

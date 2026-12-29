@@ -1,46 +1,46 @@
 .prose {
 	@apply text-on-background/90 text-base leading-[1.65] wrap-break-word;
 
-	h1:not(.unstyled, .unstyled *) {
+	h1:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-4xl leading-tight font-extrabold text-on-background-accent mt-12 mb-6 font-heading tracking-tight;
 	}
 
-	h2:not(.unstyled, .unstyled *) {
+	h2:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-3xl leading-tight font-bold text-on-background-accent mt-10 mb-5 font-heading tracking-tight;
 		scroll-margin-top: 7.5rem;
 	}
 
-	h3:not(.unstyled, .unstyled *) {
+	h3:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-2xl leading-snug font-bold text-on-background-accent mt-8 mb-4 font-heading tracking-tight;
 		scroll-margin-top: 7.5rem;
 	}
 
-	h4:not(.unstyled, .unstyled *) {
+	h4:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-xl leading-snug font-bold text-on-background-accent mt-6 mb-4 font-heading tracking-tight;
 	}
 
-	h5:not(.unstyled, .unstyled *) {
+	h5:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-lg leading-snug font-bold text-on-background-accent mt-6 mb-4 font-heading;
 	}
 
-	h6:not(.unstyled, .unstyled *) {
+	h6:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply text-base leading-snug font-bold text-on-background-accent mt-6 mb-4 font-heading;
 	}
 
-	p:not(.unstyled, .unstyled *) {
+	p:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply mt-2 mb-7;
 	}
 
-	a:not(.unstyled, .unstyled *, .rui-button, .docs-heading-anchor) {
+	a:not(.unstyled, .unstyled *, rui-alert, rui-alert *, .rui-button, .docs-heading-anchor) {
 		@apply text-link font-medium underline underline-offset-4 decoration-link/30 hover:decoration-link transition-colors duration-200;
 	}
 
-	strong:not(.unstyled, .unstyled *) {
+	strong:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply font-semibold;
 	}
 
-	ul:not(.unstyled, .unstyled *),
-	ol:not(.unstyled, .unstyled *) {
+	ul:not(.unstyled, .unstyled *, rui-alert, rui-alert *),
+	ol:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply pl-6 my-6 text-on-background;
 
 		li {
@@ -48,7 +48,7 @@
 		}
 	}
 
-	ul:not(.unstyled, .unstyled *) {
+	ul:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply list-disc;
 
 		li::marker {
@@ -56,7 +56,7 @@
 		}
 	}
 
-	ol:not(.unstyled, .unstyled *) {
+	ol:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply list-decimal;
 
 		li::marker {
@@ -64,7 +64,7 @@
 		}
 	}
 
-	blockquote:not(.unstyled, .unstyled *) {
+	blockquote:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply my-8 rounded-xl bg-primary/5 px-5 py-3 font-serif italic text-on-background/80;
 
 		p {
@@ -72,11 +72,11 @@
 		}
 	}
 
-	code:not(.unstyled, .unstyled *, :where(figure[data-rehype-pretty-code-figure] *)) {
+	code:not(.unstyled, .unstyled *, rui-alert, rui-alert *, :where(figure[data-rehype-pretty-code-figure] *)) {
 		@apply font-mono text-[0.875em] bg-muted text-on-background-accent px-1.5 py-0.5 rounded-md border border-border/30;
 	}
 
-	pre:not(.unstyled, .unstyled *, :where(figure[data-rehype-pretty-code-figure] *)) {
+	pre:not(.unstyled, .unstyled *, rui-alert, rui-alert *, :where(figure[data-rehype-pretty-code-figure] *)) {
 		@apply my-8 rounded-md bg-background-accent border border-border overflow-x-auto p-5 shadow-sm;
 
 		code {
@@ -84,7 +84,7 @@
 		}
 	}
 
-	hr:not(.unstyled, .unstyled *) {
+	hr:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply border-t border-border/40 my-10;
 	}
 
@@ -92,7 +92,7 @@
 		@apply my-8 rounded-xl border border-border/30 ring-1 ring-border/20;
 	}
 
-	table:not(.unstyled, .unstyled *) {
+	table:not(.unstyled, .unstyled *, rui-alert, rui-alert *) {
 		@apply w-full text-left text-sm;
 
 		thead {

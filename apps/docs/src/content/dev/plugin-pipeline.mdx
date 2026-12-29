@@ -252,7 +252,7 @@ This core transform gives each Component its identity, with the name and JSX run
 - **Which calls.** A non-computed `eco.<factory>(...)` call on the identifier `eco` (`isEcoFactoryCallee`, shared with discovery and `isViewModule`). `eco[name](...)` never matches.
 - **The Page.** The `eco.page(...)` call the module default-exports, directly or through a top-level `const`, gets `defaultPage: true`, which the route and declared-view checks read.
 
-Discovery is in [Pages, layouts and components](/dev/pages-layouts-components).
+Component Dependency discovery is in [Pages, layouts and components](/dev/pages-layouts-components). The build uses the same factory-call scan to record local Component exports that an Endpoint or the server entry can render as partials. [Build planning](/dev/build-pipeline#planning)
 
 ## Stylesheet kinds
 

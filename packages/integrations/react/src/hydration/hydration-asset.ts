@@ -39,10 +39,10 @@ import {
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
+	ROUTER_PAGE_BOOTSTRAP_PACKAGE,
 } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { REACT_REFRESH_SETUP_PACKAGE, usesReactRefresh } from '../hmr/react-refresh-packages.ts';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import {
 	REACT_ISLAND_PROFILE,
 	REACT_PAGE_PROFILE,
@@ -57,7 +57,8 @@ export interface HydrationAssetServiceConfig {
 	/** The app's source keys: entry names and component keys hash them, so they survive a moved project. */
 	sourceKeys: SourceKeys;
 	srcDir: string;
-	routerAdapter?: ReactRouterAdapter;
+	/** Whether the Page bootstrap runs the client router. */
+	hasRouter?: boolean;
 	assetResolver: AssetResolver;
 	assetProcessingIntegration?: AssetProcessingIntegration;
 	hmrPageMetadataCache?: HmrPageMetadataCache;
@@ -309,13 +310,17 @@ export class HydrationAssetService {
 			...this.createBundleOptions(componentName, REACT_PAGE_PROFILE, { entrypoint: pageKey }),
 			splitting: true,
 		};
-		const { routerAdapter } = this.config;
+		const { hasRouter } = this.config;
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('page')] : []),
-			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
-				attributes: { 'data-eco-page-bootstrap': routerAdapter?.name ?? 'react' },
-			}),
+			this.createBootstrapScript(
+				hasRouter ? ROUTER_PAGE_BOOTSTRAP_PACKAGE : PAGE_BOOTSTRAP_PACKAGE,
+				PAGE_BOOTSTRAP_SCRIPT_ID,
+				{
+					attributes: { 'data-eco-page-bootstrap': hasRouter ? 'eco-router' : 'react' },
+				},
+			),
 			this.createModuleScript({
 				source,
 				entryName: this.getPageGroupedEntryName(pageKey),
@@ -419,8 +424,9 @@ export class HydrationAssetService {
 	 *
 	 * @remarks
 	 * In development it is the dev transform URL of the file. Otherwise it is the output the app-wide browser
-	 * build recorded for the file, which route preparation has already resolved for every Page that renders the
-	 * island. A build that recorded none leaves the host without a module, so it stays server HTML.
+	 * build recorded for the file, which route preparation has already resolved for every Page and standalone declared
+	 * island. A build that recorded none leaves a non-declared host without a module, so it stays server HTML; a
+	 * declared `island` throws `ReactRenderError` in `ReactRenderer.buildIslandRootAttributes()`.
 	 */
 	async resolveIslandModuleUrl(file: string): Promise<string | undefined> {
 		const hmrManager = this.getHmrManager();

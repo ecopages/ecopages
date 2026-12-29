@@ -160,7 +160,6 @@ ecopages dev --debug
 | `@ecopages/mdx`                    | Integration for standalone MDX routes.                        |
 | `@ecopages/postcss-processor`      | Stylesheets through PostCSS, with Tailwind presets.           |
 | `@ecopages/react`                  | Integration for React 19.                                     |
-| `@ecopages/react-router`           | Client-side navigation between React Pages.                   |
 | `@ecopages/solid`                  | Integration for Solid 2.                                      |
 
 They are published on [npm](https://www.npmjs.com/org/ecopages).

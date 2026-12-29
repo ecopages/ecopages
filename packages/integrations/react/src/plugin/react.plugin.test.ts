@@ -134,31 +134,31 @@ describe('experimental.serverComponents', () => {
 });
 
 describe('ReactPlugin', () => {
-	it('rejects a router adapter that still uses the generated-entry contract', () => {
-		const legacy = { name: 'old-router', importPath: '@old/router', components: {}, getRouterProps: () => '' };
-
-		expect(() => reactPlugin({ router: legacy as never })).toThrow(/adapter "old-router" has none/);
-	});
-
-	it('accepts a router adapter with a bootstrap', () => {
-		expect(() =>
-			reactPlugin({ router: { name: 'my-router', bootstrap: '@my/router/page-bootstrap' } }),
-		).not.toThrow();
-	});
-
 	it.each([true, false, undefined])('rejects the removed explicitGraph: %s', (explicitGraph) => {
-		expect(() => reactPlugin({ explicitGraph } as never)).toThrow(
-			'`explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
-		);
+		expect(() => reactPlugin({ explicitGraph } as never)).toThrow('`explicitGraph` was removed');
 	});
 
-	it('rejects a router with hydratePages: false, and accepts it with true', () => {
-		const router = { name: 'my-router', bootstrap: '@my/router/page-bootstrap' };
+	it.each<[string, Parameters<typeof reactPlugin>[0], { hydratePages: boolean; router?: object }]>([
+		['no options', undefined, { hydratePages: true, router: {} }],
+		['router: true', { router: true }, { hydratePages: true, router: {} }],
+		[
+			'router options',
+			{ router: { persistLayouts: false } },
+			{ hydratePages: true, router: { persistLayouts: false } },
+		],
+		['router: false', { router: false }, { hydratePages: true, router: undefined }],
+		['hydratePages: false', { hydratePages: false }, { hydratePages: false, router: undefined }],
+		['both off', { hydratePages: false, router: false }, { hydratePages: false, router: undefined }],
+	])('resolves hydration and the client router with %s', (_name, options, { hydratePages, router }) => {
+		const serve = reactPlugin(options).serve.options as ReactServeOptions;
 
+		expect({ hydratePages: serve.hydratePages, router: serve.router }).toEqual({ hydratePages, router });
+	});
+
+	it.each([true, { viewTransitions: false }])('rejects router %j with hydratePages: false', (router) => {
 		expect(() => reactPlugin({ router, hydratePages: false })).toThrow(
-			'`hydratePages: false` cannot be combined with a `router`',
+			'`hydratePages: false` cannot be combined with `router`',
 		);
-		expect(() => reactPlugin({ router, hydratePages: true })).not.toThrow();
 	});
 
 	it('supports direct construction with default public options', () => {

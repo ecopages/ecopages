@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
-import { isViewModule } from './view-module.ts';
+import { getPartialComponentExports, isViewModule } from './view-module.ts';
 
 describe('isViewModule', () => {
 	it('does not treat a file of plain components as a view', () => {
@@ -87,5 +87,34 @@ describe('isViewModule', () => {
 	it('treats files that are not script modules as views', () => {
 		assert.equal(isViewModule('/app/src/views/post.html', '<h1>Post</h1>'), true);
 		assert.equal(isViewModule('/app/src/views/post.mdx', 'export const meta = {};\n\n# Post'), true);
+	});
+});
+
+describe('getPartialComponentExports', () => {
+	it('names local Component exports, including renamed and default exports', () => {
+		const source = [
+			'export const First = eco.component({ island: true, render: () => <button /> });',
+			'const Card = eco.component(options);',
+			'export { Card as Preview };',
+			'export default eco.component({ render: () => <p /> });',
+			'export const Layout = eco.layout({ render: () => <main /> });',
+			'export { Elsewhere } from "./other";',
+		].join('\n');
+		assert.deepEqual(getPartialComponentExports('/app/src/components/counter.tsx', source), [
+			'First',
+			'Preview',
+			'default',
+		]);
+	});
+
+	it('rejects source it cannot parse, and files that cannot export Components', () => {
+		assert.deepEqual(
+			getPartialComponentExports('/app/src/card.html', 'export default eco.component(options);'),
+			[],
+		);
+		assert.deepEqual(
+			getPartialComponentExports('/app/src/card.tsx', 'export default eco.component({ render: () => <p });'),
+			[],
+		);
 	});
 });

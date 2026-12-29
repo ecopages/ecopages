@@ -12,7 +12,7 @@ import {
 	htmlPageResponse,
 	useRouterTestEnvironment,
 	waitUntil,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 describe('pages the React router keeps', () => {
 	const ctx = useRouterTestEnvironment();

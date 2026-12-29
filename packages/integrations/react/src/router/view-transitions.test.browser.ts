@@ -15,7 +15,7 @@ vi.mock('./navigation.ts', async (importOriginal) => {
 });
 
 import { EcoRouter, PageContent } from './router.ts';
-import { htmlPageResponse, useRouterTestEnvironment } from './react-router.harness.ts';
+import { htmlPageResponse, useRouterTestEnvironment } from './react-router.test-helpers.ts';
 
 const DYNAMIC_STYLES_ID = 'eco-vt-dynamic-styles';
 const ROOT_STYLES_ID = 'eco-vt-root-styles';

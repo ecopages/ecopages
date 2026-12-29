@@ -17,7 +17,7 @@ import {
 	type EcoNavigationHandoffRequest,
 } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from './router.ts';
-import { createDeferred } from './react-router.harness.ts';
+import { createDeferred } from './react-router.test-helpers.ts';
 
 /**
  * Black-box cross-runtime navigation handoff tests.

@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { ECO_NAVIGATION_LIFECYCLE_EVENTS } from '@ecopages/core/client';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from './router.ts';
-import { flushTasks } from './react-router.harness.ts';
+import { flushTasks } from './react-router.test-helpers.ts';
 
 function htmlPageResponse(body: string, init: ResponseInit = {}): Response {
 	return new Response(body, {

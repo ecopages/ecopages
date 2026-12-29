@@ -10,7 +10,7 @@ import {
 	htmlPageResponse,
 	useRouterTestEnvironment,
 	waitUntil,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 describe('EcoRouter persisted scroll', () => {
 	const ctx = useRouterTestEnvironment();

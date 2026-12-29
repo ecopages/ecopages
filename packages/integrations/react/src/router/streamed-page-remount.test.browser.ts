@@ -7,7 +7,7 @@ import { cleanupPageRoot } from '../hydration/browser/page-runtime.ts';
 import { startPageHydration, type PageHydrateRootOptions } from '../hydration/browser/page-hydration.ts';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from './router.ts';
-import { createNavigablePageHtml, htmlPageResponse, waitForRouterOwner } from './react-router.harness.ts';
+import { createNavigablePageHtml, htmlPageResponse, waitForRouterOwner } from './react-router.test-helpers.ts';
 
 const initialUrl = window.location.href;
 const NEXT_MODULE = new URL('./fixtures/test-page-module.ts', import.meta.url).href;

@@ -13,7 +13,7 @@ import {
 	htmlPageResponse,
 	useRouterTestEnvironment,
 	waitUntil,
-} from './react-router.harness.ts';
+} from './react-router.test-helpers.ts';
 
 describe('EcoRouter programmatic navigation', () => {
 	const ctx = useRouterTestEnvironment();

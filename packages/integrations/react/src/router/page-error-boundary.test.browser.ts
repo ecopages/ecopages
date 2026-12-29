@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PageErrorBoundary } from './page-error-boundary.ts';
-import { renderAndFlushEffects } from './react-router.harness.ts';
+import { renderAndFlushEffects } from './react-router.test-helpers.ts';
 
 function Throwing(): never {
 	throw new Error('chunk failed');

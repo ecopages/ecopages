@@ -40,6 +40,39 @@ devTest.describe('Edits of Solid modules', () => {
 		},
 	);
 
+	devTest('refreshes a Page the client router showed, inside the Layouts it kept', async ({ page, edit }) => {
+		const reports = collectReports(page);
+		await page.goto('/routed/a/');
+		await hydrated(page);
+		await markDocument(page);
+		await expectCounter(page, 'outer', 0);
+		await page.getByRole('link', { name: 'b', exact: true }).click();
+		await expectCounter(page, 'count-b', 0);
+
+		await edit('components/routed-content.solid.tsx', '<article', '<article data-edited');
+		await expect(page.locator('article[data-edited]')).toHaveCount(1);
+		await expectCounter(page, 'outer', 1);
+
+		await page.getByRole('link', { name: 'c', exact: true }).click();
+		await expect(page.locator('article[data-edited]')).toHaveAttribute('data-testid', 'page-c');
+		await expect(page.getByTestId('page-b')).toHaveCount(0);
+		await expectCounter(page, 'outer', 2);
+		expect(await isSameDocument(page)).toBe(true);
+		expect(reports).toEqual([]);
+	});
+
+	devTest('shows an edit of a Layout the client router kept', async ({ page, edit }) => {
+		await page.goto('/routed/a/');
+		await hydrated(page);
+		await page.getByRole('link', { name: 'b', exact: true }).click();
+		await expect(page.getByTestId('page-b')).toBeVisible();
+
+		await edit('layouts/routed.layout.solid.tsx', '<section>', '<section data-edited>');
+
+		await expect(page.locator('section[data-edited]')).toHaveCount(1);
+		await expect(page.getByTestId('page-b')).toBeVisible();
+	});
+
 	devTest('refreshes an Eco Component on a Page of another Integration', async ({ page, edit }) => {
 		await page.goto('/');
 		await hydrated(page);

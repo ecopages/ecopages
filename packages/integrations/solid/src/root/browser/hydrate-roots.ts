@@ -28,6 +28,20 @@ export type HydrateRootsOptions = {
 	hydrate(root: HydratableRoot): () => void;
 };
 
+/** Imports the module `root` names and finds its component there. */
+export async function loadRootComponent(
+	root: Root,
+	importModule: NonNullable<HydrateRootsOptions['importModule']>,
+): Promise<EcoComponent> {
+	const module = (await importModule(root.moduleUrl)) as Record<string, unknown>;
+	const component = Object.values(module).find(
+		(value): value is EcoComponent =>
+			typeof value === 'function' && (value as EcoComponent).config?.identity?.id === root.componentId,
+	);
+	if (!component) throw new Error(`${root.moduleUrl} does not export its component.`);
+	return component;
+}
+
 /** A root that is not hydrated, also one that waits for its trigger. */
 const NOT_HYDRATED = `${ROOT_TAG}:is([${ROOT_MODULE_ATTRIBUTE}], [${LATE_ROOT_MODULE_ATTRIBUTE}]):not([${HYDRATED_ATTRIBUTE}])`;
 
@@ -63,12 +77,7 @@ export function hydrateRoots({
 
 	const load = async (host: HTMLElement): Promise<HydratableRoot> => {
 		const root = readRootElement(host);
-		const module = (await importModule(root.moduleUrl)) as Record<string, unknown>;
-		const component = Object.values(module).find(
-			(value): value is EcoComponent =>
-				typeof value === 'function' && (value as EcoComponent).config?.identity?.id === root.componentId,
-		);
-		if (!component) throw new Error(`${root.moduleUrl} does not export its component.`);
+		const component = await loadRootComponent(root, importModule);
 		const loaded = { host, root, component };
 		await prepare?.(loaded);
 		return loaded;

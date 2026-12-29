@@ -8,7 +8,7 @@
  * @module scroll-persist
  */
 
-import { ECO_PERSIST_ATTRIBUTE } from '@ecopages/core/client';
+import { ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 const PERSIST_SELECTOR = `[${ECO_PERSIST_ATTRIBUTE}="scroll"]`;
 
@@ -57,7 +57,7 @@ export function saveScrollPositions(leavingUrl: string): void {
 }
 
 /**
- * Restores scroll positions after React render completes.
+ * Restores scroll positions once the next page is in the document.
  *
  * Uses double `requestAnimationFrame` to ensure DOM is fully painted.
  *

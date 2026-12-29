@@ -20,7 +20,7 @@ The post Page, `src/pages/posts/[slug].tsx`, is rendered for each request:
 - **The post** is MDX compiled directly by `@ecopages/solid`. The Page loads each entry with `createLazyCollectionComponents(loadComponent)` from `@ecopages/solid/lazy-collection-components`, so interactive Solid components can be composed straight inside posts.
 - **The comments** come from `src/data/comments.ts`, a stand-in that answers after two seconds. `<Loading>` shows a fallback until then.
 
-The comments stream in production, when you open a post by its URL. `npm run dev` and a followed link get the finished Page:
+The comments stream in production, when you open a post by its URL. `npm run dev` and a followed link get the finished Page. Links between Pages navigate in the browser, and the Layout stays:
 
 ```bash
 npm run build

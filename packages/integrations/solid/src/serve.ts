@@ -1,3 +1,4 @@
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import {
 	AssetFactory,
 	defineServeIntegration,
@@ -30,6 +31,8 @@ export type SolidServeOptions = {
 	 * @default true
 	 */
 	hydratePages?: boolean;
+	/** The options of the client router that runs the Pages. Without them each link loads a document. */
+	router?: ClientRouterOptions;
 };
 
 /** The serve half of the Solid Integration: its renderer, and the script that records events until Solid hydrates. */
@@ -41,6 +44,7 @@ export function createServeIntegration(options: SolidServeOptions = {}): ServeIn
 			new SolidRenderer(base, {
 				hydratePages: options.hydratePages ?? true,
 				mdxExtensions: options.mdxExtensions ?? [],
+				...(options.router && { router: options.router }),
 			}),
 		bundlesPageDependencies: true,
 		acceptsParams: true,

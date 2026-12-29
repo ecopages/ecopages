@@ -18,8 +18,9 @@ import {
 	type PageClientPlanIslandEntry,
 	selectHydrationIslandEntries,
 } from '@ecopages/core/integration';
+import { type ClientRouterOptions, ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { isHydratable } from 'solid-js';
-import { composeView, type ViewPart } from '../compose-view.ts';
+import { composeView, renderOutlet, type ViewPart } from '../compose-view.ts';
 import { createModuleEntryAsset, createRootAssets, type RootBootstraps, type RootSource } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
 import { foreignSubtree, openForeignSubtree, wrapContent } from '../solid-internals/server-markup.ts';
@@ -30,6 +31,9 @@ import {
 	DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
 	LATE_BOOTSTRAP_PACKAGE,
 	LATE_BOOTSTRAP_SCRIPT_ID,
+	ROUTER_BOOTSTRAP_PACKAGE,
+	ROUTER_OWNER,
+	ROUTER_SCRIPT_ID,
 	SOLID_PLUGIN_NAME,
 } from '../solid.constants.ts';
 import { assertDocumentHead, assertLeavesDocumentToHtml, dropDocumentElements } from './document-elements.ts';
@@ -48,6 +52,11 @@ const BOOTSTRAPS: RootBootstraps = {
 		importPath: LATE_BOOTSTRAP_PACKAGE,
 		developmentImportPath: DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
 		scriptId: LATE_BOOTSTRAP_SCRIPT_ID,
+	},
+	router: {
+		importPath: ROUTER_BOOTSTRAP_PACKAGE,
+		developmentImportPath: ROUTER_BOOTSTRAP_PACKAGE,
+		scriptId: ROUTER_SCRIPT_ID,
 	},
 };
 const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
@@ -105,8 +114,12 @@ function rendersInPlace(input: ForeignChildInterceptionInput, around: ComponentR
 	return false;
 }
 
-/** With `hydratePages: false` a Page is HTML, and only its Islands hydrate. */
-export type SolidRendererSettings = { hydratePages: boolean; mdxExtensions?: readonly string[] };
+/** With `hydratePages: false` a Page is HTML, and only its Islands hydrate. A client router runs Pages with `router`. */
+export type SolidRendererSettings = {
+	hydratePages: boolean;
+	mdxExtensions?: readonly string[];
+	router?: ClientRouterOptions;
+};
 
 function isMdxFile(file: string, mdxExtensions: readonly string[]): boolean {
 	return mdxExtensions.some((extension) => file.endsWith(extension));
@@ -129,16 +142,18 @@ function normalizeMdxPageModule<TPageModule extends EcoPageFile>(pageModule: TPa
 let rendersOutsideRoutes = 0;
 
 const createHooks = (
-	{ hydratePages, mdxExtensions = [] }: SolidRendererSettings,
+	{ hydratePages, mdxExtensions = [], router }: SolidRendererSettings,
 	{ appConfig, assetResolver, assetProcessingIntegration }: Parameters<IntegrationRendererHookFactory>[0],
 ): ReturnType<IntegrationRendererHookFactory> => {
 	const composedPages = new WeakMap<EcoComponent, ComposedPageRoot>();
+	const persistsLayouts = router !== undefined && router.persistLayouts !== false;
 
 	const prepare = async (input: ComponentRenderInput) => {
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
 		const prepared = await prepareView(appConfig, input, renderId, {
 			composed: composedPages.get(input.component),
 			hydratePages,
+			router,
 		});
 		const ownsHead = input.documentPart === 'html';
 		return { ...prepared, renderId, view: ownsHead ? prepared.view : rejectHeadTags(prepared.view) };
@@ -182,12 +197,13 @@ const createHooks = (
 			const onError = (error: Error) => delivery.onError(error, { retriesInBrowser: false });
 			return { ...result, frames: dropDocumentElements(frames, files, onError) };
 		},
+		documentAttributes: () => (router ? { [ECO_DOCUMENT_OWNER_ATTRIBUTE]: ROUTER_OWNER } : undefined),
 		wrapContent,
 		transformDocumentHtml: assertDocumentHead,
 		composePage: ({ page, layouts }) => {
 			if (!isSolid(page.component) || !layouts.every(({ component }) => isSolid(component))) return undefined;
 			const { tracked, findUnread } = trackChildren(layouts);
-			const view = composeView(page, tracked);
+			const view = composeView(page, tracked, persistsLayouts ? renderOutlet : undefined);
 			const component = Object.assign(() => view(), { config: page.component.config }) as unknown as EcoComponent;
 			composedPages.set(component, {
 				page: page.component,
@@ -204,7 +220,9 @@ const createHooks = (
 		},
 		collectPageBrowserGraphContribution: async ({ file, pageModule }) => {
 			const page = pageModule.default as EcoComponent;
-			const roots = hydratePages ? [{ file: page.config?.identity?.file ?? file }] : [];
+			const roots = hydratePages
+				? [{ file: page.config?.identity?.file ?? file, isRouted: router !== undefined }]
+				: [];
 			return { dependencies: await createRootAssets(appConfig, roots, BOOTSTRAPS) };
 		},
 		isolatesIsland: () => true,

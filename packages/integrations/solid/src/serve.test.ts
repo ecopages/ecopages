@@ -10,7 +10,7 @@ describe('Solid serve entry', () => {
 		const plugin = solidPlugin(options);
 		const serve = createServeIntegration(options);
 
-		expect(plugin.serve).toEqual({ module: '@ecopages/solid/serve', options });
+		expect(plugin.serve).toEqual({ module: '@ecopages/solid/serve', options: { ...options, router: {} } });
 		expect(plugin.extensions).toEqual(serve.extensions);
 		expect(solidPlugin().extensions).toEqual(['.tsx']);
 
@@ -33,6 +33,7 @@ describe('Solid serve entry', () => {
 			options: {
 				extensions: ['.solid.tsx', '.solid.mdx'],
 				mdxExtensions: ['.solid.mdx'],
+				router: {},
 			},
 		});
 		expect(JSON.parse(JSON.stringify(plugin.serve.options))).toEqual(plugin.serve.options);
@@ -42,6 +43,23 @@ describe('Solid serve entry', () => {
 		expect(defaultMdx.serve.options).toEqual({
 			extensions: ['.tsx', '.mdx'],
 			mdxExtensions: ['.mdx'],
+			router: {},
 		});
+	});
+
+	it.each([
+		['by default', {}, {}],
+		['with `true`', { router: true }, {}],
+		['with options', { router: { persistLayouts: false } }, { persistLayouts: false }],
+		['not with `false`', { router: false }, undefined],
+		['not on Pages that are HTML', { hydratePages: false }, undefined],
+		['not on Pages that are HTML, with `false`', { hydratePages: false, router: false }, undefined],
+	])('runs a client router %s', (_, options, router) => {
+		expect(solidPlugin(options).serve.options).not.toHaveProperty('router', false);
+		expect((solidPlugin(options).serve.options as { router?: object }).router).toEqual(router);
+	});
+
+	it.each([true, {}])('refuses `router: %j` on Pages that are HTML', (router) => {
+		expect(() => solidPlugin({ hydratePages: false, router })).toThrow('cannot be combined with `router`');
 	});
 });

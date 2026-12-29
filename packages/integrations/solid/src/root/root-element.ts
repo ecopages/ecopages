@@ -37,6 +37,9 @@ export const FAILED_LOAD_ATTRIBUTE = 'data-eco-failed-load';
 /** The trigger of a root as JSON. */
 export const LATE_ROOT_TRIGGER_ATTRIBUTE = 'data-eco-late-root-trigger';
 
+/** On a Page the client router runs: its options as JSON. */
+export const ROUTER_ATTRIBUTE = 'data-eco-root-router';
+
 const ATTRIBUTES = {
 	kind: ROOT_KIND_ATTRIBUTE,
 	moduleUrl: ROOT_MODULE_ATTRIBUTE,
@@ -85,9 +88,13 @@ function escapeAttribute(value: string): string {
 /**
  * The markup before and after the server HTML of `root`.
  *
- * @param trigger - What the root waits for before its code loads. Without one it hydrates with the page.
+ * @param options.trigger - What the root waits for before its code loads. Without one it hydrates with the page.
+ * @param options.router - The options of the client router that runs the Page.
  */
-export function renderRootElement(root: Root, trigger?: object): { open: string; close: string } {
+export function renderRootElement(
+	root: Root,
+	{ trigger, router }: { trigger?: object; router?: object } = {},
+): { open: string; close: string } {
 	const { kind, moduleUrl, componentId, renderId, payload } = root;
 	const attributes = Object.entries({
 		[ATTRIBUTES.kind]: kind,
@@ -97,6 +104,7 @@ export function renderRootElement(root: Root, trigger?: object): { open: string;
 		[ATTRIBUTES.componentId]: componentId,
 		[ATTRIBUTES.renderId]: renderId,
 		[ATTRIBUTES.payload]: encodePayload(payload),
+		...(router && { [ROUTER_ATTRIBUTE]: JSON.stringify(router) }),
 	})
 		.map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
 		.join('');

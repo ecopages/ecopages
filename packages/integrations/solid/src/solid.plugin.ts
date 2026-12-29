@@ -1,3 +1,4 @@
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import { getStylesheetKinds, requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
 import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
@@ -26,7 +27,14 @@ export type { SolidMdxOptions } from './build/mdx-loader-plugin.ts';
 export type { SolidServeOptions } from './serve.ts';
 
 /** Options of the Solid Integration. */
-export type SolidOptions = Omit<SolidServeOptions, 'mdxExtensions'> & {
+export type SolidOptions = Omit<SolidServeOptions, 'mdxExtensions' | 'router'> & {
+	/**
+	 * The client router of the Pages, which follows links without loading a document and keeps the Layouts consecutive
+	 * Pages share. Pass its options, or `false` to have each link load a document. It needs Pages that hydrate.
+	 *
+	 * @default true, and `false` with `hydratePages: false`
+	 */
+	router?: boolean | ClientRouterOptions;
 	/**
 	 * Enables MDX compilation for Solid. When provided, Solid compiles matching `.mdx` files through `@ecopages/mdx`
 	 * with preserved JSX and `@solidjs/compiler`.
@@ -43,12 +51,28 @@ export const config: EcoComponentConfig | undefined;
 export const getMetadata: GetMetadata | undefined;
 export default MDXComponent;`;
 
+/** @throws When a client router is asked for Pages that do not hydrate. */
+function resolveHydration<T extends Pick<SolidOptions, 'hydratePages' | 'router'>>({
+	router: routerOption,
+	...options
+}: T): Omit<T, 'router'> & Pick<SolidServeOptions, 'router'> {
+	const { hydratePages = true } = options;
+	if (routerOption && !hydratePages) {
+		throw new TypeError(
+			'solidPlugin: `hydratePages: false` cannot be combined with `router`, which runs Pages that hydrate. Remove one of the two.',
+		);
+	}
+	const router = (routerOption ?? hydratePages) === true ? {} : routerOption || undefined;
+	return { ...options, ...(router && { router }) };
+}
+
 function resolveSolidOptions(options: SolidOptions = {}): {
 	serve: SolidServeOptions;
 	mdxExtensions: string[];
 	mdxCompilerOptions?: CompileOptions;
 } {
-	const { mdx, extensions: userExtensions, ...rest } = options;
+	const { mdx, extensions: userExtensions, ...hydration } = options;
+	const rest = resolveHydration(hydration);
 	if (mdx === undefined) {
 		return {
 			serve: { ...rest, ...(userExtensions !== undefined && { extensions: userExtensions }) },

@@ -80,3 +80,30 @@ test('renders and hydrates an imported MDX component with custom interactive com
 	await expect(page.getByTestId('note-counter')).toHaveText('note-counter: 1');
 	expect(reports).toEqual([]);
 });
+
+test('navigates between Pages without another client router, and keeps the Layout', async ({ page }) => {
+	const reports = collectReports(page);
+	await page.goto('/guide/');
+	await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
+	await page.getByTestId('layout-count').click();
+
+	for (const [path, testId] of [
+		['/mdx-overrides/', 'note-counter'],
+		['/guide/', 'mdx-counter'],
+	] as const) {
+		await page.evaluate((href) => {
+			const link = document.createElement('a');
+			link.href = href;
+			document.body.append(link);
+			link.click();
+			link.remove();
+		}, path);
+		await expect(page).toHaveURL(path);
+		await page.getByTestId(testId).click();
+		await expect(page.getByTestId(testId)).toHaveText(`${testId}: 1`);
+		await expect(page.getByTestId('layout-count')).toHaveText('layout-count: 1');
+	}
+	await page.goBack();
+	await expect(page.getByTestId('note-counter')).toHaveText('note-counter: 0');
+	expect(reports).toEqual([]);
+});

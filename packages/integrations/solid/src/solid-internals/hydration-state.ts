@@ -61,14 +61,41 @@ export async function loadLazyModules(renderId: string): Promise<void> {
 	);
 }
 
+/** The scripts in which Solid's server render writes the data it hydrates with. */
+function isHydrationDataScript(script: HTMLScriptElement): boolean {
+	return !script.src && /_\$HY\.r\[|\$R\[/.test(script.textContent ?? '');
+}
+
+/**
+ * Puts the server data of a root in a fetched document in place, before its markup is.
+ *
+ * @remarks
+ * The data is code, so it runs as scripts. The fetched ones carry the nonce of the live document, which core gave them.
+ * Data under the same ids that a navigation left when a newer one replaced it goes first.
+ */
+export function adoptHydrationData(host: Element, renderId: string): void {
+	deleteHydrationData(renderId);
+	for (const script of host.querySelectorAll('script')) {
+		if (!isHydrationDataScript(script)) continue;
+		const copy = document.createElement('script');
+		const nonce = script.getAttribute('nonce');
+		if (nonce) copy.nonce = nonce;
+		copy.textContent = script.textContent;
+		document.head.append(copy);
+		copy.remove();
+	}
+}
+
+function deleteHydrationData(renderId: string): void {
+	const { r: data, modules = {}, loading = {} } = readHydrationState();
+	for (const byId of [data, modules, loading]) {
+		for (const id of Object.keys(byId)) if (id.startsWith(renderId)) delete byId[id];
+	}
+}
+
 /**
  * Drops the server data of one root once hydration ends: the next document uses the same ids for its own.
  */
 export function forgetHydrationData(renderId: string): void {
-	onHydrationEnd(() => {
-		const { r: data, modules = {}, loading = {} } = readHydrationState();
-		for (const byId of [data, modules, loading]) {
-			for (const id of Object.keys(byId)) if (id.startsWith(renderId)) delete byId[id];
-		}
-	});
+	onHydrationEnd(() => deleteHydrationData(renderId));
 }

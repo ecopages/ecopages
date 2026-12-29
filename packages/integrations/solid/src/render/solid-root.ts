@@ -1,4 +1,5 @@
 import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
+import type { ClientRouterOptions } from '@ecopages/core/client';
 import {
 	type BrowserImport,
 	type ComponentRenderInput,
@@ -110,7 +111,10 @@ function prepareIsland(
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: typeof island !== 'object' }),
 		view: () => renderPart({ component: input.component, props }, readChildren),
-		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
+		...renderRootElement(
+			{ ...root, kind: 'component', payload },
+			{ trigger: typeof island === 'object' ? island : undefined },
+		),
 	};
 }
 
@@ -148,6 +152,7 @@ async function prepareComponent(
  * A Layout or Html template that is not in one render with the Page is static.
  *
  * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
+ * @param options.router - The options of the client router that runs the Page.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
  */
@@ -155,7 +160,11 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{ composed, hydratePages }: { composed?: ComposedPageRoot; hydratePages: boolean },
+	{
+		composed,
+		hydratePages,
+		router,
+	}: { composed?: ComposedPageRoot; hydratePages: boolean; router?: ClientRouterOptions },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
@@ -171,6 +180,6 @@ export async function prepareView(
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: true }),
 		view: () => renderPart({ component: input.component, props: input.props }),
-		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }),
+		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }, { router }),
 	};
 }

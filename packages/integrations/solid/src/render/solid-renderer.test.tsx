@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { createRootAssets } from '../root/root-assets.ts';
 import { readRootElement } from '../root/root-element.ts';
-import { SolidRenderer } from './solid-renderer.ts';
+import { SolidRenderer, type SolidRendererSettings } from './solid-renderer.ts';
 import { prepareView } from './solid-root.ts';
 
 const FILE = '/app/src/pages/report.tsx';
@@ -41,7 +41,7 @@ class TestRenderer extends SolidRenderer {
 	}
 }
 
-async function createRendererWithApp(settings?: { hydratePages?: boolean; mdxExtensions?: string[] }) {
+async function createRendererWithApp(settings?: Partial<SolidRendererSettings>) {
 	const appConfig = await createTestAppConfig({ rootDir: '/app' });
 	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
 		(key) => ({ srcUrl: `/assets/${key}.js` }) as never,
@@ -59,12 +59,12 @@ async function createRendererWithApp(settings?: { hydratePages?: boolean; mdxExt
 			} as never,
 			resolvedIntegrationDependencies: [],
 		},
-		{ hydratePages: settings?.hydratePages ?? true, mdxExtensions: settings?.mdxExtensions ?? [] },
+		{ hydratePages: true, ...settings },
 	);
 	return { renderer, appConfig };
 }
 
-async function createRenderer(settings?: { hydratePages?: boolean; mdxExtensions?: string[] }) {
+async function createRenderer(settings?: Partial<SolidRendererSettings>) {
 	return (await createRendererWithApp(settings)).renderer;
 }
 
@@ -81,8 +81,13 @@ const createPage = ({ render, stream = false, layout }: PageOptions) =>
 		...(layout && { layout: layout as never }),
 	});
 
-async function execute(page: object, signal?: AbortSignal, htmlTemplate = HtmlTemplate): Promise<BodyInit> {
-	const { body } = await Object.assign(await createRenderer(), { htmlTemplate }).execute({
+async function execute(
+	page: object,
+	signal?: AbortSignal,
+	htmlTemplate = HtmlTemplate,
+	settings?: Partial<SolidRendererSettings>,
+): Promise<BodyInit> {
+	const { body } = await Object.assign(await createRenderer(settings), { htmlTemplate }).execute({
 		file: FILE,
 		pageModule: { default: page } as unknown as EcoPageFile,
 		request: new Request('http://localhost/report'),
@@ -131,6 +136,35 @@ describe('SolidRenderer', () => {
 			payload: { props: { name: 'Ada' }, layouts: [{}] },
 		});
 		expect(html).toMatch(/<html><head>.*<\/head><body>/);
+	});
+
+	it.each([
+		['marks where Layouts show the Page for a router that keeps them', { router: {} }, 2, '{}'],
+		[
+			'has no marks for a router that renders them again',
+			{ router: { persistLayouts: false } },
+			0,
+			'{"persistLayouts":false}',
+		],
+		['has no marks without a router', {}, 0, null],
+	])('%s', async (_, settings, outlets, options) => {
+		const Layout = eco.layout<JSX.Element>({
+			identity: identity('layout'),
+			integration: 'solid',
+			render: (props) => <main>{props.children}</main>,
+		});
+		const page = eco.page<object, JSX.Element>({
+			identity: identity('report'),
+			integration: 'solid',
+			layout: [Layout, Layout] as never,
+			render: () => <h1>Ada</h1>,
+		});
+
+		const html = await readHtml(await execute(page, undefined, HtmlTemplate, settings));
+
+		expect(html.match(/<eco-solid-outlet /g) ?? []).toHaveLength(outlets);
+		expect(/ data-eco-root-router="([^"]*)"/.exec(html)?.[1]?.replaceAll('&quot;', '"') ?? null).toBe(options);
+		expect(html.includes('data-eco-document-owner="solid-router"')).toBe(options !== null);
 	});
 
 	it('hydrates a Layout written as a plain function with its Page', async () => {

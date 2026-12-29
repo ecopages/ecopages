@@ -1,5 +1,0 @@
----
-'@ecopages/docs-kit': minor
----
-
-Support one sub-level of nested sidebar pages derived from folder structure: `content/docs/<section>/<group>/index.mdx` serves at `<root>/<section>/<group>/` (with its Markdown twin at `<root>/<section>/<group>.md`) as the parent sidebar item, and sibling `content/docs/<section>/<group>/<page>.mdx` entries render indented beneath it in `DocsLayout`, include the parent in `buildDocsCrumbs()`, and follow their parent in `flattenDocsNav()`, `findAdjacentNavItems()`, `llms.txt`, and generated section indexes. `DocsNavItem` gains an optional `children` array and `@ecopages/docs-kit/config` exports `isDocsGroupIndex()`. Nesting deeper than one sub-level, a child page without a sibling `index.mdx`, or a flat page colliding with `<section>/<group>/index.mdx` now fails the build with an error naming the entry. If a site previously had files nested more than one sub-level deep, a 3-segment file without a sibling `index.mdx`, or links to `/<group>/index/`, flatten deeper folders, add the parent `index.mdx`, and drop the trailing `/index` segment from links.

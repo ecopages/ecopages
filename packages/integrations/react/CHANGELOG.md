@@ -1,5 +1,190 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- [#1613](https://github.com/ecopages/ecopages/pull/1613) [`5173ac4`](https://github.com/ecopages/ecopages/commit/5173ac4c2e4a1e9bc2280db25d7a6996db38f7d9) Thanks [@andeeplus](https://github.com/andeeplus)! - Browser code can no longer import a file that may hold secrets. `ecopages build` put the content of such a file into the scripts it wrote; it now fails, and `ecopages dev` shows the same error, which lists each import with the file it leads to.
+
+    The files are the ones the development server never serves: `.env`, `.env.*`, `.npmrc`, `.yarnrc.yml`, a file with the extension `.pem`, `.key`, `.crt`, `.cer`, `.der`, `.p12` or `.pfx`, anything inside `.git`, and a link to or from one of these. The check covers page and layout scripts, component scripts, hydrated components and the packages they import. In a TypeScript file, an import whose value is never used is removed first and does not count. With `@ecopages/react`, `fs.readFileSync(path.resolve('.env'), 'utf8')` in browser code fails too; a read that only `props` makes still works.
+
+    To fix the error, read the value on the server, for example in the page's `props`, and return only what the browser may see. If the content is public, rename the file: `.env.json` to `settings.json`, for example. If a package ships the file, use that package on the server only. Server code still imports these files.
+
+    A stylesheet that a Component or an HTML file declares, or that a module imports, is refused in the same way when it is one of these files or a link to one.
+
+- [#1615](https://github.com/ecopages/ecopages/pull/1615) [`0dcaf82`](https://github.com/ecopages/ecopages/commit/0dcaf826a3efb6f32523a3f37b4f8fca98271d17) Thanks [@andeeplus](https://github.com/andeeplus)! - A React component can be interactive on a Page that does not hydrate: `eco.component({ island: true })`. Set `reactPlugin({ hydratePages: false })` for such Pages. Before, a React Page without a `router` or `explicitGraph: true` was HTML only.
+
+    `island` also takes one trigger, which delays the code of the component and its hydration. A click that comes too early is kept and runs once the component has hydrated, with or without a trigger. A submit that comes too early is kept only with a trigger, once the island's script has run on the page.
+
+    ```tsx
+    export const AddToCart = eco.component({
+    	island: { 'on:visible': true }, // or { 'on:idle': true }, { 'on:interaction': 'mouseenter,focusin' }
+    	render: ({ productId }: { productId: string }) => <AddToCartButton productId={productId} />,
+    });
+    ```
+
+    An island takes JSON props and no children, and renders one root element; anything else is an error that names the component. On a Page that hydrates, the option changes nothing.
+
+- [#1647](https://github.com/ecopages/ecopages/pull/1647) [`047fd7c`](https://github.com/ecopages/ecopages/commit/047fd7c826209bacba6d74fc0b071938906bea69) Thanks [@andeeplus](https://github.com/andeeplus)! - A `lazy` script works on React and Solid Components, Layouts and Pages, whose content became `[object Object]` or failed the build, and on every Lit template. It keeps working on a `.lit.tsx` Component whose JSX returns a string of markup that starts with an element.
+
+    - A lazy script with `on:visible` never loaded when its trigger was on the host of a React or Solid Island. The trigger is now on the element of the Component.
+    - The trigger of a Page is on the Page, no longer also on its outer Layout.
+    - A Component with a lazy script that renders only text keeps its text, and the server warns once with its file: its lazy scripts do not load without an element. The same holds for a Lit Component that returns a Component of another Integration by itself, outside a template.
+    - A Component with a lazy script and a `<Suspense>` as its root fails on a Page with `stream: true`, with an error that names its file: put an element around it.
+    - A React Html template with a lazy script that renders `<html>` through another component fails, with an error that names its file. Return `<html>` from the template itself.
+    - The trigger is never on a `<style>`, `<script>`, `<link>`, `<meta>` or `<template>`, but on the first element after it. An empty `<template>` with an attribute, such as an `id`, still fails as the first element, since frameworks leave one where content is still to come.
+    - After a client navigation between React Pages, the lazy scripts of the React Components on the new Page do not load, except of those the code of a server component renders. `ecopages dev` now names them in the browser console.
+    - Integrations have a new optional renderer hook, `wrapContent(content, { tag, attributes })`, which returns what a Component rendered inside that element. It returns `content` itself when no wrapper works for it, as for text, and the server then warns that the lazy scripts need an element.
+
+- [#1707](https://github.com/ecopages/ecopages/pull/1707) [`3fe7e0e`](https://github.com/ecopages/ecopages/commit/3fe7e0e2b5d0bcc31d096a94de4742944008ec57) Thanks [@andeeplus](https://github.com/andeeplus)! - Build browser modules, integration bootstraps, and CSS for declared `eco.component({ island })` components reachable from `app.ts` or Endpoint files (`pages/**/*.api.*`), and stamp them as Island Hosts in `ctx.renderPartial()`.
+
+    Rendering a declared `island` component in production without a built browser module now throws an error naming the component file instead of silently falling back to static HTML. If you hit this error, import the component from `app.ts`, an Endpoint, or a Page so `ecopages build` includes it, or remove `island` if it should render as static HTML. Non-island `eco.component()` modules imported only by server code are not pulled into the browser build.
+
+- [#1712](https://github.com/ecopages/ecopages/pull/1712) [`1c22c14`](https://github.com/ecopages/ecopages/commit/1c22c143d75f97c3f0aeee2efd2928d51f446bf8) Thanks [@andeeplus](https://github.com/andeeplus)! - React Pages hydrate and navigate in the browser without any setup. The client router is now part of `@ecopages/react`, and `@ecopages/react-router` is no longer published.
+
+    To upgrade, remove `@ecopages/react-router` from your dependencies, and in `eco.config.ts` remove its import and `router: ecoRouter()`:
+
+    ```ts
+    reactPlugin();
+    ```
+
+    - Pass the options you gave `ecoRouter()` to `router`: `reactPlugin({ router: { viewTransitions: false } })`.
+    - Import `useRouter` from `@ecopages/react/router`.
+    - If your app hydrates its Pages without a router, replace `explicitGraph: true` with `router: false`. `explicitGraph` is now an error.
+    - If your React Pages are static, or you use React only for islands, set `hydratePages: false`. This was the default without a router.
+
+    A custom React router can no longer be plugged in. `ReactRouterAdapter`, `EcoRouter`, `PageContent` and `PageState` are gone, and so are the entries of `@ecopages/react` that only a router used: `router-adapter`, `layout-compose`, `page-runtime`, `page-hydration`, `page-data-reader` and `serialize-page-data-script`.
+
+- [#1672](https://github.com/ecopages/ecopages/pull/1672) [`d4071ae`](https://github.com/ecopages/ecopages/commit/d4071ae7761c572dde4b1374a1451f9c960f7d08) Thanks [@andeeplus](https://github.com/andeeplus)! - The React client router keeps the last 50 pages it fetched, as the browser router does, so a link or a step back to one shows it without a request. A static page is kept until the visitor leaves the site, and a `cache: { revalidate: N }` page for at most N seconds. A `cache: 'dynamic'` page is still fetched on every visit, and so is a view that a handler renders with `ctx.render()`: it is now sent with `Cache-Control: no-store` unless the handler sets that header. Before, the browser router kept such a view until the visitor left the site.
+
+    A page of `app.static()` is now sent with the `Cache-Control` of its own cache strategy, as a page in the pages directory is. It was sent without one. When a part of such a page fails to render, the response is an error instead of the page with its fallback, unless the page is dynamic.
+
+    To show a dynamic page again without a request for a short time, set `keepDynamicPages` to a number of seconds. It works in a production build; `ecopages dev` asks the server on every visit:
+
+    ```ts
+    reactPlugin({ router: { keepDynamicPages: 30 } });
+    ```
+
+    A call of a server function drops every kept page. If your app changes data another way, such as with its own `fetch`, and shows it on static or timed pages, call `clearNavigationHtmlCache()` from `@ecopages/core/client` after the change. A navigation to the page that is shown always asks the server.
+
+    The browser router now keeps 50 pages too, where it had no limit. Both routers ask the server again for a link that redirected to another page, such as one a guard sent to the sign-in page. A page that was still loading when its URL was invalidated is no longer kept by either router.
+
+- [#1648](https://github.com/ecopages/ecopages/pull/1648) [`e49c5a0`](https://github.com/ecopages/ecopages/commit/e49c5a084e4cb9a26841392c5792148f8dcb6236) Thanks [@andeeplus](https://github.com/andeeplus)! - React server components and server functions, as an experimental option: `serverComponent()` renders on the server only, and browser code calls a `serverFunction()` that the server runs. Both come from `@ecopages/react/server`, and `useRefresh()` and `ServerFunctionError` from `@ecopages/react/client`.
+
+    Every function names who may call it. A guard on a Page does not protect the functions the Page uses, and a guard on a function does not check that a record belongs to the caller: do that in the handler.
+
+    ```tsx
+    export const Product = serverComponent({
+    	input: z.object({ id: z.string() }),
+    	render: async ({ id }) => <h2>{(await db.product(id)).name}</h2>,
+    });
+
+    export const renameProduct = serverFunction({
+    	input: z.object({ id: z.string(), name: z.string() }),
+    	middleware: [requireEditor],
+    	handler: ({ input, locals }) => db.renameOwn(locals.user.id, input.id, input.name),
+    });
+    ```
+
+    `IntegrationPlugin` has `importQuery()`, for an Integration that builds a variant of the modules some file imports.
+
+    They render React components only: a component of another Integration fails there with an error, unless the Page passes it in as children.
+
+    A component with a `lazy` script loads it also inside a server component and in the React a function returns.
+
+    Server components run with React's own build for them, so `cache()` works, and a `'use client'` component of an installed package can be rendered in one. They can import `react-dom/server` too, to make an HTML string such as an email.
+
+    Turn it on with `reactPlugin({ experimental: { serverComponents: true } })`, and install `react-server-dom-parcel` at the version of `react`, 19.3.1 or later. An app without the option needs neither and builds the same browser files as before. Browser code that imports `@ecopages/react/server` without it fails, in development and in the build.
+
+    When a refetch of the page fails during development, the error overlay now shows what the server answered, not only its status.
+
+- [#1685](https://github.com/ecopages/ecopages/pull/1685) [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805) Thanks [@andeeplus](https://github.com/andeeplus)! - An export that needs a Node built-in or a `.server` module is no longer `undefined` without a word when browser code uses it. A production build fails and names the export and its module, also when the import goes through a path alias. In development, calling it throws an error that says it is server-only. A server-only `import()` or `require()` counts like a static import.
+
+    `export type * from './user.server'` and `export { type User } from './user.server'` no longer fail the browser build.
+
+- [#1709](https://github.com/ecopages/ecopages/pull/1709) [`ec964ff`](https://github.com/ecopages/ecopages/commit/ec964ff3816c1af6a18de2d48d2ddd07a59cf6ec) Thanks [@andeeplus](https://github.com/andeeplus)! - Mount React and Solid Island Hosts when a DOM swap inserts them. Dispose detached top-level hosts and preserve nested hosts while their owner keeps them. Use `mountIslands(root)` and `unmountIslands(root)` from `@ecopages/core/client` to manage a subtree explicitly.
+
+### Patch Changes
+
+- [#1716](https://github.com/ecopages/ecopages/pull/1716) [`cf5f7bb`](https://github.com/ecopages/ecopages/commit/cf5f7bb5b7b158f4ed2cc8bb8587a6f7da47225c) Thanks [@andeeplus](https://github.com/andeeplus)! - Show the page of the URL when the visitor goes back or forward after a reload, before the client router has started. The URL changed and the old page stayed.
+
+    Two more changes come with it in `browser-router`. A page that redirects when the visitor goes back to it now shows its final URL. A navigation leaves `null` in `history.state`, as the React and Solid routers do, where it left `{}`, and one that replaces the entry with the same URL keeps the state it has.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`4a548b4`](https://github.com/ecopages/ecopages/commit/4a548b41c55004f56ce82fb6bffa3fd4cd15cd38) Thanks [@andeeplus](https://github.com/andeeplus)! - A page that renders components of a large client library from a server component takes less time on the server. For each component, React got a copy of every export of the library.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`f0df6aa`](https://github.com/ecopages/ecopages/commit/f0df6aa5f17b3c58a8c9a0f23da74c4df572caac) Thanks [@andeeplus](https://github.com/andeeplus)! - `ServerFunctionError` has the `details` of the `HttpError` a server function throws, so the browser code that called it can read them.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`01a2bb6`](https://github.com/ecopages/ecopages/commit/01a2bb619226d1f35e424af567592c918467d729) Thanks [@andeeplus](https://github.com/andeeplus)! - In development, an edit to the HTML template shows on an open page that uses the React client router, and an error page of a page that hydrates loads the page again once the error is fixed. Both needed a manual reload.
+
+- [#1628](https://github.com/ecopages/ecopages/pull/1628) [`4aeb063`](https://github.com/ecopages/ecopages/commit/4aeb063df4fc313c1f0d57db45eb7a6e585a4161) Thanks [@andeeplus](https://github.com/andeeplus)! - A component loaded with `dynamic()` without `ssr: true` hydrates without a mismatch outside `ClientOnly`: the browser first renders nothing in its place, as the server does, then loads it. TypeScript checks the props against those of the loaded component; it refused every prop before.
+
+    Put a `<Suspense>` close around such a component. While it loads, React shows the fallback of the nearest `<Suspense>` in place of everything inside it, so one high in the page hides content the server already rendered.
+
+- [#1675](https://github.com/ecopages/ecopages/pull/1675) [`9df0065`](https://github.com/ecopages/ecopages/commit/9df0065999a56cff3a43c351b780c19f6be38d36) Thanks [@andeeplus](https://github.com/andeeplus)! - A Component of another Integration keeps its server HTML in a React page when the modules that import it import each other. Depending on the order of the imports, the page could load such a module without the boundary around that Component.
+
+    The same goes for `import * as ui from './components'` when that file re-exports components of several Integrations from one other file: all of them render, not only when the first one is of another Integration. It also holds for a namespace that a second file exports under another name.
+
+- [#1684](https://github.com/ecopages/ecopages/pull/1684) [`91d4ab3`](https://github.com/ecopages/ecopages/commit/91d4ab317e32af041884d6f5974a39a99c654a44) Thanks [@andeeplus](https://github.com/andeeplus)! - After a client navigation, `data-eco-rerun` scripts that are modules or have `defer` run after the scripts in the body, as on a page load. A script that hydrates the new page could start before the body had left the data for it. Classic `data-eco-rerun` scripts still run before the body scripts.
+
+    A visitor who leaves a React Page before its script has loaded, for a page without React, no longer causes the error "The React Page could not start" there.
+
+- [#1577](https://github.com/ecopages/ecopages/pull/1577) [`e764aff`](https://github.com/ecopages/ecopages/commit/e764aff246f89b9424782f35d9b41f0894f3b259) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `@ecopages/core/integration/browser-graph`, for an Integration that hydrates. `removeServerOnlyCode` removes server-only imports, the server-only options of `eco.page()` and the code only they used from a module before you compile it for the browser, and returns a source map. `createForeignBoundaryPlugin` replaces the Components of other Integrations that a browser module imports with a component of yours that keeps their server HTML.
+
+    React uses both. Its browser modules now have source maps that lead back to the source as you wrote it. The build error for a foreign Component whose module changed while the build ran names the Integration as `react`.
+
+    **Breaking:** `HmrStrategy` no longer has `ownsDevTransformEntrypoint`, which core never called. Answer `ownsModule(sourcePath, variant)` of your `DevTransformBundleContributor` instead.
+
+- [#1678](https://github.com/ecopages/ecopages/pull/1678) [`03811a8`](https://github.com/ecopages/ecopages/commit/03811a82b7a94023be9f76ff1fbef790623a5c7b) Thanks [@andeeplus](https://github.com/andeeplus)! - A Page can throw a `Response`, such as a redirect, while it renders. It answered with a 500 before. A static build that meets one says to set `cache: 'dynamic'`.
+
+    A cached Page that starts to redirect or answer with a 4xx no longer keeps its old HTML: the next revalidation removes it.
+
+    The React renderer no longer logs an error that fails the whole render, which core logs or answers.
+
+- [#1674](https://github.com/ecopages/ecopages/pull/1674) [`523f7bf`](https://github.com/ecopages/ecopages/commit/523f7bf4f9f88ff86e632e83176c54eddd972a0c) Thanks [@andeeplus](https://github.com/andeeplus)! - Clicks made on a React island before its script has run are no longer lost. A small inline script records them, only on pages with a React island, and they run once the island hydrates, with or without a trigger. A component such a click starts also keeps the events its `on:interaction` names while its code loads. A click the browser already acted on, such as on a link, a submit button or a checkbox, is not run again.
+
+    If your site sends a `Content-Security-Policy` without `'unsafe-inline'` on pages that have no nonce, such as static ones, add `'sha256-jH40mnuTsCiEAFj6Xk3Y2QZpxdGS5S6BMB1GxFck0gg='` to `script-src` to allow the script. Without it the browser reports the script and early clicks stay lost.
+
+- [#1680](https://github.com/ecopages/ecopages/pull/1680) [`ade935e`](https://github.com/ecopages/ecopages/commit/ade935ea3382555463076f1fc669c0e15416346b) Thanks [@andeeplus](https://github.com/andeeplus)! - A quick click away from a React Page no longer leaves an empty page. When the visitor left before React had rendered for the first time, that render still ran later and cleared the page they had moved to. A Page now renders for the first time as it starts, in the same step.
+
+    Two rarer causes of an empty page are gone too:
+
+    - A React Page removed a stylesheet as it left, and the next page needed it. The router puts the stylesheet back.
+    - `@ecopages/browser-router` could not finish a page that a React Page handed to it. It now loads the document, also where the click did nothing before, as when the browser refused another history entry.
+
+    An island removed while it waits for data no longer keeps its listeners. Content of another Integration in a React Page starts a search for islands only when it contains one.
+
+- [#1684](https://github.com/ecopages/ecopages/pull/1684) [`93e4181`](https://github.com/ecopages/ecopages/commit/93e4181d8d6c7dd6b30c4961ced89a49f56edaa3) Thanks [@andeeplus](https://github.com/andeeplus)! - The server says more when a component inside a `<Suspense>` boundary cannot do what it was written for:
+
+    - A redirect or a 4xx `HttpError` thrown inside a boundary, also by a server component and on a Page with `stream: true`, still shows the fallback with the status `200`, and now gives a warning that says where to throw it. The other Integrations that stream give the same warning. React logged it as an error with a stack before, and a server component only gave a digest.
+    - A boundary that React moves out of line fails the render in an island, a Layout and a partial too, with the error a Page already gives. Before, the fallback stayed on the page under a strict Content Security Policy, and the island did not hydrate.
+
+    In `ecopages dev`, a React component inside a component of another Integration warns once, with its file and the prop, when a prop does not travel as JSON, such as a `Date` or a function. The browser gets what JSON makes of it: a date becomes a string, and a function is left out.
+
+- [#1692](https://github.com/ecopages/ecopages/pull/1692) [`feaafb6`](https://github.com/ecopages/ecopages/commit/feaafb6da48a6fdc8f769453b5cdbc0b4cd45d22) Thanks [@andeeplus](https://github.com/andeeplus)! - A server function whose async handler returns `null` or `undefined`, or only throws, passes the type check.
+
+- [#1626](https://github.com/ecopages/ecopages/pull/1626) [`a75873f`](https://github.com/ecopages/ecopages/commit/a75873fb393fe9824fb3a0724a1632db1b173107) Thanks [@andeeplus](https://github.com/andeeplus)! - Links to a part of the same page, such as a "Skip to content" link, no longer load the page again. The reload could take the keyboard focus away from the element the link had just moved it to. Going back from such a link does not load the page either.
+
+- [#1713](https://github.com/ecopages/ecopages/pull/1713) [`e223705`](https://github.com/ecopages/ecopages/commit/e2237055266ecf80cc2542c796373a0965bcdf01) Thanks [@andeeplus](https://github.com/andeeplus)! - Links between Solid Pages navigate in the browser without any setup. The Layouts both Pages declare stay: their signals, elements and context live on, and their props get the values of the next Page. `useRouter` from `@ecopages/solid/router` navigates from code and tells whether a navigation is running.
+
+    To upgrade, remove `@ecopages/browser-router` and the script that starts it when every Page of your app is a Solid Page that hydrates. Then check your styles: an `<eco-solid-outlet>` with `display: contents` stands around the children of each Layout, so a child selector such as `.layout > main` no longer matches an element the Page renders.
+
+    - A [lazy script](https://ecopages.app/docs/core/components#lazy-browser-scripts) of a Solid Component does not load after a navigation between Pages that share a Layout. Declare it without `lazy`.
+    - Pass options as `solidPlugin({ router: { viewTransitions: false } })`.
+    - `router: false` loads a full page for each link, and `router: { persistLayouts: false }` renders the Layouts anew.
+    - With `hydratePages: false` there is no client router, and turning it on is an error.
+
+    For authors of a client router, `requestHandoff` gives a document to `browser-router` when the runtime it names is not on the page, and `includeBodyScripts` of `commitNavigationPage` also takes a predicate.
+
+- [#1580](https://github.com/ecopages/ecopages/pull/1580) [`8d51b62`](https://github.com/ecopages/ecopages/commit/8d51b626502116bcafcd12847ba2396f4f23284b) Thanks [@andeeplus](https://github.com/andeeplus)! - The Foreign Boundary rewrite writes plain export names in its imports where it wrote quoted ones, since Solid's compiler reprints quoted ones as invalid code. A production start leaves `@solidjs/compiler` out, as it does other build tools. In development, an edit to a module that a hydrated Page of another Integration shows only as static HTML now reloads the page. A custom HMR strategy that sends `update` events can say which Pages they reach with `updatesPage(filePath, pageFile)`; the default is every page. `findVersionedUrl` in `@ecopages/core/dev-client` gives the URL the document preloads a module at, so an Integration's development bootstrap can import the instance that other modules use. `readJsxImportSourcePragma` in `@ecopages/core/integration` reads the JSX runtime a module names.
+
+- [#1608](https://github.com/ecopages/ecopages/pull/1608) [`4198b0a`](https://github.com/ecopages/ecopages/commit/4198b0aeb6d59374ea0628b4135de8bab312cf97) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix a memory leak in Pages with `stream: true`: the server kept about 500 bytes for each request.
+
+- [#1628](https://github.com/ecopages/ecopages/pull/1628) [`7e957dd`](https://github.com/ecopages/ecopages/commit/7e957dde86ab3e4cf4062956a017a7430d83636a) Thanks [@andeeplus](https://github.com/andeeplus)! - `useRouter()` works while the server renders a page, without `ClientOnly`: `isNavigating` is `false`, and `navigate` throws an error that says to call it in the browser. In the browser the hook still throws where no client router runs: with `router: false`, and in a React island.
+- Updated dependencies [[`b7ecd82`](https://github.com/ecopages/ecopages/commit/b7ecd82cc1550248fd96f6487d798143b19944a9), [`a4966c4`](https://github.com/ecopages/ecopages/commit/a4966c46477fea7b97ca61fd728dab856dfb7c61), [`7fd8df9`](https://github.com/ecopages/ecopages/commit/7fd8df973c5a334f8e8f498043a72dd49abbcfee), [`cf5f7bb`](https://github.com/ecopages/ecopages/commit/cf5f7bb5b7b158f4ed2cc8bb8587a6f7da47225c), [`bc06f97`](https://github.com/ecopages/ecopages/commit/bc06f97e46dce90712ccbfb4ecc8b0a181dc74d7), [`f55afde`](https://github.com/ecopages/ecopages/commit/f55afde90a4b7235cf7f0c1db0247adfabe1d949), [`fac9563`](https://github.com/ecopages/ecopages/commit/fac9563dd66f8f1ddeedf9ba692daf420af71b3c), [`9d1d8f9`](https://github.com/ecopages/ecopages/commit/9d1d8f908d167b9d15e35266f40eae380c97cf28), [`d73a733`](https://github.com/ecopages/ecopages/commit/d73a733bee990fff1029dfeaa85a486ff8b56046), [`400eb34`](https://github.com/ecopages/ecopages/commit/400eb34f4f4ad9f59ae1d2d44a77a006b49184de), [`1c7af0f`](https://github.com/ecopages/ecopages/commit/1c7af0f957eda1fad6dd6ffad15514278f49e493), [`0a0bd18`](https://github.com/ecopages/ecopages/commit/0a0bd1810fa6dcec5af1c47eaf63f295beb98592), [`bf027b2`](https://github.com/ecopages/ecopages/commit/bf027b20d2f22cfbd8249cad2dd11b6a58d60acc), [`5173ac4`](https://github.com/ecopages/ecopages/commit/5173ac4c2e4a1e9bc2280db25d7a6996db38f7d9), [`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb), [`01a2bb6`](https://github.com/ecopages/ecopages/commit/01a2bb619226d1f35e424af567592c918467d729), [`90dab0e`](https://github.com/ecopages/ecopages/commit/90dab0e38ccd8e9fef5eb833376161453d60f6eb), [`bd5e290`](https://github.com/ecopages/ecopages/commit/bd5e29007198e087863b5ef83fa0dde4872879cf), [`e3665e8`](https://github.com/ecopages/ecopages/commit/e3665e8c54f47c0041145483e0072c2dfd9d03f9), [`271cb19`](https://github.com/ecopages/ecopages/commit/271cb1963539faf0fb39e42dcf8a3a7eeea02985), [`9df0065`](https://github.com/ecopages/ecopages/commit/9df0065999a56cff3a43c351b780c19f6be38d36), [`ef34709`](https://github.com/ecopages/ecopages/commit/ef3470944b28705ff205febe30456e5d4ce16257), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`cde62f5`](https://github.com/ecopages/ecopages/commit/cde62f559cc35b1709f6b3ad5666f9db17682b89), [`91d4ab3`](https://github.com/ecopages/ecopages/commit/91d4ab317e32af041884d6f5974a39a99c654a44), [`5154741`](https://github.com/ecopages/ecopages/commit/5154741877b187d642054cee0041f4e4822a6d90), [`02cabb3`](https://github.com/ecopages/ecopages/commit/02cabb34878c9e12ecd50403942d9866d0c0b2d2), [`5591a8e`](https://github.com/ecopages/ecopages/commit/5591a8e0d2993d13081f309c37b324652fd5aedb), [`e764aff`](https://github.com/ecopages/ecopages/commit/e764aff246f89b9424782f35d9b41f0894f3b259), [`91bae98`](https://github.com/ecopages/ecopages/commit/91bae984383028a47488f555295e885d5536013e), [`6981602`](https://github.com/ecopages/ecopages/commit/6981602fa40b18c7e19d43843b7e3bfd307d36ca), [`0dcaf82`](https://github.com/ecopages/ecopages/commit/0dcaf826a3efb6f32523a3f37b4f8fca98271d17), [`f6b61cd`](https://github.com/ecopages/ecopages/commit/f6b61cd057e1d7d0cd18a6a4b9c418bd368ef3fc), [`179280d`](https://github.com/ecopages/ecopages/commit/179280d8ad3bd69e48de2dfdfb16f61697b5bc09), [`b2e38a7`](https://github.com/ecopages/ecopages/commit/b2e38a7a7220f59b362337cc09c87b9bbc52b227), [`047fd7c`](https://github.com/ecopages/ecopages/commit/047fd7c826209bacba6d74fc0b071938906bea69), [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805), [`f6ecb96`](https://github.com/ecopages/ecopages/commit/f6ecb96c130068dbf4d6d58b954c97f1cbcd576b), [`3dcd9e1`](https://github.com/ecopages/ecopages/commit/3dcd9e13aec939a6c41ad556160c603886d490dc), [`bb739fb`](https://github.com/ecopages/ecopages/commit/bb739fb350dad7f85d0ef378222faa185a484b6a), [`94e71f9`](https://github.com/ecopages/ecopages/commit/94e71f97499ee25e59fa2f70ca79b7d722316ebd), [`489d085`](https://github.com/ecopages/ecopages/commit/489d085d3e987c0d6912f5d5c309223a396d665a), [`c2e3ea6`](https://github.com/ecopages/ecopages/commit/c2e3ea6f6d6fda5bead8d588af1eadfd85aa3562), [`2ba428d`](https://github.com/ecopages/ecopages/commit/2ba428d2279fc33382b5f968f1b19e8f0532c4d6), [`448c73b`](https://github.com/ecopages/ecopages/commit/448c73b6ce47f9aa428b360cd2823313b80c54ff), [`03811a8`](https://github.com/ecopages/ecopages/commit/03811a82b7a94023be9f76ff1fbef790623a5c7b), [`3fe7e0e`](https://github.com/ecopages/ecopages/commit/3fe7e0e2b5d0bcc31d096a94de4742944008ec57), [`e763c8a`](https://github.com/ecopages/ecopages/commit/e763c8acdbb8812b3de9122e8f95f948ba088077), [`68c67f4`](https://github.com/ecopages/ecopages/commit/68c67f46139d032691a61b1823fd6e16ce62dadf), [`99942db`](https://github.com/ecopages/ecopages/commit/99942db5cd64578bcfc069936f90e70fd40ff040), [`71807bc`](https://github.com/ecopages/ecopages/commit/71807bc00f8e1d2e17415ed7da3daadd622e61f5), [`e425ae7`](https://github.com/ecopages/ecopages/commit/e425ae7c23857c641b910ccfadd1db28b23207bf), [`1c22c14`](https://github.com/ecopages/ecopages/commit/1c22c143d75f97c3f0aeee2efd2928d51f446bf8), [`523f7bf`](https://github.com/ecopages/ecopages/commit/523f7bf4f9f88ff86e632e83176c54eddd972a0c), [`ade935e`](https://github.com/ecopages/ecopages/commit/ade935ea3382555463076f1fc669c0e15416346b), [`d4071ae`](https://github.com/ecopages/ecopages/commit/d4071ae7761c572dde4b1374a1451f9c960f7d08), [`e49c5a0`](https://github.com/ecopages/ecopages/commit/e49c5a084e4cb9a26841392c5792148f8dcb6236), [`93e4181`](https://github.com/ecopages/ecopages/commit/93e4181d8d6c7dd6b30c4961ced89a49f56edaa3), [`42ea6ce`](https://github.com/ecopages/ecopages/commit/42ea6cefc215407ac701bb8489b1e5ea70eab4ef), [`016aaa4`](https://github.com/ecopages/ecopages/commit/016aaa40c9249cc62600dc9971e4a9391549ff01), [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805), [`ec964ff`](https://github.com/ecopages/ecopages/commit/ec964ff3816c1af6a18de2d48d2ddd07a59cf6ec), [`a75873f`](https://github.com/ecopages/ecopages/commit/a75873fb393fe9824fb3a0724a1632db1b173107), [`e223705`](https://github.com/ecopages/ecopages/commit/e2237055266ecf80cc2542c796373a0965bcdf01), [`8d51b62`](https://github.com/ecopages/ecopages/commit/8d51b626502116bcafcd12847ba2396f4f23284b), [`ba1ea3e`](https://github.com/ecopages/ecopages/commit/ba1ea3e48625e7a3301b7c73477583093140ecfc), [`acf7f6f`](https://github.com/ecopages/ecopages/commit/acf7f6f7d957267d9e0c1395ffa42beec7be05b8), [`7584104`](https://github.com/ecopages/ecopages/commit/758410475642f563230f5555df006432c1099f4b), [`9007d90`](https://github.com/ecopages/ecopages/commit/9007d90d11af19c73c0ff555daaca54d075220ed), [`2dac476`](https://github.com/ecopages/ecopages/commit/2dac476e2fa31c0b900eb43f5385d5100fcf1cf8), [`81a7631`](https://github.com/ecopages/ecopages/commit/81a76314a5d7b6029fd5fcc66759f1dab4466eae), [`dffb625`](https://github.com/ecopages/ecopages/commit/dffb62566dcbb0bfe253a8f5d149ca441a91b7c7), [`d7dfecd`](https://github.com/ecopages/ecopages/commit/d7dfecd753524c9bbf30c9f7dcb9684e2069dc90), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67), [`02f388b`](https://github.com/ecopages/ecopages/commit/02f388b8f6ff0166fded32cbaa3e0c268d5621f0), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`f5fb152`](https://github.com/ecopages/ecopages/commit/f5fb1524523b6e07109bd95d13d4e0ff1d58d632)]:
+    - @ecopages/core@0.18.0
+    - @ecopages/mdx@0.18.0
+    - @ecopages/file-system@0.18.0
+
 ## 0.17.1
 
 ### Patch Changes

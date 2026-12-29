@@ -73,6 +73,22 @@ devTest.describe('Edits of Solid modules', () => {
 		await expect(page.getByTestId('page-b')).toBeVisible();
 	});
 
+	devTest('names the lazy scripts that do not load after a client navigation', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/routed/lazy-script/');
+		await hydrated(page);
+		await page.getByTestId('lazy-script').click();
+		await expect(page.locator('html')).toHaveAttribute('data-lazy-script', 'loaded');
+		await page.getByRole('link', { name: 'c', exact: true }).click();
+		await expect(page.getByTestId('page-c')).toBeVisible();
+		expect(reports).toEqual([]);
+
+		await page.getByRole('link', { name: 'lazy script' }).click();
+		await expect(page.getByTestId('lazy-script')).toBeVisible();
+
+		await expect.poll(() => reports).toEqual([expect.stringMatching(/lazy scripts do not load.*lazy-script/u)]);
+	});
+
 	devTest('refreshes an Eco Component on a Page of another Integration', async ({ page, edit }) => {
 		await page.goto('/');
 		await hydrated(page);

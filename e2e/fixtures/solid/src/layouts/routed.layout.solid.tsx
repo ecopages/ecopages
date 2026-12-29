@@ -39,6 +39,7 @@ export const Outer = eco.layout<JSX.Element, LayoutProps<JSX.Element> & { title?
 						<a href="/routed/c/">c</a>
 						<a href="/routed/aside/">aside</a>
 						<a href="/routed/failing/">failing</a>
+						<a href="/routed/lazy-script/">lazy script</a>
 						<a href="/routed/react/">react</a>
 						<a href="/finished/">finished</a>
 						<a href="/plain/">plain</a>

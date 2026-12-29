@@ -75,6 +75,7 @@ export { restoreScrollPositions, saveScrollPositions } from './router/client/scr
 export {
 	ECO_NAVIGATION_LIFECYCLE_EVENTS,
 	schedulePageLoad,
+	type EcoBeforeSwapEvent,
 	type EcoNavigationEvent,
 } from './router/client/navigation-lifecycle.ts';
 export {

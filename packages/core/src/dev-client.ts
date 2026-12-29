@@ -1,5 +1,5 @@
 /**
- * The browser side of `ecopages dev`: HMR handlers, build errors, hydration timing and the dev toolbar contract.
+ * The browser side of `ecopages dev`: HMR handlers, build errors, lost lazy scripts, hydration timing and the dev toolbar contract.
  *
  * @remarks
  * Kept apart from `@ecopages/core/client`, which server-rendered modules such as `@ecopages/react/router` import,
@@ -22,6 +22,11 @@ export {
 /** Lets Integration packages recover from a dev module the server refused; see its TSDoc. */
 export { recoverRefusedImport } from './hmr/client/refused-import.ts';
 export { findVersionedUrl } from './hmr/client/versioned-module-url.ts';
+export {
+	listLazyScripts,
+	type MissingLazyTriggersOptions,
+	reportMissingLazyTriggers,
+} from './client/lazy-trigger-report.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
 export {

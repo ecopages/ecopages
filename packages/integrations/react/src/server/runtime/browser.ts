@@ -6,7 +6,7 @@
 
 import { findLostInJson } from '@ecopages/core/internal/client';
 import { foreignBoundaryReference } from '../../hydration/browser/foreign-boundary.ts';
-import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
+import { getPageState } from '../../hydration/browser/page-runtime.ts';
 import { createElement, type ComponentType } from 'react';
 import type { CallOptions } from '../types.ts';
 import { callServerFunction } from './call-server.ts';

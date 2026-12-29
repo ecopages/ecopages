@@ -15,7 +15,6 @@
 		"@ecopages/image-processor": "workspace:*",
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/react": "workspace:*",
-		"@ecopages/react-router": "workspace:*",
 		"@tailwindcss/node": "^4.3.5",
 		"@tailwindcss/oxide": "^4.3.5",
 		"@types/node": "^24.19.5",

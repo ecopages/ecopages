@@ -13,7 +13,7 @@ export default defineConfig({
 	integrations: [
 		streamingPlugin(),
 		litPlugin(),
-		reactPlugin({ extensions: ['.react.tsx'] }),
+		reactPlugin({ extensions: ['.react.tsx'], hydratePages: false }),
 		ecopagesJsxPlugin({ extensions: ['.ejsx.tsx'] }),
 	],
 });

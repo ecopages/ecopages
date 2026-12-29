@@ -4,7 +4,6 @@ import { imageProcessorPlugin } from '@ecopages/image-processor';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 import remarkGfm from 'remark-gfm';
 import { siteBasePath, siteOrigin } from './src/lib/site-origin';
 
@@ -19,7 +18,6 @@ export default defineConfig({
 	},
 	integrations: [
 		reactPlugin({
-			router: ecoRouter(),
 			mdx: {
 				remarkPlugins: [remarkGfm],
 			},

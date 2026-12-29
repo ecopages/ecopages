@@ -18,6 +18,6 @@ export default defineConfig(() => ({
 		ecopagesJsxPlugin({ extensions: ['.eco.tsx'] }),
 		litPlugin(),
 		mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } }),
-		reactPlugin({ extensions: ['.react.tsx'] }),
+		reactPlugin({ extensions: ['.react.tsx'], hydratePages: false }),
 	],
 }));

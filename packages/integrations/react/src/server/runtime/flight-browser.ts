@@ -6,7 +6,7 @@
  * @module
  */
 
-import { getMountGeneration, getPageState } from '../../hydration/browser/page-runtime-api.ts';
+import { getMountGeneration, getPageState } from '../../hydration/browser/page-runtime.ts';
 import {
 	Component,
 	createElement,

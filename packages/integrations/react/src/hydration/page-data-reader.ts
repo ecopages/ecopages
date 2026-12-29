@@ -5,14 +5,14 @@ import { parseEcoPageData, type EcoPageDataProps } from './page-data-manifest.ts
  *
  * @remarks
  * `moduleUrl`, `tiers` and `router` are set only when the document carries a valid envelope that holds them.
- * `TRouter` is the shape of the options the router adapter wrote: the adapter and its bootstrap are one package,
- * so the bootstrap names the type its adapter serialized, and the reader does not check it.
+ * `TRouter` is the shape of the router options the plugin wrote. The bootstrap names it, and the reader does not
+ * check it.
  */
 export type PageData<TRouter = unknown> = {
 	moduleUrl?: string;
 	props: EcoPageDataProps;
 	tiers?: readonly EcoPageDataProps[];
-	/** The JSON options of the router adapter. */
+	/** The JSON options of the client router. */
 	router?: TRouter;
 };
 

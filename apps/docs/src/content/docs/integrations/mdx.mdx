@@ -268,18 +268,14 @@ mdxPlugin({
 
 Root-relative links and images in content are written under the app's [`basePath`](/docs/getting-started/configuration), and a link to a page gets its trailing slash.
 
-## MDX with React Router
+## MDX with React
 
-For `@ecopages/react` with the client-side router of `@ecopages/react-router`, install both packages and enable MDX on the React plugin:
+To write MDX Pages with React components, enable MDX on the React plugin instead of adding this package:
 
 ```typescript
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 
-reactPlugin({
-	router: ecoRouter(),
-	mdx: {},
-});
+reactPlugin({ mdx: {} });
 ```
 
 See the [React Integration](/docs/integrations/react) for routing, hydration, and HMR details.

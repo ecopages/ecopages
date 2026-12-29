@@ -44,8 +44,8 @@ export default defineConfig({
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `extensions` | `string[]` | `['.tsx']` | File endings React owns |
-| `router` | `ReactRouterAdapter` | none | Client-side navigation, such as [`ecoRouter()`](/docs/ecosystem/react-router). Pages then hydrate |
-| `hydratePages` | `boolean` | `true` with a `router`, otherwise `false` | Hydrate every React Page. `false` with a `router` is an error |
+| `hydratePages` | `boolean` | `true` | Hydrate every React Page. With `false`, Pages are static HTML and only [islands](#islands) are interactive |
+| `router` | `boolean \| object` | `true`, or `false` with `hydratePages: false` | Navigate between React Pages in the browser, with the [options](/docs/ecosystem/react-router#router-options) you set. With `false`, each link loads a full page |
 | `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
 | `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
 | `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
@@ -53,7 +53,7 @@ export default defineConfig({
 
 ## Hydration
 
-The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `hydratePages: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
+The server renders every React Page. The browser then hydrates the whole Page, its layouts included, and links between React Pages navigate without a full load ([React Router](/docs/ecosystem/react-router)). With `hydratePages: false`, a React Page is static HTML: `useState` and event handlers do nothing outside [islands](#islands).
 
 Ecopages writes the scripts and the page data hydration needs, so the HTML template only has to render the document, with `<head>` and `<body>`:
 
@@ -198,7 +198,7 @@ export default eco.page({
 
 ### Islands
 
-A React Page is interactive in the browser when the plugin has a `router` or `hydratePages`. Without one, a React Page is HTML only, and `island` makes one component of it interactive:
+A React Page hydrates as a whole, and every component in it is interactive. To send less JavaScript, set `reactPlugin({ hydratePages: false })`: each React Page is then HTML only, and `island` makes one component of it interactive:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -274,7 +274,7 @@ export default eco.page({
 
 Limits:
 
-- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `hydratePages`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
+- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. The components of a Page that hydrates run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
 - **Interactivity.** A Page that hydrates does so after the last content has arrived, and clicks before that are lost. An [island](#islands) keeps them. A form whose `action` is a function is submitted again once the Page hydrates.
 - **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
 - **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.
@@ -365,18 +365,16 @@ See [Cross-integration children](/docs/integrations/ecopages-jsx#cross-integrati
 
 ## MDX Support
 
-With the `mdx` option, React also owns `.mdx` pages, with the same routing, hydration and HMR as `.tsx` pages. The example also uses the [React Router](/docs/ecosystem/react-router#installation), a separate package.
+With the `mdx` option, React also owns `.mdx` pages, with the same routing, hydration and HMR as `.tsx` pages.
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
 import { reactPlugin } from '@ecopages/react';
-import { ecoRouter } from '@ecopages/react-router';
 
 export default defineConfig({
 	baseUrl: 'https://example.com',
 	integrations: [
 		reactPlugin({
-			router: ecoRouter(),
 			mdx: {
 				remarkPlugins: [],
 				rehypePlugins: [],
@@ -417,7 +415,7 @@ export default eco.page({
 });
 ```
 
-The server puts the entry in the HTML. Keep the `<Suspense>` at one place in the page, without a `key` for the slug: on a client navigation, the current entry then stays on screen until the next one has loaded. If the browser cannot load an entry during a client navigation, `@ecopages/react-router` loads the page in full. An error boundary of your own that offers a retry should call `location.reload()`, since rendering again does not load the entry again.
+The server puts the entry in the HTML. Keep the `<Suspense>` at one place in the page, without a `key` for the slug: on a client navigation, the current entry then stays on screen until the next one has loaded. If the browser cannot load an entry during a client navigation, the router loads the page in full. An error boundary of your own that offers a retry should call `location.reload()`, since rendering again does not load the entry again.
 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Standalone MDX</RuiAlertTitle>
@@ -432,7 +430,7 @@ The server puts the entry in the HTML. Keep the `<Suspense>` at one place in the
 
 ## Shared browser modules
 
-With [`ecoRouter()`](/docs/ecosystem/react-router), Ecopages can keep outer Layout tiers mounted across client navigation (`persistLayouts` defaults to `true`). A package used by both a Layout and a Page must then be one browser module instance, or libraries with shared state, such as React context and TanStack Query, break.
+The [router](/docs/ecosystem/react-router) keeps outer Layout tiers mounted across client navigation (`persistLayouts` defaults to `true`). A package used by both a Layout and a Page must then be one browser module instance, or libraries with shared state, such as React context and TanStack Query, break.
 
 Ecopages keeps every package to one instance without configuration. A production build bundles every browser entry of the app in one build with code splitting, so a package that several Pages, Layouts or islands import is one chunk with one URL. In `ecopages dev`, Page modules are served from `/assets/__eco_dev__/` and import each package from one vendor URL under `/assets/vendors/`; React, React DOM and the configured router are no exception. In production they are content-hashed chunks, cached `immutable`, and each page loads React once. Use the dev toolbar **Deps** panel to inspect the vendor URLs loaded by the active Page.
 

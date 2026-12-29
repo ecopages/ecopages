@@ -7,7 +7,6 @@ import { APP_BROWSER_CLIENT_BUNDLE_ID } from '@ecopages/core/integration';
 import { EARLY_CLICK_RECORDER } from '@ecopages/core/internal/server';
 import { DEV_TRANSFORM_URL_PREFIX } from '@ecopages/core/integration/build';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getIslandComponentKey, HydrationAssetService } from './hydration-asset.ts';
 import { SourceKeys } from '@ecopages/core/serve';
 
@@ -22,12 +21,6 @@ type HydrationAssetServiceOptions = ConstructorParameters<typeof HydrationAssetS
 const fake = <T>(partial: object): T => partial as T;
 
 const devTransformPageUrl = (relativePath: string): string => `${DEV_TRANSFORM_URL_PREFIX}/${relativePath}`;
-
-const routerAdapter: ReactRouterAdapter = {
-	name: 'eco-router',
-	bootstrap: '@ecopages/react-router/page-bootstrap',
-	options: { debug: true },
-};
 
 /** A path of the `/app` root of these tests, relative to it as entry names and keys hash it. */
 const sourceKey = (file: string) => path.relative(path.resolve('/app'), path.resolve(file));
@@ -132,7 +125,7 @@ describe('HydrationAssetService page assets', () => {
 	});
 
 	it('generates no script text for a Page', async () => {
-		const dependencies = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
+		const dependencies = await createService({ hasRouter: true }).createPageBrowserGraphDependencies(
 			path.resolve('/app/src/pages/index.tsx'),
 		);
 
@@ -198,13 +191,13 @@ describe('HydrationAssetService page assets', () => {
 		);
 	});
 
-	it('replaces the default bootstrap with the one the router adapter names', async () => {
-		const [bootstrap] = await createService({ routerAdapter }).createPageBrowserGraphDependencies(
+	it('replaces the default bootstrap with the one that runs the client router', async () => {
+		const [bootstrap] = await createService({ hasRouter: true }).createPageBrowserGraphDependencies(
 			path.resolve('/app/src/pages/index.tsx'),
 		);
 
 		expect(bootstrap).toMatchObject({
-			importPath: '@ecopages/react-router/page-bootstrap',
+			importPath: '@ecopages/react/router/page-bootstrap',
 			attributes: { 'data-eco-page-bootstrap': 'eco-router', 'data-eco-script-id': 'ecopages-react-page' },
 		});
 	});

@@ -97,6 +97,7 @@ It takes the [options of the React router](/docs/ecosystem/react-router#router-o
 
 - **Read `props` where you use them** in a Layout too, or it keeps showing the values of the first Page.
 - **An element stands around the children of each Layout:** `<eco-solid-outlet>`, with `display: contents`. A child selector such as `.layout > main` does not match a `<main>` that the Page renders. Give it a class.
+- **A [lazy script](/docs/core/components#lazy-browser-scripts) of a Solid Component does not load** when the next Page renders inside a Layout that stays: its trigger is in the server's HTML only. Declare the script without `lazy`, or import its code in `onSettled` of `solid-js`.
 - **`router: { persistLayouts: false }`** renders the Layouts anew on every navigation, and leaves that element out.
 - **A Layout is replaced when it shows its children in no place, or in two,** at the moment of the navigation. The Layouts around it stay.
 

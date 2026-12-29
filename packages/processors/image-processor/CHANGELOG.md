@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- [#1610](https://github.com/ecopages/ecopages/pull/1610) [`f23f68d`](https://github.com/ecopages/ecopages/commit/f23f68d7d1741d9ab7850f49fb19b1b4356f3f9f) Thanks [@andeeplus](https://github.com/andeeplus)! - Import an image file, and render it with `EcoImage`. The `ecopages:images` module is gone, with its generated names and its source folder.
+
+    ```tsx
+    // Before
+    import { EcoImage } from '@ecopages/image-processor/component/jsx';
+    import { plantJpg } from 'ecopages:images';
+
+    <EcoImage {...plantJpg} alt="A plant" width={600} layout="constrained" />;
+
+    // After
+    import { EcoImage } from '@ecopages/image-processor/component/jsx';
+    import plant from '../images/plant.jpg';
+
+    <EcoImage src={plant} alt="A plant" width={600} />;
+    ```
+
+    Migrate an app with the codemod, whether its config calls `imageProcessorPlugin()` or `new ImageProcessorPlugin()`. It names each place it leaves to you:
+
+    ```bash
+    npx @ecopages/codemod migrate-image-imports
+    ```
+
+    - `EcoImage` writes no styles. If your CSS has no such rule, add `img { max-width: 100%; height: auto; }`. Replace `layout`, `aspectRatio`, `unstyled` and `staticVariant` with CSS, `width` or `sizes`.
+    - An image with both `width` and `height` was cropped to that box, and is now stretched to it, as in plain HTML. Give one of the two to show it whole, or add `object-fit: cover` to crop it. The codemod names these images.
+    - `alt` is required by type. Use `alt=""` for decoration. The other props are the attributes of the renderer's own `<img>`.
+    - Width and height are always written, and a lazy image lets the browser pick the file by its size on the page.
+    - For a `<picture>`, or another renderer, use `imageAttributes` and `sourceAttributes`.
+    - Encoded images are kept between builds, and an image no module imports is neither encoded nor deployed.
+    - A missing or broken image fails the build, and the error names the image and its importer. So does an animated PNG, of which only the first frame was kept.
+
+    The options are now `widths`, `quality` and `format`, all optional. `widths` defaults to `[320, 640, 960, 1280, 1920]`, and its largest is also the width of the largest file, where an app without `sizes` got one file at the width of the image. Add a larger one for images that need more detail. A value that cannot be used, such as `widths: [0]`, fails as the config is read:
+
+    ```ts
+    // Before
+    imageProcessorPlugin({
+    	options: { sourceDir: 'src/images', quality: 70, sizes: [{ width: 640, label: 'md' }] },
+    });
+
+    // After
+    imageProcessorPlugin({ quality: 70, widths: [640] });
+    ```
+
+    Images are served at `/assets/images`, under the app's `basePath`. `publicPath` is gone, so images can no longer have a host of their own. The `@ecopages/image-processor/types` entry is gone; an imported image is an `ImageSource`.
+
+- [#1627](https://github.com/ecopages/ecopages/pull/1627) [`8ec100d`](https://github.com/ecopages/ecopages/commit/8ec100ddd67fdf188f0dfbd296fa648a2540a564) Thanks [@andeeplus](https://github.com/andeeplus)! - Require `@ecopages/jsx` and `@ecopages/radiant` 0.17, and `@ecopages/radiant-ui` 0.11 in `@ecopages/docs-kit`. Upgrade every `@ecopages/jsx`, `radiant`, `signals`, `radiant-ui` and `radiant-themes` of your app together, because an app that mixes versions gets two copies of `@ecopages/jsx`.
+
+- [#1585](https://github.com/ecopages/ecopages/pull/1585) [`7db11ab`](https://github.com/ecopages/ecopages/commit/7db11aba3c1d69c3ed1e4a230ce9fdb6f1f2c662) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `EcoImage` for Solid, with `imageAttributes` and `sourceAttributes`, at `@ecopages/image-processor/component/solid`. The image follows its props. It needs `@solidjs/web` and `solid-js`, which are optional peer dependencies.
+
+### Patch Changes
+
+- [#1677](https://github.com/ecopages/ecopages/pull/1677) [`bf9eacd`](https://github.com/ecopages/ecopages/commit/bf9eacde99858664ebdb7b01c1916cebcd80c419) Thanks [@andeeplus](https://github.com/andeeplus)! - `EcoImage` for React accepts any React 19, as `@ecopages/react` does. It asked for 19.2.6 or later.
+
+- [#1609](https://github.com/ecopages/ecopages/pull/1609) [`d33daad`](https://github.com/ecopages/ecopages/commit/d33daada4e75ab0caf453f50c924742a63f81d74) Thanks [@andeeplus](https://github.com/andeeplus)! - `EcoImage` from `@ecopages/image-processor/component/html` escapes its attributes. An `alt` or `title` with a quote broke the tag, and one from a CMS or a visitor could add a script to the page. If you escaped these texts yourself, stop doing so, or the visitor sees `&amp;`.
+
+    It also keeps `alt=""`. Without it, a screen reader read the file name of a decorative image.
+
+    Photos stand upright. A photo that a phone saved with an EXIF orientation was shown on its side, with its width and height swapped.
+
+    Your own attributes win. `EcoImage` for HTML and Ecopages JSX replaced a `sizes`, `loading` or `decoding` you passed with its own.
+
+- Updated dependencies [[`b7ecd82`](https://github.com/ecopages/ecopages/commit/b7ecd82cc1550248fd96f6487d798143b19944a9), [`a4966c4`](https://github.com/ecopages/ecopages/commit/a4966c46477fea7b97ca61fd728dab856dfb7c61), [`7fd8df9`](https://github.com/ecopages/ecopages/commit/7fd8df973c5a334f8e8f498043a72dd49abbcfee), [`cf5f7bb`](https://github.com/ecopages/ecopages/commit/cf5f7bb5b7b158f4ed2cc8bb8587a6f7da47225c), [`bc06f97`](https://github.com/ecopages/ecopages/commit/bc06f97e46dce90712ccbfb4ecc8b0a181dc74d7), [`f55afde`](https://github.com/ecopages/ecopages/commit/f55afde90a4b7235cf7f0c1db0247adfabe1d949), [`fac9563`](https://github.com/ecopages/ecopages/commit/fac9563dd66f8f1ddeedf9ba692daf420af71b3c), [`9d1d8f9`](https://github.com/ecopages/ecopages/commit/9d1d8f908d167b9d15e35266f40eae380c97cf28), [`d73a733`](https://github.com/ecopages/ecopages/commit/d73a733bee990fff1029dfeaa85a486ff8b56046), [`400eb34`](https://github.com/ecopages/ecopages/commit/400eb34f4f4ad9f59ae1d2d44a77a006b49184de), [`1c7af0f`](https://github.com/ecopages/ecopages/commit/1c7af0f957eda1fad6dd6ffad15514278f49e493), [`0a0bd18`](https://github.com/ecopages/ecopages/commit/0a0bd1810fa6dcec5af1c47eaf63f295beb98592), [`bf027b2`](https://github.com/ecopages/ecopages/commit/bf027b20d2f22cfbd8249cad2dd11b6a58d60acc), [`5173ac4`](https://github.com/ecopages/ecopages/commit/5173ac4c2e4a1e9bc2280db25d7a6996db38f7d9), [`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb), [`01a2bb6`](https://github.com/ecopages/ecopages/commit/01a2bb619226d1f35e424af567592c918467d729), [`90dab0e`](https://github.com/ecopages/ecopages/commit/90dab0e38ccd8e9fef5eb833376161453d60f6eb), [`bd5e290`](https://github.com/ecopages/ecopages/commit/bd5e29007198e087863b5ef83fa0dde4872879cf), [`e3665e8`](https://github.com/ecopages/ecopages/commit/e3665e8c54f47c0041145483e0072c2dfd9d03f9), [`271cb19`](https://github.com/ecopages/ecopages/commit/271cb1963539faf0fb39e42dcf8a3a7eeea02985), [`9df0065`](https://github.com/ecopages/ecopages/commit/9df0065999a56cff3a43c351b780c19f6be38d36), [`ef34709`](https://github.com/ecopages/ecopages/commit/ef3470944b28705ff205febe30456e5d4ce16257), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`cde62f5`](https://github.com/ecopages/ecopages/commit/cde62f559cc35b1709f6b3ad5666f9db17682b89), [`91d4ab3`](https://github.com/ecopages/ecopages/commit/91d4ab317e32af041884d6f5974a39a99c654a44), [`5154741`](https://github.com/ecopages/ecopages/commit/5154741877b187d642054cee0041f4e4822a6d90), [`02cabb3`](https://github.com/ecopages/ecopages/commit/02cabb34878c9e12ecd50403942d9866d0c0b2d2), [`5591a8e`](https://github.com/ecopages/ecopages/commit/5591a8e0d2993d13081f309c37b324652fd5aedb), [`e764aff`](https://github.com/ecopages/ecopages/commit/e764aff246f89b9424782f35d9b41f0894f3b259), [`91bae98`](https://github.com/ecopages/ecopages/commit/91bae984383028a47488f555295e885d5536013e), [`6981602`](https://github.com/ecopages/ecopages/commit/6981602fa40b18c7e19d43843b7e3bfd307d36ca), [`0dcaf82`](https://github.com/ecopages/ecopages/commit/0dcaf826a3efb6f32523a3f37b4f8fca98271d17), [`f6b61cd`](https://github.com/ecopages/ecopages/commit/f6b61cd057e1d7d0cd18a6a4b9c418bd368ef3fc), [`179280d`](https://github.com/ecopages/ecopages/commit/179280d8ad3bd69e48de2dfdfb16f61697b5bc09), [`b2e38a7`](https://github.com/ecopages/ecopages/commit/b2e38a7a7220f59b362337cc09c87b9bbc52b227), [`047fd7c`](https://github.com/ecopages/ecopages/commit/047fd7c826209bacba6d74fc0b071938906bea69), [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805), [`f6ecb96`](https://github.com/ecopages/ecopages/commit/f6ecb96c130068dbf4d6d58b954c97f1cbcd576b), [`3dcd9e1`](https://github.com/ecopages/ecopages/commit/3dcd9e13aec939a6c41ad556160c603886d490dc), [`94e71f9`](https://github.com/ecopages/ecopages/commit/94e71f97499ee25e59fa2f70ca79b7d722316ebd), [`489d085`](https://github.com/ecopages/ecopages/commit/489d085d3e987c0d6912f5d5c309223a396d665a), [`c2e3ea6`](https://github.com/ecopages/ecopages/commit/c2e3ea6f6d6fda5bead8d588af1eadfd85aa3562), [`2ba428d`](https://github.com/ecopages/ecopages/commit/2ba428d2279fc33382b5f968f1b19e8f0532c4d6), [`448c73b`](https://github.com/ecopages/ecopages/commit/448c73b6ce47f9aa428b360cd2823313b80c54ff), [`03811a8`](https://github.com/ecopages/ecopages/commit/03811a82b7a94023be9f76ff1fbef790623a5c7b), [`3fe7e0e`](https://github.com/ecopages/ecopages/commit/3fe7e0e2b5d0bcc31d096a94de4742944008ec57), [`e763c8a`](https://github.com/ecopages/ecopages/commit/e763c8acdbb8812b3de9122e8f95f948ba088077), [`68c67f4`](https://github.com/ecopages/ecopages/commit/68c67f46139d032691a61b1823fd6e16ce62dadf), [`99942db`](https://github.com/ecopages/ecopages/commit/99942db5cd64578bcfc069936f90e70fd40ff040), [`71807bc`](https://github.com/ecopages/ecopages/commit/71807bc00f8e1d2e17415ed7da3daadd622e61f5), [`e425ae7`](https://github.com/ecopages/ecopages/commit/e425ae7c23857c641b910ccfadd1db28b23207bf), [`1c22c14`](https://github.com/ecopages/ecopages/commit/1c22c143d75f97c3f0aeee2efd2928d51f446bf8), [`523f7bf`](https://github.com/ecopages/ecopages/commit/523f7bf4f9f88ff86e632e83176c54eddd972a0c), [`ade935e`](https://github.com/ecopages/ecopages/commit/ade935ea3382555463076f1fc669c0e15416346b), [`d4071ae`](https://github.com/ecopages/ecopages/commit/d4071ae7761c572dde4b1374a1451f9c960f7d08), [`e49c5a0`](https://github.com/ecopages/ecopages/commit/e49c5a084e4cb9a26841392c5792148f8dcb6236), [`93e4181`](https://github.com/ecopages/ecopages/commit/93e4181d8d6c7dd6b30c4961ced89a49f56edaa3), [`42ea6ce`](https://github.com/ecopages/ecopages/commit/42ea6cefc215407ac701bb8489b1e5ea70eab4ef), [`016aaa4`](https://github.com/ecopages/ecopages/commit/016aaa40c9249cc62600dc9971e4a9391549ff01), [`6347a2e`](https://github.com/ecopages/ecopages/commit/6347a2e3987897050163a4153978ebe958451805), [`ec964ff`](https://github.com/ecopages/ecopages/commit/ec964ff3816c1af6a18de2d48d2ddd07a59cf6ec), [`a75873f`](https://github.com/ecopages/ecopages/commit/a75873fb393fe9824fb3a0724a1632db1b173107), [`e223705`](https://github.com/ecopages/ecopages/commit/e2237055266ecf80cc2542c796373a0965bcdf01), [`8d51b62`](https://github.com/ecopages/ecopages/commit/8d51b626502116bcafcd12847ba2396f4f23284b), [`ba1ea3e`](https://github.com/ecopages/ecopages/commit/ba1ea3e48625e7a3301b7c73477583093140ecfc), [`7584104`](https://github.com/ecopages/ecopages/commit/758410475642f563230f5555df006432c1099f4b), [`9007d90`](https://github.com/ecopages/ecopages/commit/9007d90d11af19c73c0ff555daaca54d075220ed), [`2dac476`](https://github.com/ecopages/ecopages/commit/2dac476e2fa31c0b900eb43f5385d5100fcf1cf8), [`81a7631`](https://github.com/ecopages/ecopages/commit/81a76314a5d7b6029fd5fcc66759f1dab4466eae), [`dffb625`](https://github.com/ecopages/ecopages/commit/dffb62566dcbb0bfe253a8f5d149ca441a91b7c7), [`d7dfecd`](https://github.com/ecopages/ecopages/commit/d7dfecd753524c9bbf30c9f7dcb9684e2069dc90), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`68ba728`](https://github.com/ecopages/ecopages/commit/68ba7284ba529452e75ca0c6cf606f4b68583e67), [`02f388b`](https://github.com/ecopages/ecopages/commit/02f388b8f6ff0166fded32cbaa3e0c268d5621f0), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`2482981`](https://github.com/ecopages/ecopages/commit/248298163c2e5bdcaf93e8c1d2eccd819f57d1fb), [`f5fb152`](https://github.com/ecopages/ecopages/commit/f5fb1524523b6e07109bd95d13d4e0ff1d58d632)]:
+    - @ecopages/core@0.18.0
+    - @ecopages/file-system@0.18.0
+
 ## 0.17.1
 
 ### Patch Changes

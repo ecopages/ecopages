@@ -1,5 +1,17 @@
 # @ecopages/docs-kit
 
+## 0.18.1
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @ecopages/browser-router@0.18.1
+    - @ecopages/core@0.18.1
+    - @ecopages/file-system@0.18.1
+    - @ecopages/ecopages-jsx@0.18.1
+    - @ecopages/mdx@0.18.1
+    - @ecopages/content-processor@0.18.1
+
 ## 0.18.0
 
 ### Minor Changes

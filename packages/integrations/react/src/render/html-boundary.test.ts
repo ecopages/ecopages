@@ -19,7 +19,7 @@ describe('hasSingleRootElement', () => {
 	it.each([
 		['a comment with an opening tag', '<div><!-- <div> --></div>'],
 		['a script with an opening tag', '<div><script>"<div>"</script></div>'],
-		['a quote in an unquoted attribute value', '<div data-x=5"><p data-y=it\'s>a</p></div>'],
+		['a quote in an unquoted attribute value', '<div data-x=5"><p data-y=it\'s data-z=a="b>a</p></div>'],
 	])('returns true for a root that holds %s', (_name, html) => {
 		expect(hasSingleRootElement(html)).toBe(true);
 	});
@@ -28,6 +28,8 @@ describe('hasSingleRootElement', () => {
 		['a second root after a script that holds a closing tag', '<div><script>"</div>"</script></div><p></p>'],
 		['text before the element', 'text<div></div>'],
 		['a comment before the element', '<!-- a --><div></div>'],
+		['a comment that never ends', '<div><!-- </div>'],
+		['a script that never ends', '<div><script></div>'],
 	])('returns false for %s', (_name, html) => {
 		expect(hasSingleRootElement(html)).toBe(false);
 	});

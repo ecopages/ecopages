@@ -20,11 +20,12 @@ const TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'noscript', '
 
 /** The offset after the `>` that ends a tag, past any `>` in a quoted attribute, or -1 when the tag never ends. */
 function findTagEnd(html: string, from: number): number {
-	const boundary = /=\s*["']|>/g;
+	const boundary = /=\s*(?:(["'])|[^\s>]*)|>/g;
 	boundary.lastIndex = from;
 	for (let match = boundary.exec(html); match; match = boundary.exec(html)) {
 		if (match[0] === '>') return boundary.lastIndex;
-		const close = html.indexOf(match[0].slice(-1), boundary.lastIndex);
+		if (!match[1]) continue;
+		const close = html.indexOf(match[1], boundary.lastIndex);
 		if (close === -1) return -1;
 		boundary.lastIndex = close + 1;
 	}
@@ -62,7 +63,7 @@ function* readTags(html: string): Generator<{ name: string; start: number; end: 
 }
 
 /**
- * Returns true when HTML contains exactly one root element node.
+ * Returns true when HTML contains exactly one root element node, with nothing but whitespace around it.
  *
  * Used by component-level React rendering to decide whether root attributes can
  * be attached safely without introducing synthetic wrapper nodes.

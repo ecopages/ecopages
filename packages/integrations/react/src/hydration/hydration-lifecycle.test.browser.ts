@@ -293,7 +293,7 @@ describe('React page lifecycle', () => {
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const map = document.createElement('script');
 		map.type = 'ecopages/global-injector-map';
-		map.textContent = JSON.stringify({ t: { 'on:interaction': { value: 'click', scripts: ['/lazy.js'] } } });
+		map.textContent = JSON.stringify({ t: { 'on:interaction:click': { value: 'click', scripts: ['/lazy.js'] } } });
 		document.head.append(map);
 		document.body.innerHTML = '<button data-eco-trigger="t">go</button>';
 		const button = document.querySelector('button')!;

@@ -3,7 +3,7 @@ import { assertEcoDeclaredComponent } from '../../eco/eco-declared-component.ts'
 import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import type { AssetDefinition } from '../../assets/asset-processing-service/index.ts';
 import { AssetFactory } from '../../assets/asset-processing-service/index.ts';
-import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
+import { getLazyTriggerKey } from '../../eco/lazy-trigger-key.ts';
 import type { LazyGroup } from './lazy-entry-collection.ts';
 import {
 	createLazyEntryName,

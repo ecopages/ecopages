@@ -3,7 +3,7 @@ import { startStaticExport, type StaticExport } from '../../utils/static-export.
 
 type GlobalInjectorRule = { value?: string | boolean; scripts: string[] };
 type GlobalInjectorMapConfig = Record<string, Record<string, GlobalInjectorRule>>;
-type LazyRuleName = 'on:interaction' | 'on:visible' | 'on:idle';
+type LazyRuleKind = 'on:interaction' | 'on:visible' | 'on:idle';
 
 /** Merges every global injector map the page embeds, so a rule split across several maps is read once. */
 function parseInjectorMapFromHtml(html: string): GlobalInjectorMapConfig {
@@ -31,10 +31,10 @@ function parseInjectorMapFromHtml(html: string): GlobalInjectorMapConfig {
 	return mergedMap;
 }
 
-function findRule(map: GlobalInjectorMapConfig, ruleName: LazyRuleName): GlobalInjectorRule | undefined {
+function findRule(map: GlobalInjectorMapConfig, kind: LazyRuleKind): GlobalInjectorRule | undefined {
 	return Object.values(map)
-		.map((triggerRules) => triggerRules[ruleName])
-		.find(Boolean);
+		.flatMap((triggerRules) => Object.entries(triggerRules))
+		.find(([key]) => key.startsWith(kind))?.[1];
 }
 
 describe('Lazy dependencies HTML', () => {

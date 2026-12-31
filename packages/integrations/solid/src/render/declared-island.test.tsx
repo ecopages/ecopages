@@ -139,7 +139,7 @@ describe('eco.component({ island }) in Solid', () => {
 		expect(html).toContain('data-eco-root-component="like"');
 	});
 
-	it('hydrates a non-island Solid Component another Integration renders, on its own and inside a partial', async () => {
+	it('hydrates a non-island Solid Component another Integration renders, on a Page and inside a partial', async () => {
 		const Counter = eco.component<object, JSX.Element>({
 			identity: identity('counter'),
 			integration: 'solid',
@@ -153,14 +153,35 @@ describe('eco.component({ island }) in Solid', () => {
 		}) as unknown as EcoComponent<object>;
 		const renderer = await createRenderer({ integrations: [solidPlugin(), createStringMarkupIntegration()] });
 
-		const own = await renderer.renderComponentWithForeignChildren({
-			component: Counter as unknown as EcoComponent,
+		const page = await renderer.renderComponentWithForeignChildren({
+			component: Panel as unknown as EcoComponent,
 			props: {},
+			documentPart: 'page',
 		});
 		const partial = await renderer.renderExplicitPartial(Panel, {}, {});
 
-		expect(own.html).toContain('data-eco-root-component="counter"');
+		expect(page.html).toMatch(/<div><eco-solid-root[^>]* data-eco-root-component="counter"/);
 		expect(partial.html).toMatch(/<div><eco-solid-root[^>]* data-eco-root-component="counter"/);
+	});
+
+	it('keeps a declared island a root of its own inside a partial root that is static', async () => {
+		const Like = createIsland(true);
+		const Card = eco.component<object, JSX.Element>({
+			identity: identity('card'),
+			integration: 'solid',
+			dependencies: { components: [Like as unknown as EcoComponent] },
+			render: () => (
+				<main>
+					<Like />
+				</main>
+			),
+		});
+		const renderer = await createRenderer();
+
+		const { html } = await renderer.renderExplicitPartial(Card as unknown as EcoComponent<object>, {}, {});
+
+		expect(countRoots(html)).toBe(1);
+		expect(html).toMatch(/<main[^>]*><eco-solid-root[^>]* data-eco-root-component="like"/);
 	});
 
 	it('renders async content finished', async () => {

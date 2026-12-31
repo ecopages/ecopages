@@ -254,7 +254,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
 		const hydrates = isIslandRender
 			? render.children === undefined
-			: render.documentPart !== 'html' && (renderedPage.getStore()?.hydrates ?? false);
+			: render.documentPart !== 'html' && this.hydratesRenderedTree();
 		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
 		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;
@@ -419,9 +419,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return runtimeContext;
 	}
 
-	/** Whether the browser hydrates the tree `component` is part of, when it is no island. */
+	/**
+	 * Whether the browser hydrates the tree being rendered, when it is no island.
+	 *
+	 * @remarks
+	 * Only a React Page render says so. A partial view, or a Layout around the Page of another Integration, renders
+	 * outside one and no React root hydrates it.
+	 */
 	private hydratesRenderedTree(): boolean {
-		return renderedPage.getStore()?.hydrates ?? this.hydratePages;
+		return renderedPage.getStore()?.hydrates ?? false;
 	}
 
 	/**
@@ -723,7 +729,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!renderedPage.getStore()?.hydrates || !rendersDocumentElement(html)) return;
+		if (!this.hydratesRenderedTree() || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);

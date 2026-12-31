@@ -6,6 +6,34 @@ describe('hasSingleRootElement', () => {
 		expect(hasSingleRootElement('<div><span>Hello</span></div>')).toBe(true);
 	});
 
+	it.each([
+		['a script', '<div><script>const s = "</div>"</script><span>x</span></div>'],
+		['a JSON-LD script', '<div><script type="application/ld+json">{"html":"</div>"}</script></div>'],
+		['a style', '<div><style>.a::after{content:"</div>"}</style>x</div>'],
+		['a comment', '<div><!-- </div> --><span>x</span></div>'],
+		['a root that is itself a script', '<script>const s = "</script-like>"</script>'],
+	])('returns true for a single root that holds tag-like text in %s', (_name, html) => {
+		expect(hasSingleRootElement(html)).toBe(true);
+	});
+
+	it.each([
+		['a comment with an opening tag', '<div><!-- <div> --></div>'],
+		['a script with an opening tag', '<div><script>"<div>"</script></div>'],
+		['a quote in an unquoted attribute value', '<div data-x=5"><p data-y=it\'s data-z=a="b>a</p></div>'],
+	])('returns true for a root that holds %s', (_name, html) => {
+		expect(hasSingleRootElement(html)).toBe(true);
+	});
+
+	it.each([
+		['a second root after a script that holds a closing tag', '<div><script>"</div>"</script></div><p></p>'],
+		['text before the element', 'text<div></div>'],
+		['a comment before the element', '<!-- a --><div></div>'],
+		['a comment that never ends', '<div><!-- </div>'],
+		['a script that never ends', '<div><script></div>'],
+	])('returns false for %s', (_name, html) => {
+		expect(hasSingleRootElement(html)).toBe(false);
+	});
+
 	it('returns false for sibling root elements', () => {
 		expect(hasSingleRootElement('<span>One</span><span>Two</span>')).toBe(false);
 	});

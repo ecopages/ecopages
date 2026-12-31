@@ -201,6 +201,21 @@ describe('eco.component({ island })', () => {
 		await expect(renderAround(() => <Like />, [Like])).rejects.toThrow(/does not render one root element/);
 	});
 
+	it('A declared island with an inline script keeps its host', async () => {
+		const Like = createIsland(true, 'like', () => (
+			<div>
+				<script dangerouslySetInnerHTML={{ __html: 'const s = "</div>"' }} />
+				<span>x</span>
+			</div>
+		));
+
+		const html = await renderAround(() => <Like />, [Like]);
+
+		expect(html).toMatch(
+			/<eco-island[^>]* data-eco-island=""[^>]*><div><script>const s = "<\/div>"<\/script><span>x<\/span><\/div><\/eco-island>/,
+		);
+	});
+
 	it('says in development, once, that a trigger does nothing where the tree hydrates', async () => {
 		vi.stubEnv('NODE_ENV', 'development');
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

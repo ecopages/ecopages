@@ -67,6 +67,16 @@ describe('eco.component({ island })', () => {
 		expect(html).toContain('data-eco-component-ref="like"');
 	});
 
+	it.each(['development', 'production'])('keeps a non-island partial root static in %s', async (environment) => {
+		vi.stubEnv('NODE_ENV', environment);
+		onTestFinished(() => void vi.unstubAllEnvs());
+		const Note = eco.component<object, ReactNode>({ identity: identity('note'), render: () => <p>note</p> });
+
+		const { html } = await createRenderer().renderExplicitPartial(Note as EcoComponent<object>, {}, {});
+
+		expect(html).toBe('<p>note</p>');
+	});
+
 	it('names the module of one with a trigger where nothing loads it', async () => {
 		const Like = createIsland({ 'on:visible': '200px' });
 

@@ -224,7 +224,7 @@ With `hydratePages: false`:
 
 An island works the same with either setting in a Solid Layout or Html template around a Page of another Integration, and in the `children` you pass to a component of one. On a Page that hydrates, and inside another island, the component hydrates with the tree around it. The option changes nothing there, and `ecopages dev` says so.
 
-A declared `eco.component({ island })` reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) has its browser module, integration bootstrap, and CSS emitted by `ecopages build` and is stamped as an Island Host (`<eco-solid-root>`) by `ctx.renderPartial()`. Rendering a declared `island` in production without a built browser module throws an error naming the component file instead of returning static HTML. A plain `eco.component()` without `island` that no Page shows as an island returns static HTML in production.
+A declared `eco.component({ island })` reachable from `app.ts` or an Endpoint (`pages/**/*.api.*`) has its browser module, integration bootstrap, and CSS emitted by `ecopages build` and is stamped as an Island Host (`<eco-solid-root>`) by `ctx.renderPartial()`. Rendering a declared `island` in production without a built browser module throws an error naming the component file instead of returning static HTML. `ctx.renderPartial()` returns static HTML for a plain `eco.component()` without `island`, in development and production, also for one that a Page shows as an island.
 
 ## Lazy components
 

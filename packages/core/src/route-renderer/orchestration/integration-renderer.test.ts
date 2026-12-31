@@ -2149,17 +2149,35 @@ describe('IntegrationRenderer', () => {
 			);
 		});
 
-		it('does not check a partial explicit view, which prepares no graph', async () => {
-			vi.stubEnv('NODE_ENV', 'development');
-			const View = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
-			const renderer = new TestIntegrationRenderer({
-				appConfig: testAppConfig,
-				assetResolver: testAssetService,
+		const renderPartial = async (options: { listed: boolean }) => {
+			const rendered = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
+			const View = createComponent(path.resolve('/app/pages/render-only-view.ts'), {
+				components: options.listed ? [rendered] : [],
 			});
+			const renderer = new (class extends TestIntegrationRenderer {
+				override async renderComponent(input: ComponentRenderInput) {
+					if (input.component === View) {
+						await this.renderComponentWithForeignChildren({ component: rendered, props: {} });
+					}
+					return super.renderComponent(input);
+				}
+			})({ appConfig: testAppConfig, assetResolver: testAssetService });
 
-			const response = await renderer.renderExplicitView(View, {}, { partial: true });
+			return (await renderer.renderExplicitView(View, {}, { partial: true })).text();
+		};
 
-			expect(await response.text()).toBe(`<p>${undeclaredFile}</p>`);
+		it('fails a partial that reaches a component its graph did not collect, as a Page render does', async () => {
+			vi.stubEnv('NODE_ENV', 'development');
+
+			await expect(renderPartial({ listed: false })).rejects.toThrow(
+				`Component "${undeclaredFile}" was rendered but route preparation did not collect it`,
+			);
+		});
+
+		it('renders a partial whose graph collected every component it reaches', async () => {
+			vi.stubEnv('NODE_ENV', 'development');
+
+			await expect(renderPartial({ listed: true })).resolves.toContain('render-only-view.ts</p>');
 		});
 	});
 

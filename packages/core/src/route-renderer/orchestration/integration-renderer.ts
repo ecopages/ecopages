@@ -71,7 +71,10 @@ import {
 	type PreparedComponentGraphNode,
 } from './ownership-graph/component-graph.ts';
 import { collectComponentGraphWatchPaths } from './ownership-graph/component-graph-collectors.ts';
-import { assertComponentInPreparedGraph } from './ownership-graph/prepared-graph-membership.ts';
+import {
+	assertComponentInPreparedGraph,
+	collectPreparedGraphComponents,
+} from './ownership-graph/prepared-graph-membership.ts';
 import {
 	collectPageClientPlan,
 	collectPageClientPlanFromGraph,
@@ -610,7 +613,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const dependencyComponents = graph.nodes
 			.filter((node) => node.dependencyCollectionVisible)
 			.map((node) => node.component);
-		return { clientPlan, dependencyComponents };
+		return { graph, clientPlan, dependencyComponents };
 	}
 
 	/** Plans assets for Components reachable from the server entry and Endpoints without a Page around them. */
@@ -1546,13 +1549,17 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			clientSignal: ctx.request?.signal,
 		});
 		session.delivery = delivery;
-		const { dependencyComponents, clientPlan: plan } = this.preparePartialGraph(view);
+		const { graph, dependencyComponents, clientPlan: plan } = this.preparePartialGraph(view);
 		const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
 		const { value } = await runWithComponentRenderContext(
 			{
 				currentIntegration: this.name,
 				wrapContent: this.integrationHooks.wrapContent,
-				renderState: { pageClientPlan: plan, session },
+				renderState: {
+					pageClientPlan: plan,
+					preparedGraphComponents: collectPreparedGraphComponents(graph),
+					session,
+				},
 			},
 			async () => {
 				const dependencies = await this.resolveDependencies(dependencyComponents, { preparedGraph: true });
@@ -1564,6 +1571,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				const rendered = await this.renderComponentWithForeignChildren({
 					component: view as EcoComponent,
 					props: (props ?? {}) as Record<string, unknown>,
+					isPartialRoot: true,
 					integrationContext: {
 						rendererCache,
 						...(componentInstanceId ? { componentInstanceId } : {}),

@@ -748,9 +748,9 @@ describe('ReactRenderer', () => {
 					</table>
 				),
 			});
-			testRenderer.hydratePagesOverride = false;
-
-			const result = await testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} });
+			const result = await renderedPage.run({ hydrates: false, streams: false }, () =>
+				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
+			);
 
 			expect(result.html).toBe('<table><tbody><tr><td>Row</td></tr></tbody></table>');
 		});

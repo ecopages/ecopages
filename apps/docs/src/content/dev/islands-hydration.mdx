@@ -179,7 +179,7 @@ Why some trees stay unwrapped:
 - **A tree that never hydrates** keeps the foreign element where the Component put it, so a `<tr>` or `<option>` stays in its table or select and child-combinator CSS sees no extra element.
 - **The Html template** never hydrates. React finds the Page's first boundary in `<body>` by tag alone, so one of the template would be taken for it.
 
-Whether a Page hydrates is decided once per route render, from the renderer's `hydratePages`. A render outside a React Page render, such as a `partial` view or a React Layout around another Integration's Page, is a tree that never hydrates. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
+Whether a Page hydrates is decided once per route render, from the renderer's `hydratePages`. Outside a React Page render, such as in a view returned by `ctx.renderPartial()` or a React Layout around another Integration's Page, only Island roots hydrate. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
 
 ### In the build
 

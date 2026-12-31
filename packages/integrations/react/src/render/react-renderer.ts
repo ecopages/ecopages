@@ -420,7 +420,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
-	 * Whether the browser hydrates the tree `component` is part of, when it is no island.
+	 * Whether the browser hydrates the tree being rendered, when it is no island.
 	 *
 	 * @remarks
 	 * Only a React Page render says so. A partial view, or a Layout around the Page of another Integration, renders
@@ -729,7 +729,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!renderedPage.getStore()?.hydrates || !rendersDocumentElement(html)) return;
+		if (!this.hydratesRenderedTree() || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);

@@ -72,7 +72,7 @@ describe('a React tree that no React root hydrates', () => {
 	it.each([
 		['finished', false],
 		['streamed', true],
-	])('keeps table DOM shape in a React Layout around a %s Kita Page', async (_mode, stream) => {
+	])('A React Layout around a %s Kita Page keeps table DOM shape', async (_mode, stream) => {
 		const Page = eco.page<object, string>({
 			identity: identity('pages/rows.kita', 'kitajs'),
 			integration: 'kitajs',
@@ -97,7 +97,7 @@ describe('a React tree that no React root hydrates', () => {
 		expect(html).not.toContain('eco-foreign-subtree');
 	});
 
-	it('renders a Foreign Child of a React partial view without a boundary', async () => {
+	it('A React partial view renders a Foreign Child without a boundary', async () => {
 		const View = eco.component<object, ReactNode>({
 			identity: identity('view', 'react'),
 			integration: 'react',

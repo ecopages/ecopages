@@ -15,56 +15,6 @@ const VOID_TAGS = new Set([
 	'wbr',
 ]);
 
-/**
- * Returns true when HTML contains exactly one root element node.
- *
- * Used by component-level React rendering to decide whether root attributes can
- * be attached safely without introducing synthetic wrapper nodes.
- */
-export function hasSingleRootElement(html: string): boolean {
-	const firstTagMatch = html.match(/^\s*<([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>/);
-	if (!firstTagMatch) {
-		return false;
-	}
-
-	const firstTag = firstTagMatch[1].toLowerCase();
-	const firstTagText = firstTagMatch[0];
-	const firstTagStart = firstTagMatch.index ?? 0;
-	const firstTagEnd = firstTagStart + firstTagText.length;
-	const isSelfClosing = /\/\s*>$/.test(firstTagText);
-
-	if (isSelfClosing || VOID_TAGS.has(firstTag)) {
-		return html.slice(firstTagEnd).trim().length === 0;
-	}
-
-	const tokenRegex = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*>/g;
-	tokenRegex.lastIndex = firstTagEnd;
-	let depth = 1;
-
-	for (let token = tokenRegex.exec(html); token; token = tokenRegex.exec(html)) {
-		const tagText = token[0];
-		const tagName = token[1].toLowerCase();
-		const isClosing = tagText.startsWith('</');
-		const tokenSelfClosing = /\/\s*>$/.test(tagText);
-
-		if (VOID_TAGS.has(tagName) || tokenSelfClosing) {
-			continue;
-		}
-
-		if (isClosing) {
-			depth--;
-			if (depth === 0) {
-				const afterRoot = html.slice(token.index + token[0].length).trim();
-				return afterRoot.length === 0;
-			}
-		} else {
-			depth++;
-		}
-	}
-
-	return false;
-}
-
 /** Elements whose content the browser reads as text, or, for `noscript`, never renders once React runs. */
 const TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes']);
 
@@ -81,6 +31,57 @@ function findTagEnd(html: string, from: number): number {
 	return -1;
 }
 
+/** The offset after the `-->` that ends the comment at `from`, or -1 when it never ends. */
+function findCommentEnd(html: string, from: number): number {
+	const close = html.indexOf('-->', from + 2);
+	return close === -1 ? -1 : close + 3;
+}
+
+/**
+ * Each tag and comment of `html` in order, without what a comment or an element of {@link TEXT_TAGS} holds.
+ *
+ * @remarks
+ * A closing tag keeps the `/` in its name, and a comment is named `!--`. `end` is -1 for a tag that never ends, and
+ * nothing follows it.
+ */
+function* readTags(html: string): Generator<{ name: string; start: number; end: number }> {
+	const tag = /<(!--|\/?[a-z][^\s/>]*)/gi;
+	for (let match = tag.exec(html); match; match = tag.exec(html)) {
+		const name = match[1].toLowerCase();
+		const end = name === '!--' ? findCommentEnd(html, match.index) : findTagEnd(html, tag.lastIndex);
+		yield { name, start: match.index, end };
+		if (end === -1) return;
+		tag.lastIndex = end;
+		if (!TEXT_TAGS.has(name) || html[end - 2] === '/') continue;
+		const closing = new RegExp(`</${name}[\\s/>]`, 'gi');
+		closing.lastIndex = end;
+		const close = closing.exec(html);
+		if (!close) return;
+		tag.lastIndex = close.index;
+	}
+}
+
+/**
+ * Returns true when HTML contains exactly one root element node.
+ *
+ * Used by component-level React rendering to decide whether root attributes can
+ * be attached safely without introducing synthetic wrapper nodes.
+ */
+export function hasSingleRootElement(html: string): boolean {
+	const rootStart = html.length - html.trimStart().length;
+	let depth = 0;
+	for (const { name, start, end } of readTags(html)) {
+		if (depth === 0 && (start !== rootStart || name === '!--' || name.startsWith('/'))) return false;
+		if (name === '!--') continue;
+		if (end === -1) return false;
+		const isClosing = name.startsWith('/');
+		const isEmpty = VOID_TAGS.has(isClosing ? name.slice(1) : name) || html[end - 2] === '/';
+		if (!isEmpty) depth += isClosing ? -1 : 1;
+		if (depth === 0) return html.slice(end).trim().length === 0;
+	}
+	return false;
+}
+
 /**
  * Returns true when `html`, as React rendered it, has a `<body>` or `<html>` element at any depth.
  *
@@ -91,22 +92,11 @@ function findTagEnd(html: string, from: number): number {
  * and one that JSX puts in a `<template>` does not.
  */
 export function rendersDocumentElement(html: string): boolean {
-	const tag = /<(!--|\/?[a-z][^\s/>]*)/gi;
 	let templateDepth = 0;
-	for (let match = tag.exec(html); match; match = tag.exec(html)) {
-		const name = match[1].toLowerCase();
+	for (const { name } of readTags(html)) {
 		if (templateDepth === 0 && (name === 'body' || name === 'html')) return true;
 		if (name === '/template') templateDepth = Math.max(0, templateDepth - 1);
 		if (name === 'template') templateDepth++;
-
-		const end = name === '!--' ? html.indexOf('-->', match.index + 2) : findTagEnd(html, tag.lastIndex);
-		if (end === -1) return false;
-		tag.lastIndex = end;
-		if (!TEXT_TAGS.has(name) || html[end - 2] === '/') continue;
-		const closing = new RegExp(`</${name}[\\s/>]`, 'gi');
-		closing.lastIndex = end;
-		if (!closing.test(html)) return false;
-		tag.lastIndex = closing.lastIndex - 1;
 	}
 	return false;
 }

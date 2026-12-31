@@ -6,6 +6,23 @@ describe('hasSingleRootElement', () => {
 		expect(hasSingleRootElement('<div><span>Hello</span></div>')).toBe(true);
 	});
 
+	it.each([
+		['a script', '<div><script>const s = "</div>"</script><span>x</span></div>'],
+		['a JSON-LD script', '<div><script type="application/ld+json">{"html":"</div>"}</script></div>'],
+		['a style', '<div><style>.a::after{content:"</div>"}</style>x</div>'],
+		['a comment', '<div><!-- </div> --><span>x</span></div>'],
+		['a root that is itself a script', '<script>const s = "</script-like>"</script>'],
+	])('returns true for a single root that holds tag-like text in %s', (_name, html) => {
+		expect(hasSingleRootElement(html)).toBe(true);
+	});
+
+	it.each([
+		['a root and a script beside it', '<div></div><script>const s = "<div>"</script>'],
+		['a root that holds a comment with an opening tag', '<div><!-- <div> --></div><p></p>'],
+	])('returns false for %s', (_name, html) => {
+		expect(hasSingleRootElement(html)).toBe(false);
+	});
+
 	it('returns false for sibling root elements', () => {
 		expect(hasSingleRootElement('<span>One</span><span>Two</span>')).toBe(false);
 	});

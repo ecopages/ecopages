@@ -20,11 +20,11 @@ const TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'noscript', '
 
 /** The offset after the `>` that ends a tag, past any `>` in a quoted attribute, or -1 when the tag never ends. */
 function findTagEnd(html: string, from: number): number {
-	const boundary = /["'>]/g;
+	const boundary = /=\s*["']|>/g;
 	boundary.lastIndex = from;
 	for (let match = boundary.exec(html); match; match = boundary.exec(html)) {
 		if (match[0] === '>') return boundary.lastIndex;
-		const close = html.indexOf(match[0], boundary.lastIndex);
+		const close = html.indexOf(match[0].slice(-1), boundary.lastIndex);
 		if (close === -1) return -1;
 		boundary.lastIndex = close + 1;
 	}

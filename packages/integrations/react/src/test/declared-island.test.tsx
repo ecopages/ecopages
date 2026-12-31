@@ -201,7 +201,7 @@ describe('eco.component({ island })', () => {
 		await expect(renderAround(() => <Like />, [Like])).rejects.toThrow(/does not render one root element/);
 	});
 
-	it('keeps its host with an inline script that holds a closing tag', async () => {
+	it('A declared island with an inline script keeps its host', async () => {
 		const Like = createIsland(true, 'like', () => (
 			<div>
 				<script dangerouslySetInnerHTML={{ __html: 'const s = "</div>"' }} />

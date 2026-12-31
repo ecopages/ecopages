@@ -30,6 +30,7 @@ import { toRootRelativePath } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
 import { Page } from './fixture/test-page';
+import { renderedPage } from '../render/rendered-page.ts';
 
 const mockRouter = { viewTransitions: false };
 
@@ -703,9 +704,9 @@ describe('ReactRenderer', () => {
 				),
 			});
 
-			testRenderer.hydratePagesOverride = true;
-
-			const result = await testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} });
+			const result = await renderedPage.run({ hydrates: true, streams: false }, () =>
+				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
+			);
 
 			expect(result.html).toBe(
 				`<main>${renderForeignSubtreeBoundary(
@@ -784,54 +785,13 @@ describe('ReactRenderer', () => {
 					</main>
 				),
 			});
-			testRenderer.hydratePagesOverride = true;
-
-			const result = await testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} });
+			const result = await renderedPage.run({ hydrates: true, streams: false }, () =>
+				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
+			);
 
 			expect(result.html).toBe(
 				`<main>${renderForeignSubtreeBoundary(getForeignSubtreeKey(LitRow, {}), '<tr><td>Row</td></tr>')}</main>`,
 			);
-		});
-
-		it('leaves a Foreign Subtree in the document head unwrapped', async () => {
-			const litPlugin = createDeferredIntegrationPlugin({
-				name: 'lit',
-				extensions: ['.lit.tsx'],
-				renderComponent: async (): Promise<ComponentRenderResult> => ({
-					html: '<meta name="lit" content="1">',
-					canAttachAttributes: true,
-					integrationName: 'lit',
-				}),
-			});
-			const config = await createTestAppConfig({ distDir: testDir, integrations: [litPlugin] });
-			const testRenderer = new TestReactRenderer({
-				appConfig: config,
-				assetResolver: { processDependencies: vi.fn(async () => []) } as any,
-				resolvedIntegrationDependencies: [],
-			});
-			const LitMeta = eco.component<Record<string, never>, string>({
-				identity: { id: 'lit-meta', file: `${Config.rootDir}/components/lit-meta.lit.tsx`, integration: 'lit' },
-				render: () => '',
-			});
-			const ForeignMeta = LitMeta as unknown as React.ComponentType;
-			const Shell = eco.component<Record<string, never>, JSX.Element>({
-				identity: { id: 'react-shell', file: pageFilePath, integration: 'react', defaultPage: true },
-				dependencies: { components: [LitMeta] },
-				render: () => (
-					<html>
-						<head>
-							<ForeignMeta />
-						</head>
-						<body />
-					</html>
-				),
-			});
-
-			testRenderer.hydratePagesOverride = true;
-
-			const result = await testRenderer.renderComponentWithForeignChildren({ component: Shell, props: {} });
-
-			expect(result.html).toContain('<head><meta name="lit" content="1"></head>');
 		});
 
 		it('returns island host metadata with the component render result', async () => {

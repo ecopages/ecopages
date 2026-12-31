@@ -294,7 +294,7 @@ Configured `headers` rules apply where responses leave the adapter, on the app s
 
 A development route refresh replaces the Route Registry only once the new one has scanned the pages directory. Until then a request, or a route handler rebuilt during the scan, keeps matching the previous routes.
 
-`ApiRequestPipeline.handleError` resolves API handler errors and any error that escapes the request pipeline: a thrown `Response`, then an error the abort of the request caused (499), then `app.onError`, then `HttpError`, then a logged 500. `app.fetch()` therefore always resolves with a `Response` once the app is ready. A Page render failure renders the error page instead and never reaches `app.onError`.
+`ApiRequestPipeline.handleError` resolves API handler errors and any error that escapes the request pipeline: a thrown `Response`, then an error the abort of the request caused (499), then `app.onError`, then `HttpError`, then the error fragment of a `PartialRenderError`, then the 500 page of a `PageRenderError`, then a logged 500 ([Errors and utilities](/dev/errors-and-utilities#an-endpoint)). `app.fetch()` therefore always resolves with a `Response` once the app is ready. A Page render failure renders the error page instead and never reaches `app.onError`.
 
 ### The request's host
 

@@ -172,7 +172,7 @@ A partial plans the Component graph with no surrounding Page. Core resolves only
 
 The HTML form of the response leads with `template[data-eco-assets]` if the fragment uses assets. Its attribute contains the stylesheet and script URLs. The template's inert content preserves attributes such as script type and any inline Integration bootstrap. The structured form exposes the URL lists separately and keeps that metadata in an inert template in `html`. A fragment with no assets has neither template.
 
-`applyPartial()` reads these templates, loads stylesheets before the swap, then loads scripts using the same identity rules as navigation. It parses the fragment with declarative shadow roots, releases outgoing Island Hosts, and mounts the incoming hosts as one batch. Solid marks its own serialized hydration data for activation before mounting; ordinary inline fragment scripts stay inert.
+`applyPartial()` rejects a response without a 2xx status with a `PartialResponseError`, which holds the status and, for HTML, the parsed fragment; nothing is swapped. Otherwise it reads these templates, loads stylesheets before the swap, then loads scripts using the same identity rules as navigation. It parses the fragment with declarative shadow roots, releases outgoing Island Hosts, and mounts the incoming hosts as one batch. Solid marks its own serialized hydration data for activation before mounting; ordinary inline fragment scripts stay inert.
 
 ## Error pages
 

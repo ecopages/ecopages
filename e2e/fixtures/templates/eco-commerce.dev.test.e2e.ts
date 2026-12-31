@@ -118,9 +118,10 @@ test.describe('eco-commerce template', () => {
 		const searchScripts = await page.evaluate(() => {
 			const map = JSON.parse(
 				document.querySelector('script[type="ecopages/global-injector-map"]')?.textContent ?? '{}',
-			) as Record<string, { 'on:interaction'?: { scripts: string[] } }>;
+			) as Record<string, Record<string, { scripts: string[] }>>;
 			return Object.values(map)
-				.flatMap((trigger) => trigger['on:interaction']?.scripts ?? [])
+				.flatMap((trigger) => Object.entries(trigger))
+				.flatMap(([key, rule]) => (key.startsWith('on:interaction:') ? rule.scripts : []))
 				.map((script) => new URL(script, document.baseURI).pathname);
 		});
 		expect(searchScripts.length).toBeGreaterThan(0);

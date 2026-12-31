@@ -5,6 +5,7 @@ import type {
 	ResolvedLazyTrigger,
 } from '../../types/contracts.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
+import { getLazyTriggerKey } from '../../eco/lazy-trigger-key.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 
 /**
@@ -16,30 +17,10 @@ export type ResolvedLazyGroup = {
 };
 
 /**
- * Creates a stable grouping key for a lazy trigger declaration.
- */
-export function getLazyTriggerKey(lazy: DependencyLazyTrigger): string {
-	if (lazy['on:idle'] !== undefined) {
-		return 'on:idle';
-	}
-
-	if (lazy['on:interaction'] !== undefined) {
-		return `on:interaction:${lazy['on:interaction']}`;
-	}
-
-	if (lazy['on:visible'] !== undefined) {
-		const value = lazy['on:visible'];
-		return `on:visible:${value === true ? 'true' : value}`;
-	}
-
-	return JSON.stringify(lazy);
-}
-
-/**
  * Derives the public lazy-trigger manifest attached to a component config.
  *
- * The generated `triggerId` is stable for the same component file and set of
- * resolved script URLs, independent of declaration order.
+ * The generated `triggerId` is stable for the same component file, triggers and
+ * resolved script URLs of each trigger, independent of declaration order.
  */
 export function buildResolvedLazyTriggers(
 	config: NonNullable<EcoComponent['config']>,
@@ -48,11 +29,10 @@ export function buildResolvedLazyTriggers(
 	if (groups.length === 0) return [];
 
 	const componentFile = getComponentIdentity(config)?.file ?? '';
-	const sortedUrls = groups
-		.flatMap((group) => group.scripts)
-		.sort()
-		.join(',');
-	const triggerId = `eco-trigger-${contentHash(`${componentFile}:${sortedUrls}`, 16)}`;
+	const signature = groups
+		.map((group) => JSON.stringify([getLazyTriggerKey(group.lazy), [...group.scripts].sort()]))
+		.sort();
+	const triggerId = `eco-trigger-${contentHash(`${componentFile}:${signature.join(',')}`, 16)}`;
 
 	const rules: LazyTriggerRule[] = groups.map((group) => {
 		const { scripts, lazy } = group;

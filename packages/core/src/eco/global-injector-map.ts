@@ -1,17 +1,33 @@
-import type { ResolvedLazyTrigger } from '../types/contracts.ts';
+import type { DependencyLazyTrigger, LazyTriggerRule, ResolvedLazyTrigger } from '../types/contracts.ts';
+import { getLazyTriggerKey } from './lazy-trigger-key.ts';
 
-type GlobalInjectorEntry = {
-	'on:idle'?: { scripts: string[] };
-	'on:interaction'?: { value: string; scripts: string[] };
-	'on:visible'?: { value?: string; scripts: string[] };
-};
+type GlobalInjectorRule = { value?: string; scripts: string[] };
+
+type GlobalInjectorEntry = Record<string, GlobalInjectorRule>;
 
 type GlobalInjectorMap = Record<string, GlobalInjectorEntry>;
 
+function readRule(rule: LazyTriggerRule): GlobalInjectorRule & { lazy: DependencyLazyTrigger } {
+	if ('on:idle' in rule) {
+		return { lazy: { 'on:idle': true }, scripts: rule['on:idle'].scripts };
+	}
+
+	if ('on:interaction' in rule) {
+		const { value, scripts } = rule['on:interaction'];
+		return { lazy: { 'on:interaction': value }, value, scripts };
+	}
+
+	const { value, scripts } = rule['on:visible'];
+	return { lazy: { 'on:visible': value ?? true }, ...(value ? { value } : {}), scripts };
+}
+
 /**
  * Converts a flat list of resolved triggers into the map structure consumed
- * by the `initGlobalInjector` bootstrap. Multiple triggers sharing the same
- * `triggerId` are merged so their script lists are deduplicated.
+ * by the `initGlobalInjector` bootstrap.
+ *
+ * @remarks
+ * A `triggerId` holds one rule per trigger kind and value, so two interaction triggers stay apart. Rules of the same
+ * id and trigger are merged, and their script lists deduplicated.
  */
 function buildGlobalInjectorMap(triggers: ResolvedLazyTrigger[]): GlobalInjectorMap {
 	const map: GlobalInjectorMap = {};
@@ -20,31 +36,12 @@ function buildGlobalInjectorMap(triggers: ResolvedLazyTrigger[]): GlobalInjector
 		const entry: GlobalInjectorEntry = map[triggerId] ?? {};
 
 		for (const rule of rules) {
-			if ('on:idle' in rule) {
-				const { scripts } = rule['on:idle'];
-				entry['on:idle'] = {
-					scripts: Array.from(new Set([...(entry['on:idle']?.scripts ?? []), ...scripts])),
-				};
-				continue;
-			}
-
-			if ('on:interaction' in rule) {
-				const { value, scripts } = rule['on:interaction'];
-				entry['on:interaction'] = {
-					value,
-					scripts: Array.from(new Set([...(entry['on:interaction']?.scripts ?? []), ...scripts])),
-				};
-				continue;
-			}
-
-			if ('on:visible' in rule) {
-				const { value, scripts } = rule['on:visible'];
-				entry['on:visible'] = {
-					...(value ? { value } : {}),
-					scripts: Array.from(new Set([...(entry['on:visible']?.scripts ?? []), ...scripts])),
-				};
-				continue;
-			}
+			const { lazy, value, scripts } = readRule(rule);
+			const key = getLazyTriggerKey(lazy);
+			entry[key] = {
+				...(value !== undefined ? { value } : {}),
+				scripts: Array.from(new Set([...(entry[key]?.scripts ?? []), ...scripts])),
+			};
 		}
 
 		if (Object.keys(entry).length > 0) {

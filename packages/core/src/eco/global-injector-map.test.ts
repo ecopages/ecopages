@@ -23,9 +23,28 @@ describe('buildGlobalInjectorMapScript', () => {
 
 		const map = JSON.parse(payload) as Record<string, Record<string, { scripts: string[]; value?: string }>>;
 		expect(map['eco-trigger-one']?.['on:idle']?.scripts).toEqual(['/idle.js']);
-		expect(map['eco-trigger-one']?.['on:interaction']).toEqual({
+		expect(map['eco-trigger-one']?.['on:interaction:click']).toEqual({
 			value: 'click',
 			scripts: ['/a.js', '/b</script>.js', '/c.js'],
+		});
+	});
+
+	test('keeps two interaction triggers of one component apart', () => {
+		const payload = buildGlobalInjectorMapScript([
+			{
+				triggerId: 'eco-trigger-one',
+				rules: [
+					{ 'on:interaction': { value: 'click', scripts: ['/a.js'] } },
+					{ 'on:interaction': { value: 'mouseenter', scripts: ['/b.js'] } },
+				],
+			},
+		]);
+
+		expect(JSON.parse(payload)).toEqual({
+			'eco-trigger-one': {
+				'on:interaction:click': { value: 'click', scripts: ['/a.js'] },
+				'on:interaction:mouseenter': { value: 'mouseenter', scripts: ['/b.js'] },
+			},
 		});
 	});
 });

@@ -4,7 +4,7 @@ import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-p
 import { contentHash } from '../../utils/content-hash.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
 import { isScriptPackageSpecifier } from '../../utils/script-specifier.ts';
-import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
+import { getLazyTriggerKey } from '../../eco/lazy-trigger-key.ts';
 import { createModuleScriptAttributes } from './declared-asset-collection.ts';
 
 type LazyScriptRef = {

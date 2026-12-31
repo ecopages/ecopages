@@ -114,6 +114,36 @@ await applyPartial(target, await fetch('/comments'), { swap: 'inner' });
 
 The swap defaults to `inner`, which replaces the target's children. Use `outer` to replace the target itself, or `append` and `prepend` to add content. The helper loads styles before insertion, reuses loaded assets, and mounts the new Island Hosts. With `setHTMLUnsafe()`, the parser preserves Lit's declarative shadow roots. On older browsers it inserts the HTML with `innerHTML`. The helper activates any Solid hydration data included in the fragment. Pass a connected target and a response you trust. A failed response or asset load rejects the swap.
 
+A view that throws inside `ctx.renderPartial()` or `ctx.renderPartialData()` raises a `PartialRenderError`. Its `cause` is what the view threw, so test the `cause` for your own error classes. Without an `onError` handler, the Endpoint answers with status 500 and a small HTML fragment, `<div class="eco-partial-error" role="alert">`, instead of the 500 page. The fragment names the error in development only. An `HttpError` or a `Response` thrown by the view answers as it does anywhere else in a handler.
+
+To send your own markup, return it from [`onError`](#global-error-handler). The handler receives every error, so answer the others too:
+
+```typescript
+import { HttpError, PartialRenderError } from '@ecopages/core/errors';
+
+app.onError((error, ctx) => {
+	if (error instanceof HttpError) return error.toResponse();
+	if (error instanceof PartialRenderError) {
+		return ctx.renderPartial(CommentsUnavailable, {}, { status: 500 });
+	}
+	return ctx.response.status(500).text('Internal Server Error');
+});
+```
+
+`applyPartial()` rejects a response without a 2xx status and leaves the target as it was. The rejection is a `PartialResponseError` with the `status` and, for any HTML response, the parsed `fragment`, so you decide whether to show it. The `fragment` can be a whole error page, so check what it holds. Inserting it yourself loads none of its stylesheets or scripts, so do not let an error fragment depend on its own. This example shows the element with `role="alert"`, which core's fragment has; give your own fragment the same role:
+
+```typescript
+import { applyPartial, PartialResponseError } from '@ecopages/core/client';
+
+try {
+	await applyPartial(target, await fetch('/comments'));
+} catch (error) {
+	const alert = error instanceof PartialResponseError && error.fragment?.querySelector('[role="alert"]');
+	if (!alert) throw error;
+	target.replaceChildren(alert);
+}
+```
+
 A JSON Endpoint can return the same partial as structured data.
 
 ```typescript

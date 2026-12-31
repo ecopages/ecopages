@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { getDocumentNonce } from './document-nonce.ts';
-import { applyPartial } from './apply-partial.ts';
+import { applyPartial, PartialResponseError } from './apply-partial.ts';
 import { registerIslandAdapter } from './island-lifecycle.ts';
 
 const cleanups: (() => void)[] = [];
@@ -117,4 +117,32 @@ it('parses declarative shadow roots and runs only marked inline hydration script
 	expect(document.body.dataset.foreignNonce).toBeUndefined();
 	expect(document.body.dataset.hydration).toBe('document-nonce');
 	delete document.body.dataset.hydration;
+});
+
+it('applyPartial rejects with the error fragment', async () => {
+	const target = document.createElement('main');
+	target.innerHTML = '<p>old</p>';
+	document.body.append(target);
+	const response = new Response('<div role="alert">boom</div>', {
+		status: 500,
+		headers: { 'Content-Type': 'text/html; charset=utf-8' },
+	});
+
+	const failure = await applyPartial(target, response).catch((error: unknown) => error);
+
+	expect(failure).toBeInstanceOf(PartialResponseError);
+	expect((failure as PartialResponseError).status).toBe(500);
+	expect((failure as PartialResponseError).fragment?.querySelector('[role="alert"]')?.textContent).toBe('boom');
+	expect(target.innerHTML).toBe('<p>old</p>');
+});
+
+it('rejects an error response that is not HTML without a fragment', async () => {
+	const target = document.createElement('main');
+	document.body.append(target);
+
+	const failure = await applyPartial(target, Response.json({ error: 'Not Found' }, { status: 404 })).catch(
+		(error: unknown) => error,
+	);
+
+	expect(failure).toMatchObject({ name: 'PartialResponseError', status: 404, fragment: undefined });
 });

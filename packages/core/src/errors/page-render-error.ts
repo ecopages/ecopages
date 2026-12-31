@@ -12,6 +12,13 @@ export class PageRenderError extends Error {
 }
 
 /**
+ * A view that failed to render as a partial. The API pipeline answers it with an error fragment, not the 500 page.
+ */
+export class PartialRenderError extends PageRenderError {
+	override name = 'PartialRenderError';
+}
+
+/**
  * What a failed render throws: `cause` itself when it answers the request, otherwise a {@link PageRenderError}.
  *
  * @remarks
@@ -19,7 +26,20 @@ export class PageRenderError extends Error {
  * redirect, is the answer.
  */
 export function toPageRenderError(cause: unknown): PageRenderError | HttpError | Response {
-	if (cause instanceof PageRenderError || cause instanceof HttpError || cause instanceof Response) return cause;
+	return wrapRenderFailure(cause, PageRenderError, 'page');
+}
+
+/** {@link toPageRenderError} for a partial render: the failure it wraps is a {@link PartialRenderError}. */
+export function toPartialRenderError(cause: unknown): PartialRenderError | HttpError | Response {
+	return wrapRenderFailure(cause, PartialRenderError, 'partial');
+}
+
+function wrapRenderFailure<T extends PageRenderError>(
+	cause: unknown,
+	Failure: new (message: string, options: ErrorOptions) => T,
+	subject: string,
+): T | HttpError | Response {
+	if (cause instanceof Failure || cause instanceof HttpError || cause instanceof Response) return cause;
 	const reason = cause instanceof Error ? `: ${cause.message}` : '';
-	return new PageRenderError(`Error rendering page${reason}`, { cause });
+	return new Failure(`Error rendering ${subject}${reason}`, { cause });
 }

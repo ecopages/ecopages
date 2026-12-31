@@ -21,5 +21,5 @@ export function getLazyTriggerKey(lazy: DependencyLazyTrigger): string {
 		return `on:visible:${value === true ? 'true' : value}`;
 	}
 
-	return JSON.stringify(lazy);
+	throw new Error(`Unknown lazy trigger kind: ${JSON.stringify(lazy)}`);
 }

@@ -18,7 +18,7 @@ function readRule(rule: LazyTriggerRule): GlobalInjectorRule & { lazy: Dependenc
 	}
 
 	const { value, scripts } = rule['on:visible'];
-	return { lazy: { 'on:visible': value ?? true }, ...(value ? { value } : {}), scripts };
+	return { lazy: { 'on:visible': value ?? true }, value, scripts };
 }
 
 /**
@@ -38,10 +38,7 @@ function buildGlobalInjectorMap(triggers: ResolvedLazyTrigger[]): GlobalInjector
 		for (const rule of rules) {
 			const { lazy, value, scripts } = readRule(rule);
 			const key = getLazyTriggerKey(lazy);
-			entry[key] = {
-				...(value !== undefined ? { value } : {}),
-				scripts: Array.from(new Set([...(entry[key]?.scripts ?? []), ...scripts])),
-			};
+			entry[key] = { value, scripts: Array.from(new Set([...(entry[key]?.scripts ?? []), ...scripts])) };
 		}
 
 		if (Object.keys(entry).length > 0) {

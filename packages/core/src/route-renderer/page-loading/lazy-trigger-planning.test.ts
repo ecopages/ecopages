@@ -6,7 +6,7 @@ const config = { identity: { id: 'cards', file: 'src/cards.tsx', integration: 'r
 const triggerId = (groups: ResolvedLazyGroup[]) => buildResolvedLazyTriggers(config, groups)[0]?.triggerId;
 
 describe('buildResolvedLazyTriggers', () => {
-	test('gives components of one file that load a script on different triggers their own ids', () => {
+	test('two Components in one file keep their own triggers', () => {
 		const visible = triggerId([{ lazy: { 'on:visible': true }, scripts: ['/card.js'] }]);
 		const clicked = triggerId([{ lazy: { 'on:interaction': 'click' }, scripts: ['/card.js'] }]);
 

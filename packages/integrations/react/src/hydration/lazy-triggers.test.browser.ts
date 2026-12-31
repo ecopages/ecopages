@@ -7,7 +7,7 @@ import { liftLazyTriggers } from './browser/lazy-triggers.ts';
 import { clearPageState, setPageState } from './browser/page-runtime.ts';
 
 const SCRIPT = `data:text/javascript,${encodeURIComponent('document.documentElement.dataset.lazyScript = "loaded"')}`;
-const MAP = JSON.stringify({ t: { 'on:interaction': { value: 'click', scripts: [SCRIPT] } } });
+const MAP = JSON.stringify({ t: { 'on:interaction:click': { value: 'click', scripts: [SCRIPT] } } });
 const map = `<script type="ecopages/global-injector-map">${MAP}</script>`;
 
 let root: Root | undefined;

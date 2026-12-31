@@ -29,7 +29,7 @@ describe('buildGlobalInjectorMapScript', () => {
 		});
 	});
 
-	test('keeps two interaction triggers of one component apart', () => {
+	test('two interaction triggers of one Component both load their scripts', () => {
 		const payload = buildGlobalInjectorMapScript([
 			{
 				triggerId: 'eco-trigger-one',
@@ -44,6 +44,25 @@ describe('buildGlobalInjectorMapScript', () => {
 			'eco-trigger-one': {
 				'on:interaction:click': { value: 'click', scripts: ['/a.js'] },
 				'on:interaction:mouseenter': { value: 'mouseenter', scripts: ['/b.js'] },
+			},
+		});
+	});
+
+	test('keeps two visibility margins apart', () => {
+		const payload = buildGlobalInjectorMapScript([
+			{
+				triggerId: 'eco-trigger-one',
+				rules: [
+					{ 'on:visible': { value: '100px', scripts: ['/a.js'] } },
+					{ 'on:visible': { value: '200px', scripts: ['/b.js'] } },
+				],
+			},
+		]);
+
+		expect(JSON.parse(payload)).toEqual({
+			'eco-trigger-one': {
+				'on:visible:100px': { value: '100px', scripts: ['/a.js'] },
+				'on:visible:200px': { value: '200px', scripts: ['/b.js'] },
 			},
 		});
 	});

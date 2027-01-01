@@ -36,7 +36,7 @@ flowchart TD
   B --> H["Reconcile the Page head with the shell"]
 ```
 
-1. **Compile.** The module loader asks the owning Integration for `compilePageModule()`. `HtmlPagesPlugin` compiles any `.html` file under the app root or in a named package: the `html.html` shell as the shell, every other one as a Page. Its scripts and stylesheets must be under `src`, and the server graph rejects an imported view of a package.
+1. **Compile.** The module loader asks the owning Integration for `compilePageModule()`. `HtmlPagesPlugin` compiles any `.html` file under the app root or in a named package: the `html.html` shell as the shell, every other one as a Page. Its scripts and stylesheets must be under `src`, and an `.html` view cannot come from a package: `recordEntryGraphView()` in `build/rolldown/server-graph-plugins.ts` fails the build, installed or linked.
 2. **Record.** `ecopages build` writes the compiled Page as JSON with `serializeCompiledPageModule()` and lists it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). The shell is recorded the same way.
 3. **Revive.** `ecopages start` restores the record with `reviveCompiledPageModule()` and never compiles.
 4. **Render.** `HtmlPageRenderer` writes the assets in place, renders the body in the shell and reconciles the head.

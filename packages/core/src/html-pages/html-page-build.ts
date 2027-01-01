@@ -103,7 +103,7 @@ function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTe
  */
 export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: string): EcoPageFile {
 	const { sourceKeys } = requireAppRuntime(appConfig);
-	const file = sourceKeys.fromRoot(filePath);
+	const file = sourceKeys.toRootSpelledPath(filePath);
 	const source = fileSystem.readFileSync(file);
 	const sourceHash = BigInt(`0x${contentHash(source, 16)}`).toString(36);
 	const warningState = requireAppRuntime(appConfig).htmlPageWarnings;

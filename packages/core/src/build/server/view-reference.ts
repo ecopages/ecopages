@@ -39,9 +39,10 @@ const ECO_CONFIG_BASENAME = /^eco\.config(?:\.[cm]?[jt]sx?)?$/;
  * True when rewriting this file into a view reference would replace the server entry or the app config.
  *
  * @remarks
- * Where the view lives does not matter: a view of a linked workspace package or of a package installed in
- * `node_modules` is a View Reference named by its package key, as a view under the app root is named by its path
- * there, so a package view renders the same way in development and from a build. A package the server graph keeps
+ * Where the view lives does not matter here: an `eco.page` view of a linked workspace package or of a package
+ * installed in `node_modules` is a View Reference named by its package key, as a view under the app root is named by
+ * its path there, so it renders the same way in development and from a build. An `.html` or `.mdx` view of a package
+ * is not supported: the server graph rejects it (`createViewReferencePlugin`). A package the server graph keeps
  * external is never compiled, so its files never reach this check.
  */
 export function isExemptFromViewReference(filePath: string, options: { entryPath?: string } = {}): boolean {

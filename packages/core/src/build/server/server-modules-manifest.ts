@@ -186,13 +186,20 @@ export function getServerGraphViewPaths(appConfig: EcoPagesAppConfig): string[] 
 /**
  * Absolute paths of the `.html` files the production server modules hold: every HTML file production can load.
  *
- * @throws When there is no map, so a build never takes a missing one for an app without HTML files.
+ * @throws When there is no map, so a build never takes a missing one for an app without HTML files, or when it names a
+ * file of a package this process has not compiled, whose folder only the build that wrote the map knows.
  */
 export function getServerModuleHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
 	const { sourceKeys } = requireAppRuntime(appConfig);
 	return Object.keys(requireProductionServerModules(appConfig).modules)
 		.filter((key) => key.endsWith('.html'))
-		.map((key) => sourceKeys.resolve(key));
+		.map((key) => {
+			const file = sourceKeys.locate(key);
+			if (file !== undefined) return file;
+			throw new Error(
+				`The server-modules map names ${key}, a file of a package this process has not compiled. The browser build takes the map of its own build: run \`ecopages build\` again.`,
+			);
+		});
 }
 
 /** Components reachable from `app.ts` or Endpoints, by absolute path and export name. */

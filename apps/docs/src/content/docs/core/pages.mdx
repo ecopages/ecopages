@@ -131,7 +131,7 @@ See [Components](/docs/core/components) for more patterns.
 
 A plain `.html` file under `src/pages` is an HTML Page. It needs no Integration, plugin, or config field: `src/pages/about.html` becomes `/about/` ([Page URLs](/docs/core/routing#page-urls)), rendered inside your HTML template with the app's default Cache Strategy (`'static'` unless `cache.defaultStrategy` says otherwise).
 
-An `.html` file anywhere else in the app is a view: import it in `app.ts`, an Endpoint or a module only they import, and pass it to `app.static()`, `ctx.render()` or `ctx.renderPartial()`. Its assets are processed as those of an HTML Page, so the files it loads must be under `src`.
+An `.html` file anywhere else in the app is a view: import it in `app.ts`, an Endpoint or a module only they import, and pass it to `app.static()`, `ctx.render()` or `ctx.renderPartial()`. Its assets are processed as those of an HTML Page: the view can be anywhere in the app, but the scripts and stylesheets it loads must be under `src`.
 
 An HTML Page has no props, template expressions, Layout, data hooks, or hydration. Use an `eco.page()` Page when a route needs any of those.
 

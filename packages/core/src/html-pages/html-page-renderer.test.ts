@@ -20,7 +20,7 @@ import {
 } from './html-page-module.ts';
 import { loadHtmlPageModule } from './html-page-build.ts';
 import { HtmlPageRenderer } from './html-page-renderer.ts';
-import { findHtmlFilesLoading } from './html-page-module-scripts.ts';
+import { collectHtmlPageModuleScriptBuildInputs, findHtmlFilesLoading } from './html-page-module-scripts.ts';
 import { restorePrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 
@@ -688,6 +688,17 @@ describe('HtmlPageRenderer', () => {
 			const [url] = scriptUrls(await render(view));
 
 			expect(readOutput(url!)).toContain('console.log(2)');
+		});
+
+		it('lists no HTML file when another Integration owns .html', async () => {
+			write('src/pages/counter.ts', 'console.log(1);');
+			const page = write('src/pages/index.html', '<script type="module" src="./counter.ts"></script>');
+			await setup();
+			expect(collectHtmlPageModuleScriptBuildInputs(appConfig).htmlFiles).toEqual([page]);
+
+			Object.assign(appConfig, { integrations: [{ name: 'own-html', extensions: ['.html'] }] });
+
+			expect(collectHtmlPageModuleScriptBuildInputs(appConfig).htmlFiles).toEqual([]);
 		});
 
 		it('renders a Page while another Page does not compile', async () => {

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { getCompiledHtmlTemplate } from './html-page-module.ts';
@@ -40,6 +40,19 @@ describe('HtmlPagesPlugin', () => {
 		expect(await kindOf('src/pages/blog/post.html')).toBe('page');
 		expect(await kindOf('src/views/notes.html')).toBe('page');
 		expect(await kindOf('src/includes/html.html')).toBe('shell');
+	});
+
+	it('fails to compile a view outside the app root, whose assets cannot be under the source directory', () => {
+		const outside = path.fromNative(mkdtempSync(path.join(tmpdir(), 'eco-html-outside-')));
+		onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+		const plugin = new HtmlPagesPlugin();
+		const bare = path.join(outside, 'bare.html');
+		const scripted = path.join(outside, 'scripted.html');
+		writeFileSync(bare, '<main>x</main>');
+		writeFileSync(scripted, '<script type="module" src="./notes.ts"></script>');
+
+		expect(() => plugin.compilePageModule(bare, appConfig)).toThrow('is outside the app root');
+		expect(() => plugin.compilePageModule(scripted, appConfig)).toThrow('outside the source directory');
 	});
 
 	it('round-trips a compiled Page through serialize and revive without compiling again', async () => {

@@ -18,7 +18,14 @@ export type ModuleScriptScan = { files: string[]; stylesheetImport?: StylesheetI
 export type HtmlPageModuleScriptState = {
 	build: ModuleScriptBuild | null;
 	scans: Map<string, ModuleScriptScan>;
-	/** The HTML files this runtime compiled, among them the views outside the pages directory. */
+	/**
+	 * The HTML files this runtime compiled, among them the views outside the pages directory.
+	 *
+	 * @remarks
+	 * Append-only: a view whose import was removed stays in the module script build until the process ends. The dev
+	 * server graph cannot replace it, since `.html` views compile outside that graph, and it keeps the views of
+	 * `app.ts`'s graph as it was at start, not those a later Endpoint build imports. A deleted file is left out.
+	 */
 	compiledFiles: Set<string>;
 };
 

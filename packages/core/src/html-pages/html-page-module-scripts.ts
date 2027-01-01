@@ -19,7 +19,8 @@ import {
 import { BrowserBundleService } from '../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { isPrivatePath } from '../utils/file-roles.ts';
-import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
+import { findIntegrationForFile } from '../plugins/find-integration-for-file.ts';
+import { HTML_PAGES_INTEGRATION_NAME } from './html-page-module.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { compileHtmlPage, compileHtmlShell, type HtmlAssetDeclaration } from './html-page-template.ts';
 import {
@@ -282,18 +283,19 @@ export function scanModuleScript(
 }
 
 /**
- * The HTML files the app loads: the Html shell, the HTML Pages and the `.html` views its server code imports,
- * wherever they are.
+ * The HTML files HTML Pages owns that the app loads: the Html shell, the Pages and the `.html` views its server code
+ * imports, wherever they are.
  *
  * @remarks
- * A production build names them in its server-modules map, written before the browser build, and production can
- * import no other file. Development has no such map, so there a view joins when it is compiled, which happens before
- * it renders; the pages directory is listed too, so a Page keeps its script URLs before its first request. The shell
- * comes first and the rest are sorted, so the order does not depend on which file was requested first.
+ * `ecopages build` compiles every `.html` module in the process that then builds the browser client, and development
+ * compiles a view before it renders, so the compiled files name the views in both. The pages directory is listed too,
+ * so a Page keeps its script URLs before its first request. Another Integration may own `.html` files, which are left
+ * to it. The shell comes first and the rest are sorted, so the order does not depend on which file was requested
+ * first.
  */
 function listHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
 	const { pagesDir, htmlTemplatePath } = appConfig.absolutePaths;
-	const { sourceKeys, htmlPageModuleScripts } = requireAppRuntime(appConfig);
+	const { compiledFiles } = requireAppRuntime(appConfig).htmlPageModuleScripts;
 	const pages = fileSystem.exists(pagesDir)
 		? fileSystem
 				.readdir(pagesDir, { recursive: true })
@@ -301,14 +303,12 @@ function listHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
 				.filter((name) => name.endsWith('.html') && !isPrivatePath(name))
 				.map((name) => path.join(pagesDir, name))
 		: [];
-	const built = isProductionRuntime()
-		? Object.keys(loadProductionServerModules(appConfig)?.modules ?? {})
-				.filter((key) => key.endsWith('.html'))
-				.map((key) => sourceKeys.resolve(key))
-		: [];
-	const loaded = [...pages, ...built, ...htmlPageModuleScripts.compiledFiles].sort();
 	const shell = htmlTemplatePath?.endsWith('.html') ? [htmlTemplatePath] : [];
-	return [...new Set([...shell, ...loaded])].filter((file) => fileSystem.exists(file));
+	return [...new Set([...shell, ...[...pages, ...compiledFiles].sort()])].filter(
+		(file) =>
+			findIntegrationForFile(appConfig.integrations, file)?.name === HTML_PAGES_INTEGRATION_NAME &&
+			fileSystem.exists(file),
+	);
 }
 
 function fingerprint(files: string[], rootDir: string): string {

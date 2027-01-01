@@ -129,13 +129,13 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 			assertClassicScriptFile(file, asset.reference, asset.filepath);
 		}
 	}
-	requireAppRuntime(appConfig).htmlPageModuleScripts.compiledFiles.add(file);
 	const key = sourceKeys.key(file);
 	const identity: ComponentIdentity = {
 		id: BigInt(`0x${contentHash(key, 16)}`).toString(36),
 		file: key,
 		integration: HTML_PAGES_INTEGRATION_NAME,
 	};
+	requireAppRuntime(appConfig).htmlPageModuleScripts.compiledFiles.add(file);
 	return assembleHtmlPageFile(template, identity);
 }
 

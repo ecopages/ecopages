@@ -66,7 +66,12 @@ import {
 	type ReactForeignSubtreeResolutionContext,
 } from './component-ssr.ts';
 import { BundleError, ReactRenderError } from './errors.ts';
-import { renderReactHtml, resolveReactRuntimeModules, type ReactRuntimeModules } from './react-runtime.ts';
+import {
+	renderReactHtml,
+	resolveReactRuntimeModules,
+	type ReactRuntimeModules,
+	type RenderReactHtmlOptions,
+} from './react-runtime.ts';
 import { streamReactHtml } from './react-stream.ts';
 import { assertDocumentIsRoot, assertNoSuspenseRoot } from './trigger-root-checks.ts';
 import { serializePageRootId } from '../hydration/page-root-id.ts';
@@ -83,6 +88,31 @@ import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger, warnLostPr
 
 /** Whether the React Page being rendered has `stream: true`, for the Layouts and Html template rendered with it. */
 const streamedPage = new AsyncLocalStorage<boolean>();
+
+/** Whether the browser hydrates the Island Host with these attributes, at once or by its trigger. */
+function loadsIslandModule(attributes: Record<string, string> | undefined): boolean {
+	return Boolean(attributes?.[ISLAND_MODULE_ATTRIBUTE] ?? attributes?.[LATE_ISLAND_MODULE_ATTRIBUTE]);
+}
+
+type BoundaryListener = NonNullable<RenderReactHtmlOptions['onError']>;
+
+/** Reports the failed boundaries of one tree to core. */
+function reportTo(delivery: RenderDelivery, retriesInBrowser: boolean): BoundaryListener {
+	return (error, isLogged) => delivery.onError(error, { retriesInBrowser, isLogged });
+}
+
+/** Holds the boundary failures of one tree until its render shows whether the browser hydrates it, and so retries them. */
+function holdBoundaryFailures(delivery: RenderDelivery | undefined) {
+	const failures: [error: unknown, isLogged: boolean][] = [];
+	const onError: BoundaryListener = (error, isLogged) => void failures.push([error, isLogged]);
+	return {
+		onError: delivery && onError,
+		report(retriesInBrowser: boolean): void {
+			if (!delivery) return;
+			for (const failure of failures) reportTo(delivery, retriesInBrowser)(...failure);
+		},
+	};
+}
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -291,12 +321,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		tree: EcoComponent | 'queued children',
 		delivery: RenderDelivery | undefined,
 		identifierPrefix: string | undefined,
+		onError: RenderReactHtmlOptions['onError'],
 	): Promise<string> {
 		return renderReactHtml(this.getReactRuntimeModules(), element, {
 			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
 			nonce: delivery?.nonce,
 			identifierPrefix,
 			delivery,
+			onError,
 		});
 	}
 
@@ -340,7 +372,13 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		runtimeContext.renderedChildrenCount = (runtimeContext.renderedChildrenCount ?? 0) + 1;
 		const { delivery, renderedChildrenCount } = runtimeContext;
 		const identifierPrefix = delivery && `${delivery.renderId}_c_${renderedChildrenCount}`;
-		const html = await this.renderReactTree(element, 'queued children', delivery, identifierPrefix);
+		const html = await this.renderReactTree(
+			element,
+			'queued children',
+			delivery,
+			identifierPrefix,
+			delivery && reportTo(delivery, false),
+		);
 
 		return await resolveTokens(mark(restoreRuntimeChildHtml(html, runtimeContext)));
 	}
@@ -435,7 +473,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			renderId: delivery.renderId,
 			nonce: delivery.nonce,
 			signal: delivery.signal,
-			onError: (error, isLogged) => delivery.onError(error, { retriesInBrowser: isHydratingPage, isLogged }),
+			onError: reportTo(delivery, isHydratingPage),
 			isDocument: input.documentPart === 'html',
 		});
 		this.assertLeavesDocumentToHtml(shell, input);
@@ -490,26 +528,42 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const hasResolvedChildHtml = input.children !== undefined;
 		const { react } = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react });
-		const identifierPrefix =
-			componentInstanceId ?? (input.documentPart === 'page' ? undefined : input.delivery?.renderId);
-		const rendered = await this.renderReactTree(element, input.component, input.delivery, identifierPrefix);
-		this.assertLeavesDocumentToHtml(rendered, input);
-		this.assertTriggersHaveRoots(rendered, input);
-		let html = restoreChildren(rendered);
-		const componentFile = getComponentIdentity(componentConfig)?.file;
-		const isIslandRoot =
-			Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
-			this.rendersSingleRoot(html, runtimeContext);
-		html = placeLazyTriggers(
-			await this.resolveReactQueuedForeignSubtreeHtml(
-				html,
-				runtimeContext,
-				isIslandRoot || (!componentInstanceId && input.hydrates === true),
-			),
-		);
+		const { delivery } = input;
+		const failures = holdBoundaryFailures(delivery);
+		let retriesInBrowser = input.documentPart === 'page' && input.hydrates === true;
 
-		const result = { html, integrationName: this.name };
-		return { ...result, ...(await this.wrapIslandHost(input, result, isIslandRoot)) };
+		try {
+			const identifierPrefix =
+				componentInstanceId ?? (input.documentPart === 'page' ? undefined : delivery?.renderId);
+			const rendered = await this.renderReactTree(
+				element,
+				input.component,
+				delivery,
+				identifierPrefix,
+				failures.onError,
+			);
+			this.assertLeavesDocumentToHtml(rendered, input);
+			this.assertTriggersHaveRoots(rendered, input);
+			let html = restoreChildren(rendered);
+			const componentFile = getComponentIdentity(componentConfig)?.file;
+			const isIslandRoot =
+				Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
+				this.rendersSingleRoot(html, runtimeContext);
+			html = placeLazyTriggers(
+				await this.resolveReactQueuedForeignSubtreeHtml(
+					html,
+					runtimeContext,
+					isIslandRoot || (!componentInstanceId && input.hydrates === true),
+				),
+			);
+
+			const result = { html, integrationName: this.name };
+			const host = await this.wrapIslandHost(input, result, isIslandRoot);
+			retriesInBrowser ||= loadsIslandModule(host?.rootAttributes);
+			return { ...result, ...host };
+		} finally {
+			failures.report(retriesInBrowser);
+		}
 	}
 
 	/** The Island Host around the HTML of `input`, or `undefined` when the Component is no Island here. */

@@ -31,6 +31,13 @@ export type RenderReactHtmlOptions = {
 	 * same prefix.
 	 */
 	identifierPrefix?: string;
+	/**
+	 * Receives the error of each boundary that shows its fallback. Missing when there is no delivery to report to, and
+	 * the render logs them itself.
+	 *
+	 * @param isLogged - Whether a server component threw it, whose own render logged it.
+	 */
+	onError?: (error: unknown, isLogged: boolean) => void;
 };
 
 export type ReactRuntimeModules = {
@@ -109,14 +116,14 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  * Renders a React tree to complete HTML, waiting for every Suspense boundary to resolve.
  *
  * @remarks
- * - An error inside a Suspense boundary serves that boundary's fallback for the browser to retry, and is logged with
- *   `console.error` when the render ends. An AbortError is ignored only after this render's timeout has fired, so an
- *   aborted fetch still logs. Abort from the render timeout is the warning below, not a logged error.
+ * - An error inside a Suspense boundary serves that boundary's fallback, and goes to `onError` when the render ends.
+ *   Without `onError` it is logged with `console.error`, unless a server component threw it, whose own render logged
+ *   it. An AbortError is a failure like any other until this render's timeout has fired.
+ * - Boundaries that the abort left unfinished go to `onError` as one failure, the reason of the abort.
  * - A redirect or a 404 thrown inside a boundary, also by a server component, answers nothing: a boundary is for what
- *   the Page can do without. It gives a warning in place of the error, as core does for a streamed Page.
+ *   the Page can do without. Without `onError` it gives a warning in place of the error.
  * - An error outside every boundary rejects the render as it was thrown, also by a server component, and its log is the
- *   caller's. What else was thrown is logged then only when it is a failure, and no redirect or 404.
- * - An error of a server component is not logged here, since its own render did.
+ *   caller's. What else was thrown is reported then only when it is a failure, and no redirect or 404.
  * - An unbounded `progressiveChunkSize` keeps resolved boundaries inline. With the default,
  *   React moves a large boundary after its fallback and reveals it with an inline script.
  *   React still moves a boundary with an eager image inside a `ViewTransition` and, in 19.2 only, one with a
@@ -149,7 +156,8 @@ export async function renderReactHtml(
 	const { clientSignal } = options.delivery ?? {};
 	const { signal, stop } = followRenderSignal(options.delivery);
 	let stopListening = () => {};
-	const failures: unknown[] = [];
+	const failures: BoundaryFailure[] = [];
+	let leftUnfinished = false;
 
 	try {
 		const { prelude } = await runWithRenderSignal(signal, () => {
@@ -161,10 +169,11 @@ export async function renderReactHtml(
 				signal: rendering.signal,
 				onError(error) {
 					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
+						leftUnfinished = true;
 						return;
 					}
 					const thrown = getThrownError(signal, error);
-					if (thrown === error || !shouldLogPageFailure(thrown)) failures.push(thrown);
+					failures.push({ error: thrown, isLogged: thrown !== error && shouldLogPageFailure(thrown) });
 				},
 			});
 		});
@@ -182,17 +191,33 @@ export async function renderReactHtml(
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
-		logErrors(failures.filter(shouldLogPageFailure));
-		if (!failures.every(shouldLogPageFailure)) warnUnansweredThrow(options.label);
+		if (leftUnfinished) options.onError?.(signal.reason, false);
+		reportFailures(failures, options);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} catch (error) {
 		const thrown = getThrownError(signal, error);
-		logErrors(failures.filter((failure) => failure !== thrown && shouldLogPageFailure(failure)));
+		reportFailures(
+			failures.filter((failure) => failure.error !== thrown && shouldLogPageFailure(failure.error)),
+			options,
+		);
 		throw thrown;
 	} finally {
 		stop();
 		stopListening();
 	}
+}
+
+type BoundaryFailure = { error: unknown; isLogged: boolean };
+
+function reportFailures(failures: readonly BoundaryFailure[], { onError, label }: RenderReactHtmlOptions): void {
+	if (onError) {
+		for (const { error, isLogged } of failures) onError(error, isLogged);
+		return;
+	}
+	for (const { error, isLogged } of failures) {
+		if (!isLogged && shouldLogPageFailure(error)) console.error(error);
+	}
+	if (!failures.every(({ error }) => shouldLogPageFailure(error))) warnUnansweredThrow(label);
 }
 
 /** Names no redirect target, whose query can hold a token. */
@@ -201,10 +226,6 @@ function warnUnansweredThrow(label: string): void {
 		`A component of ${label} threw a redirect or an HttpError inside a <Suspense> boundary, which does not answer the request: the boundary shows its fallback and the status stays 200. Throw it outside the boundary.`,
 	);
 }
-
-const logErrors = (errors: readonly unknown[]): void => {
-	for (const error of errors) console.error(error);
-};
 
 function renderFallbackHtml(
 	runtime: ReactRuntimeModules,

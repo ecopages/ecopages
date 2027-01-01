@@ -404,6 +404,10 @@ describe('what a Page throws', () => {
 			const { frames } = await renderStreamed(page);
 			for await (const _frame of frames);
 			expect(onError).toHaveBeenCalledExactlyOnceWith(thrown, level === 'error');
+
+			onError.mockClear();
+			await renderReactHtml(runtime, page, { label: 'Page', onError });
+			expect(onError).toHaveBeenCalledExactlyOnceWith(thrown, level === 'error');
 		}
 	});
 

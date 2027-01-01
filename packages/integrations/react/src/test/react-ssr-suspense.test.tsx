@@ -573,11 +573,13 @@ describe('React server rendering waits for Suspense', () => {
 			),
 		});
 		const renderer = await createRenderer();
+		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(undefined);
+		const delivery = { renderId: 'eco-1', streams: false, onError: vi.fn(), ...limitedTo(50) };
 		const input = {
 			component: asEcoComponent(Island),
 			props: {},
 			integrationContext: { componentInstanceId: 'island-timed-out' },
-			delivery: { renderId: 'eco-1', streams: false, onError: vi.fn(), ...limitedTo(50) },
+			delivery,
 		};
 
 		const { value: result } = await runWithComponentRenderContext({ currentIntegration: 'kitajs' }, async () =>
@@ -587,6 +589,68 @@ describe('React server rendering waits for Suspense', () => {
 		expect(result.html).toContain(FALLBACK);
 		expect(result.html).not.toContain('<script');
 		expect(result.rootAttributes).toBeDefined();
+		expect(delivery.onError).toHaveBeenCalledExactlyOnceWith(delivery.signal.reason, {
+			retriesInBrowser: false,
+			isLogged: false,
+		});
+	});
+
+	it.each([
+		['hydrates', true, '/island.js', true],
+		['hydrates by its trigger', { 'on:idle': true }, '/island.js', true],
+		['stays server HTML', undefined, undefined, false],
+	] as const)('reports a failed boundary of an Island Host that %s', async (_name, island, moduleUrl, retries) => {
+		const failure = new Error('boom');
+		const LazyContent = lazyAfterTick(() => failure);
+		const Island = eco.component<Record<string, never>, JSX.Element>({
+			integration: 'react',
+			identity: { id: 'failing-island', file: 'components/failing-island.tsx', integration: 'react' },
+			island,
+			render: () => (
+				<section>
+					<Suspended>
+						<LazyContent />
+					</Suspended>
+				</section>
+			),
+		});
+		const renderer = await createRenderer();
+		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(moduleUrl);
+		const onError = vi.fn();
+
+		await runWithComponentRenderContext({ currentIntegration: 'kitajs' }, async () =>
+			renderer.renderComponent({
+				component: asEcoComponent(Island),
+				props: {},
+				integrationContext: { componentInstanceId: 'island-failing' },
+				hydrates: true,
+				delivery: { renderId: 'eco-1', streams: false, onError, ...limitedTo(60_000) },
+			}),
+		);
+
+		expect(onError).toHaveBeenCalledExactlyOnceWith(failure, { retriesInBrowser: retries, isLogged: false });
+	});
+
+	it('reports a timed-out boundary at the root of a tree once', async () => {
+		const runtime = resolveReactRuntimeModules(undefined);
+		const NeverContent = lazyNever();
+		const delivery = limitedTo(50);
+		const onError = vi.fn();
+
+		await renderReactHtml(
+			runtime,
+			<>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+			</>,
+			{ delivery, label: 'root boundaries', onError },
+		);
+
+		expect(onError).toHaveBeenCalledExactlyOnceWith(delivery.signal.reason, false);
 	});
 
 	it('serves the fallback of a timed-out boundary at the root of a tree', async () => {

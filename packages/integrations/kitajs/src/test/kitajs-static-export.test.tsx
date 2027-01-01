@@ -9,6 +9,7 @@ import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { StaticSiteGenerator } from '../../../../core/src/static-site-generator/static-site-generator.ts';
 import type { StaticGenerationRoute } from '../../../../core/src/router/server/route-registry.ts';
 import { KitaRenderer } from '../kitajs-renderer.ts';
+import { useEmptyServerModules } from '../../../../core/src/__fixtures__/runtime/empty-server-modules.ts';
 
 const availableParallelismMock = vi.hoisted(() => vi.fn(() => 3));
 const shouldBuildPagesUnifiedGraphMock = vi.hoisted(() => vi.fn(() => false));
@@ -131,6 +132,7 @@ describe('Kita static export', () => {
 			integrations: [integration],
 			globalScriptResolution: 'browser-build',
 		});
+		useEmptyServerModules(appConfig);
 		const routeRendererFactory = new RouteRendererFactory({
 			appConfig,
 		});

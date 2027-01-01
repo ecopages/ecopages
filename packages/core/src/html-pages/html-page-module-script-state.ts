@@ -19,12 +19,14 @@ export type HtmlPageModuleScriptState = {
 	build: ModuleScriptBuild | null;
 	scans: Map<string, ModuleScriptScan>;
 	/**
-	 * The HTML files this runtime compiled, among them the views outside the pages directory.
+	 * The HTML files this runtime compiled, which name the `.html` views in development. A production build reads
+	 * them from its server modules instead.
 	 *
 	 * @remarks
-	 * Append-only: a view whose import was removed stays in the module script build until the process ends. The dev
-	 * server graph cannot replace it, since `.html` views compile outside that graph, and it keeps the views of
-	 * `app.ts`'s graph as it was at start, not those a later Endpoint build imports. A deleted file is left out.
+	 * Append-only: a view whose import was removed stays in the module script build until the process ends. A deleted
+	 * file is left out. The module graph is the intended long-term source, but `.html` views compile outside the dev
+	 * server graph, on each load, so its rebuilds say nothing about which views are still imported, and it keeps the
+	 * views of `app.ts`'s graph as it was at start, not those a later Endpoint build imports.
 	 */
 	compiledFiles: Set<string>;
 };

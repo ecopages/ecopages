@@ -677,28 +677,46 @@ describe('HtmlPageRenderer', () => {
 			expect(readOutput(url!)).toContain('CREATED_LATER');
 		});
 
-		it('builds the script of a view outside the pages directory, loaded after a Page was built', async () => {
+		it.each(['src/views/notes.html', 'src/pages/_notes.html'])(
+			'builds the script of the view %s, loaded after a Page was built',
+			async (file) => {
+				write('src/pages/counter.ts', 'console.log(1);');
+				const page = write('src/pages/index.html', '<script type="module" src="./counter.ts"></script>');
+				write(path.join(path.dirname(file), 'notes.ts'), 'console.log(2);');
+				const view = write(file, '<script type="module" src="./notes.ts"></script>');
+				await setup();
+				await render(page);
+
+				const [url] = scriptUrls(await render(view));
+
+				expect(readOutput(url!)).toContain('console.log(2)');
+			},
+		);
+
+		it('keeps rendering a Page after a loaded view is broken or deleted', async () => {
 			write('src/pages/counter.ts', 'console.log(1);');
 			const page = write('src/pages/index.html', '<script type="module" src="./counter.ts"></script>');
 			write('src/views/notes.ts', 'console.log(2);');
 			const view = write('src/views/notes.html', '<script type="module" src="./notes.ts"></script>');
 			await setup();
-			await render(page);
+			await render(view);
 
-			const [url] = scriptUrls(await render(view));
+			write('src/views/notes.html', '<head></head><head></head>');
+			expect(scriptUrls(await render(page))).toHaveLength(1);
 
-			expect(readOutput(url!)).toContain('console.log(2)');
+			rmSync(view);
+			expect(scriptUrls(await render(page))).toHaveLength(1);
 		});
 
 		it('lists no HTML file when another Integration owns .html', async () => {
 			write('src/pages/counter.ts', 'console.log(1);');
 			const page = write('src/pages/index.html', '<script type="module" src="./counter.ts"></script>');
 			await setup();
-			expect(collectHtmlPageModuleScriptBuildInputs(appConfig).htmlFiles).toEqual([page]);
+			expect(collectHtmlPageModuleScriptBuildInputs(appConfig, []).htmlFiles).toEqual([page]);
 
 			Object.assign(appConfig, { integrations: [{ name: 'own-html', extensions: ['.html'] }] });
 
-			expect(collectHtmlPageModuleScriptBuildInputs(appConfig).htmlFiles).toEqual([]);
+			expect(collectHtmlPageModuleScriptBuildInputs(appConfig, []).htmlFiles).toEqual([]);
 		});
 
 		it('renders a Page while another Page does not compile', async () => {

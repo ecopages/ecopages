@@ -10,6 +10,7 @@ import { DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { useEmptyServerModules } from '../../../__fixtures__/runtime/empty-server-modules.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { DEV_CHANGE_META } from '../../../client/navigation-attributes.ts';
@@ -574,7 +575,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 		const ledger = app.appConfig.appRuntime!.processedAssets;
 		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
 		await prebuildProductionPageBrowserGraphs(
-			app.appConfig,
+			useEmptyServerModules(app.appConfig),
 			['dynamic', '404', 'broken'].map((file) => ({
 				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
 			})),

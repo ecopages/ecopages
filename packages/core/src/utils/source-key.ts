@@ -172,6 +172,20 @@ export class SourceKeys {
 		return key;
 	}
 
+	/**
+	 * `filePath`, spelled from {@link rootDir} when it names the root by its real path, and otherwise as given.
+	 *
+	 * @remarks
+	 * A bundler reports a file by its real path, while the app's folders are spelled from the configured root, which may
+	 * be a link. Only the root's spelling changes, so a link below the root stays the path its file is reached by.
+	 */
+	fromRoot(filePath: string): string {
+		const absolute = path.resolve(this.rootDir, filePath);
+		const realRoot = this.realRoot();
+		if (realRoot === this.rootDir || !isPathInside(absolute, realRoot)) return absolute;
+		return path.join(this.rootDir, path.relative(realRoot, absolute));
+	}
+
 	/** Whether `filePath` is a project path: inside the root and not under a `node_modules` folder. */
 	isProjectPath(filePath: string): boolean {
 		return toProjectPath(this.rootDir, path.resolve(this.rootDir, filePath)) !== undefined;

@@ -36,7 +36,7 @@ flowchart TD
   B --> H["Reconcile the Page head with the shell"]
 ```
 
-1. **Compile.** The module loader asks the owning Integration for `compilePageModule()`. `HtmlPagesPlugin` compiles any `.html` file it is asked for: the `html.html` shell as the shell, every other one as a Page.
+1. **Compile.** The module loader asks the owning Integration for `compilePageModule()`. `HtmlPagesPlugin` compiles any `.html` file under the app root or in a named package: the `html.html` shell as the shell, every other one as a Page. Its scripts and stylesheets must be under `src`, and the server graph rejects an imported view of a package.
 2. **Record.** `ecopages build` writes the compiled Page as JSON with `serializeCompiledPageModule()` and lists it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). The shell is recorded the same way.
 3. **Revive.** `ecopages start` restores the record with `reviveCompiledPageModule()` and never compiles.
 4. **Render.** `HtmlPageRenderer` writes the assets in place, renders the body in the shell and reconciles the head.
@@ -87,7 +87,7 @@ Without HMR, one build covers the module scripts of every HTML file the app load
 | Development without HMR | The build is reused while the HTML files, the scripts and their local modules keep their contents. An edit inside a package is not detected. |
 | Development with HMR | Each script goes through `FileScriptProcessor` and the HMR manager. |
 
-`listHtmlFiles()` names those files: the shell, the pages directory and the files this process compiled, of those `html-pages` owns. `ecopages build` compiles every `.html` module in the process that builds the browser client, so the list is complete there. Development compiles a view when it is first loaded. A new view therefore builds again, which can change the URLs of shared chunks, and a view stays listed until the process ends, also after its import is removed.
+`listHtmlFiles()` names those files, of those `html-pages` owns: the shell, the pages directory and the views. A production build takes the views from its server modules, which are all the files production can load, and fails when there are none to read. Development takes the files this process compiled. It compiles a view when it is first loaded, so a new view builds again, which can change the URLs of shared chunks, and a view stays listed until the process ends, also after its import is removed. A file reached by two paths, as through a link, is listed once, by its source key.
 
 An HTML file that does not compile is left out, so only its own render fails. A script that does not build fails every HTML Page with a module script, until a later render builds again.
 

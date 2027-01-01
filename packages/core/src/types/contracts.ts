@@ -1613,8 +1613,8 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
  */
 export interface ComponentRenderResult {
 	html: string;
-	canAttachAttributes: boolean;
 	integrationName: string;
+	/** Attributes core sets on the root element of `html`. It drops them when `html` has no single root element. */
 	rootAttributes?: Record<string, string>;
 }
 

@@ -82,7 +82,6 @@ declare module '@ecopages/jsx' {
 const UnlimitedRenderer = createIntegrationRenderer('unlimited', {
 	renderComponent: async ({ component, props }) => ({
 		html: await (component as unknown as (props: object) => Promise<string>)(props),
-		canAttachAttributes: true,
 		integrationName: 'unlimited',
 	}),
 });

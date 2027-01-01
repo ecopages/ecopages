@@ -22,7 +22,6 @@ async function render(view: () => JSX.Element): Promise<{ html: string; props: R
 			props.push(input.props);
 			return {
 				html: `<div class="box">${input.children ?? ''}</div>`,
-				canAttachAttributes: true,
 				integrationName: 'deferred',
 			};
 		},

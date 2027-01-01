@@ -234,7 +234,6 @@ describe('StringMarkupRenderer', () => {
 
 		expect(result).toEqual({
 			html: '<main>Foreign Subtree</main>',
-			canAttachAttributes: true,
 			integrationName: 'string',
 		});
 	});

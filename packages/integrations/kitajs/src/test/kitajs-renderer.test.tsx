@@ -44,7 +44,6 @@ class EcopagesJsxForeignRenderer extends IntegrationRenderer<MarkupNodeLike> {
 
 		return {
 			html: rendered.outerHTML,
-			canAttachAttributes: true,
 			integrationName: this.name,
 		};
 	}

@@ -49,7 +49,7 @@ import type { IntegrationRenderer } from '../integration-renderer.ts';
 import { createPageDependencyInstanceKey } from '../page-browser-graph/route-instance-key.ts';
 import { isDynamicPage } from '../../../eco/page-data-hooks.ts';
 import { getRouteDelivery } from '../streaming/route-delivery.ts';
-import { buildPreparedRenderOptions } from './route-prepared-options.builder.ts';
+import { buildPreparedRenderOptions, type PreparedRenderOptions } from './route-prepared-options.builder.ts';
 import { measureRouteRenderPhase } from '../../../diagnostics/request-pipeline-metrics.ts';
 import type { RequestPipelineMetricsState } from '../../../diagnostics/request-pipeline-metrics.ts';
 
@@ -359,7 +359,7 @@ export class RouteRenderOrchestrator {
 		routeOptions: InternalRouteRendererOptions,
 		renderer: RouteRenderHost<C>,
 		planned?: PlannedRoutePreparation,
-	): Promise<InternalIntegrationRendererRenderOptions<C>> {
+	): Promise<PreparedRenderOptions<C>> {
 		const resolvedInputs =
 			planned?.resolvedInputs ??
 			(await measureRouteRenderPhase(this.requestPipelineMetrics, 'resolve-route-inputs', () =>

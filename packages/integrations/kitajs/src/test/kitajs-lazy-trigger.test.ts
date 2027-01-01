@@ -25,7 +25,6 @@ async function render(output: () => string): Promise<string> {
 				createDeferredIntegrationPlugin({
 					renderComponent: async () => ({
 						html: '<eco-island style="display:contents"><b>x</b></eco-island>',
-						canAttachAttributes: true,
 						integrationName: 'deferred',
 					}),
 				}),

@@ -59,7 +59,6 @@ async function createRenderer(reactConfig?: ReactRendererConfig) {
 						const content = props.label === 'dropping' ? '' : (children ?? '');
 						return {
 							html: `<b>${props.label ?? ''}${content}</b>`,
-							canAttachAttributes: true,
 							integrationName: 'deferred',
 						};
 					},

@@ -115,7 +115,7 @@ sequenceDiagram
   K-->>X: serialized children, nested tokens resolved
   X->>R: renderComponentWithForeignChildren
   R-->>X: html and root attributes
-  X->>X: rewriteLeadingElement sets root attributes
+  X->>X: sets root attributes on a single root element
   X->>X: scan the placed markup the same way
   X-->>K: html with every token replaced
 ```
@@ -128,7 +128,7 @@ sequenceDiagram
 
 - One scan of the HTML for the Integration's token prefix.
 - A token's children render first, so nested tokens resolve before their parent. A cycle throws.
-- The owner's root attributes go on the leading element (`rewriteLeadingElement` reads only that start tag).
+- The owner's root attributes go on the subtree's root element, when its HTML has one ([The Island Host](/dev/islands-hydration#the-island-host)).
 - A `renderQueuedChildren` hook resolves tokens in the children it serializes, through its `resolveTokens` callback.
 - A `normalizeForeignChildProps` hook runs before queuing and may return a promise, which makes the Foreign Child async in the host's render. `awaitForeignChildren` is that hook for hosts whose markup can be a promise: Kita, Lit and standalone MDX.
 - The queue lives in one render pass of one renderer. Children of the same Integration never enter it, except a declared Island the Integration isolates (`isolatesIsland`, [declared Islands](/dev/islands-hydration#declared-islands)).

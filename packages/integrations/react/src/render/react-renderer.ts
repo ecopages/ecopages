@@ -35,7 +35,7 @@ import {
 } from '@ecopages/core/integration';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
-import { EARLY_CLICKS_ATTRIBUTE, placeLazyTriggers } from '@ecopages/core/internal/server';
+import { EARLY_CLICKS_ATTRIBUTE, hasSingleRootElement, placeLazyTriggers } from '@ecopages/core/internal/server';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,
@@ -43,7 +43,7 @@ import {
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
-import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts';
+import { rendersDocumentElement } from './html-boundary.ts';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -447,7 +447,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return {
 			shell: complete(shell),
 			frames: completeFrames(),
-			canAttachAttributes: this.rendersSingleRoot(shell, runtimeContext),
 			integrationName: this.name,
 		};
 	}
@@ -471,7 +470,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 		return {
 			html,
-			canAttachAttributes: true,
 			integrationName: this.name,
 		};
 	}
@@ -509,16 +507,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 				isIslandRoot || (!componentInstanceId && input.hydrates === true),
 			),
 		);
-		const canAttachAttributes = hasSingleRootElement(html);
 
-		const result = { html, canAttachAttributes, integrationName: this.name };
+		const result = { html, integrationName: this.name };
 		return { ...result, ...(await this.wrapIslandHost(input, result, isIslandRoot)) };
 	}
 
 	/** The Island Host around the HTML of `input`, or `undefined` when the Component is no Island here. */
 	private async wrapIslandHost(
 		{ component, props, children, integrationContext }: ComponentRenderInput,
-		{ html, canAttachAttributes }: Pick<ComponentRenderResult, 'html' | 'canAttachAttributes'>,
+		{ html }: Pick<ComponentRenderResult, 'html'>,
 		isRoot: boolean,
 	): Promise<Pick<ComponentRenderResult, 'html' | 'rootAttributes'> | undefined> {
 		const componentConfig = component.config;
@@ -528,7 +525,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		if (componentConfig?.island) {
 			assertIsland(componentConfig, props, { hasChildren: children !== undefined, isRoot });
 		}
-		if (!canAttachAttributes || !isRoot || !componentFile) {
+		if (!hasSingleRootElement(html) || !isRoot || !componentFile) {
 			assertSingleRootAroundIsland(component, integrationContext && this.islandsInPlace.get(integrationContext));
 			return undefined;
 		}

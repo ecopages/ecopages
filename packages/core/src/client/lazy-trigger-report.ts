@@ -1,7 +1,9 @@
+import { GLOBAL_INJECTOR_MAP_TYPE } from '../types/partial.ts';
+
 type TriggerMap = Record<string, Record<string, { scripts?: string[] }>>;
 
 function readTriggerMap(source: Document): TriggerMap {
-	const script = source.querySelector('script[type="ecopages/global-injector-map"]');
+	const script = source.querySelector(`script[type="${GLOBAL_INJECTOR_MAP_TYPE}"]`);
 	return JSON.parse(script?.textContent || '{}') as TriggerMap;
 }
 

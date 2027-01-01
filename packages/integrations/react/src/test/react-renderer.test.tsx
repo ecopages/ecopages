@@ -303,13 +303,18 @@ describe('ReactRenderer', () => {
 					<span>Two</span>
 				</>
 			)) as unknown as EcoComponent<object>;
+			Component.config = {
+				identity: { id: 'fragment', file: pageFilePath, integration: 'react' },
+			};
 
 			const result = await testRenderer.renderComponent({
 				component: Component,
 				props: {},
+				integrationContext: { componentInstanceId: 'fragment-1' },
 			});
 
-			expect(result.canAttachAttributes).toBe(false);
+			expect(result.rootAttributes).toBeUndefined();
+			expect(result.html).not.toContain('<eco-island');
 			expect(result.html).toContain('<span>One</span>');
 		});
 
@@ -379,7 +384,6 @@ describe('ReactRenderer', () => {
 				integrationContext: { componentInstanceId: 'island-1' },
 			});
 
-			expect(result.canAttachAttributes).toBe(true);
 			expect(result.html).toBe('<eco-island style="display:contents"><h3>Island</h3></eco-island>');
 			expect(result.html).not.toContain('<div');
 			expect(result.rootAttributes?.['data-eco-island']).toBe('');
@@ -443,7 +447,6 @@ describe('ReactRenderer', () => {
 				props: { title: 'Page child' },
 			});
 
-			expect(result.canAttachAttributes).toBe(true);
 			expect(result.rootAttributes).toBeUndefined();
 			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
@@ -508,7 +511,6 @@ describe('ReactRenderer', () => {
 			const deferredRenderComponent = vi.fn(
 				async (input: ComponentRenderInput): Promise<ComponentRenderResult> => ({
 					html: `<aside data-slot="true">${input.children ?? ''}<button data-testid="deferred-widget">Deferred widget</button></aside>`,
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 					rootAttributes: {
 						'data-eco-component-id':
@@ -575,7 +577,6 @@ describe('ReactRenderer', () => {
 			const deferredPlugin = createDeferredIntegrationPlugin({
 				renderComponent: async (): Promise<ComponentRenderResult> => ({
 					html: '<button>Foreign root</button>',
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 				}),
 			});
@@ -621,7 +622,6 @@ describe('ReactRenderer', () => {
 			const deferredPlugin = createDeferredIntegrationPlugin({
 				renderComponent: async (): Promise<ComponentRenderResult> => ({
 					html: '<button>Foreign</button>',
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 				}),
 			});
@@ -674,7 +674,6 @@ describe('ReactRenderer', () => {
 				extensions: ['.lit.tsx'],
 				renderComponent: async (): Promise<ComponentRenderResult> => ({
 					html: '<lit-counter count="1"><template shadowrootmode="open">1</template></lit-counter>',
-					canAttachAttributes: true,
 					integrationName: 'lit',
 				}),
 			});
@@ -723,7 +722,6 @@ describe('ReactRenderer', () => {
 				extensions: ['.lit.tsx'],
 				renderComponent: async (): Promise<ComponentRenderResult> => ({
 					html: '<tr><td>Row</td></tr>',
-					canAttachAttributes: true,
 					integrationName: 'lit',
 				}),
 			});
@@ -764,7 +762,6 @@ describe('ReactRenderer', () => {
 				extensions: ['.lit.tsx'],
 				renderComponent: async (): Promise<ComponentRenderResult> => ({
 					html: '<tr><td>Row</td></tr>',
-					canAttachAttributes: true,
 					integrationName: 'lit',
 				}),
 			});
@@ -831,7 +828,6 @@ describe('ReactRenderer', () => {
 					'data-eco-island': '',
 					'data-eco-island-integration': 'react',
 				},
-				canAttachAttributes: true,
 				integrationName: 'react',
 			});
 		});
@@ -844,14 +840,18 @@ describe('ReactRenderer', () => {
 					<span>Two</span>
 				</>
 			)) as unknown as EcoComponent<object>;
+			Component.config = {
+				identity: { id: 'fragment', file: pageFilePath, integration: 'react' },
+			};
 
 			const result = await testRenderer.renderComponentWithForeignChildren({
 				component: Component,
 				props: {},
+				integrationContext: { componentInstanceId: 'fragment-1' },
 			});
 
-			expect(result.canAttachAttributes).toBe(false);
 			expect(result.rootAttributes).toBeUndefined();
+			expect(result.html).not.toContain('<eco-island');
 			expect(result.integrationName).toBe('react');
 			expect(result.html).toContain('<span>One</span>');
 			expect(result.html).toContain('<span>Two</span>');

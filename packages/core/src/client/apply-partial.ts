@@ -1,4 +1,5 @@
 import {
+	GLOBAL_INJECTOR_MAP_TYPE,
 	PARTIAL_ASSETS_ATTRIBUTE,
 	PARTIAL_DEPENDENCIES_ATTRIBUTE,
 	PARTIAL_HYDRATION_ATTRIBUTE,
@@ -211,9 +212,9 @@ function installInlineStyles(styles: HTMLStyleElement[]): void {
 
 /** Keeps the fragment's lazy-trigger map in the head and has the injector read it. */
 function installTriggerMaps(scripts: HTMLScriptElement[]): void {
-	const installed = [...document.querySelectorAll('script[type="ecopages/global-injector-map"]')];
+	const installed = [...document.querySelectorAll(`script[type="${GLOBAL_INJECTOR_MAP_TYPE}"]`)];
 	for (const map of scripts) {
-		if (map.type !== 'ecopages/global-injector-map') continue;
+		if (map.type !== GLOBAL_INJECTOR_MAP_TYPE) continue;
 		if (installed.some((other) => other.textContent === map.textContent)) continue;
 		map.setAttribute(PARTIAL_MAP_ATTRIBUTE, '');
 		document.head.append(map);

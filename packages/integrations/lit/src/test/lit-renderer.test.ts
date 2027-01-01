@@ -69,6 +69,7 @@ describeRendererContract({
 	name: 'lit',
 	errorPrefix: 'Error rendering page',
 	viewFile: `${Config.rootDir}/pages/contract.lit.ts`,
+	stampsIslandHost: false,
 	...createStringMarkupContractFactories('lit'),
 	async createRenderer({ integrations, processDependencies }) {
 		const testRenderer = new TestLitRenderer({
@@ -268,7 +269,6 @@ describe('LitRenderer', () => {
 				extensions: ['.deferred.ts'],
 				renderComponent: async (input: ComponentRenderInput): Promise<ComponentRenderResult> => ({
 					html: '<button data-testid="deferred-island">Deferred island</button>',
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 					rootAttributes: buildIslandHostAttributes({
 						integrationName: 'deferred',

@@ -67,7 +67,6 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 
 				return {
 					html,
-					canAttachAttributes: true,
 					integrationName: LIT_PLUGIN_NAME,
 				};
 			},

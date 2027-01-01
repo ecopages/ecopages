@@ -144,7 +144,7 @@ export function createEcopagesJsxRendererHookFactory(
 					delivery ? renderWithinTimeLimit(view, delivery) : renderToStringAsync(view),
 				);
 
-				return { html, canAttachAttributes: true, integrationName: ECOPAGES_JSX_PLUGIN_NAME };
+				return { html, integrationName: ECOPAGES_JSX_PLUGIN_NAME };
 			},
 			streamComponent: async (input: ComponentRenderInput, delivery: RenderDelivery) => {
 				const { shell, chunks } = await renderView(input, (view) => {
@@ -162,7 +162,6 @@ export function createEcopagesJsxRendererHookFactory(
 				return {
 					shell: await shell,
 					frames: toLateFrames(chunks, delivery.nonce),
-					canAttachAttributes: true,
 					integrationName: ECOPAGES_JSX_PLUGIN_NAME,
 				};
 			},

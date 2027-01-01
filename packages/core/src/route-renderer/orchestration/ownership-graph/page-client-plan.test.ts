@@ -295,7 +295,7 @@ test('collectPageClientPlan marks a declared Island only the tree of the Page re
 	assert.deepEqual(entry, { component: island, file: '/app/island.tsx', integrationName: 'react' });
 });
 
-test('collectPageClientPlan does not treat a Layout of another Integration as an island', () => {
+test('A React Layout around a Kita Page is not an island', () => {
 	const layout = createComponent({ integration: 'react', file: '/app/layout.tsx' });
 	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx' });
 
@@ -325,4 +325,19 @@ test('collectPageClientPlan counts a declared Island inside a Layout of another 
 	);
 
 	assert.deepEqual(plan.islandEntries, [{ component: island, file: '/app/island.tsx', integrationName: 'react' }]);
+});
+
+test('collectPageClientPlan keeps the Island of a Layout that a Component in the Page tree also declares', () => {
+	const card = createComponent({ integration: 'react', file: '/app/card.tsx' });
+	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx', children: [card] });
+
+	const plan = collectPageClientPlan(
+		[
+			{ component: card, source: 'layout' },
+			{ component: page, source: 'page' },
+		],
+		'kitajs',
+	);
+
+	assert.deepEqual(plan.islandEntries, [{ component: card, file: '/app/card.tsx', integrationName: 'react' }]);
 });

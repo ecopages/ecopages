@@ -146,7 +146,7 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 	/**
 	 * @remarks
 	 * The Html template and a Layout render as document parts and never become Island Hosts. A Component that one of
-	 * them declares reaches the plan through its own edge.
+	 * them declares is judged by its own edge.
 	 */
 	const recordIsland = (input: {
 		component: EcoComponent;

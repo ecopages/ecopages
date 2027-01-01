@@ -212,33 +212,6 @@ describe('a streamed Page', () => {
 		expect(late).toMatch(/data-for="b-eco-[\w-]+-1"><other-owner><b>late<\/b><\/other-owner><\/template>/);
 	});
 
-	/**
-	 * @remarks
-	 * Only a document part streams, and core gives none an instance id, so no route can stamp a streamed render. The
-	 * test adds the id to reach the decision on the streamed path.
-	 */
-	it('does not stamp a streamed shell that is a lone Foreign Subtree token as an Island Host', async () => {
-		const app = createStreamingApp();
-		const renderer = app.renderer();
-		const renderComponent = renderer.renderComponent.bind(renderer);
-		const spy = vi.spyOn(renderer, 'renderComponent').mockImplementation((input) =>
-			renderComponent({
-				...input,
-				integrationContext: { ...input.integrationContext, componentInstanceId: 'page_n_1' },
-			}),
-		);
-		const Page = page(() => foreignChild({ label: 'only' }), {
-			dependencies: { components: [foreignChild], scripts: ['./report.script.ts'] },
-		});
-
-		await execute(Page, { app });
-
-		const render = await spy.mock.results[0]!.value;
-		expect(render).toHaveProperty('lateStream');
-		expect(render.html).toBe('<other-owner><b>only</b></other-owner>');
-		expect(render.rootAttributes).toBeUndefined();
-	});
-
 	it('gives every render its own id, safe in an attribute or a script', async () => {
 		const Page = page(({ boundary }) => boundary(() => 'page'), {
 			layout: layout('layout', ({ children, boundary }) => `${children}${boundary(() => 'layout')}`),

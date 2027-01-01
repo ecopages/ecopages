@@ -6,7 +6,6 @@ import {
 	finalizeIslandComponentRender,
 	stampIslandHost,
 } from './island-host.ts';
-import { createTriggerRoot, wrapMarkup } from '../eco/lazy-trigger-root.ts';
 
 describe('island host attributes', () => {
 	it('builds the island host marker contract', () => {
@@ -102,11 +101,5 @@ describe('stampIslandHost', () => {
 		expect(stamp('<div data-eco-island="" data-eco-component-id="inner"></div>')).not.toHaveProperty(
 			'rootAttributes',
 		);
-	});
-
-	it('reads the root as written, so a lazy trigger wrapper hides the Island Host in it', () => {
-		const wrapped = wrapMarkup('<div data-eco-island=""></div>', createTriggerRoot('eco-trigger-1', 'a.tsx'));
-
-		expect(stamp(wrapped)).toHaveProperty('rootAttributes');
 	});
 });

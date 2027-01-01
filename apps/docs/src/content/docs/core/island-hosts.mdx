@@ -25,11 +25,11 @@ React may replace the SSR host with `<eco-island>` after hydration. The marker i
 Core stamps a component render as an Island Host when all of the following are true:
 
 1. `integrationContext.componentInstanceId` is present
-2. The HTML the component rendered has a single root element
-3. That root element is not an Island Host already: it belongs to the component that made it, and is not stamped again
-4. The component itself ships at least one client `script`
+2. The rendered HTML, with the components of other Integrations in place, has a single root element
+3. The component itself ships at least one client `script`
+4. The root element is not another component's Island Host
 
-A component whose own HTML is only another Integration's component is no island host: core decides before that component's HTML is placed, so there is no element yet.
+An element carries at most one Island Host. A scripted component that returns an island as it got it, or renders only an island, leaves that island's attributes as they are.
 
 Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements, or with anything but whitespace around its root, such as a `<style>` after it, keeps its HTML as it is.
 

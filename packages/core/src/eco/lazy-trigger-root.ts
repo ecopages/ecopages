@@ -57,11 +57,6 @@ export function wrapMarkup(markup: string, { tag, attributes }: ContentWrapper):
 	return `<${tag}${written.join('')}>${markup}</${tag}>`;
 }
 
-/** `html` without the {@link TRIGGER_ROOT_TAG} elements, keeping what is in them. */
-export function removeTriggerRoots(html: string): string {
-	return html.replace(WRAPPER_TAG, '');
-}
-
 const reported = new Set<string>();
 
 function warnOnce(message: string): void {

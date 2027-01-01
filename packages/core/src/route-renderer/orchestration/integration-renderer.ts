@@ -89,7 +89,7 @@ import {
 	type WrapContent,
 } from '../../eco/component-render-context.ts';
 import { getResolvedLazyTriggers, isFactoryComponent } from '../../eco/component-internal-state.ts';
-import { placeLazyTriggers, removeTriggerRoots } from '../../eco/lazy-trigger-root.ts';
+import { placeLazyTriggers } from '../../eco/lazy-trigger-root.ts';
 import {
 	createRenderSession,
 	type RenderSession,
@@ -964,34 +964,25 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Stamps `ownRender` as an Island Host, places its queued Foreign Subtrees, and puts the lazy trigger on the markup
-	 * of a component that did not do so while it rendered.
+	 * Places the queued Foreign Subtrees of `render`, puts the lazy trigger on the markup of a component that did not do
+	 * so while it rendered, and stamps the root as an Island Host when the component itself ships a client script.
 	 *
 	 * @remarks
-	 * Core decides the stamp on the component's own HTML, before it places the Foreign Subtrees. A component that
-	 * renders only a Foreign Child has a token there and no element, so it is no Island Host.
-	 *
-	 * The decision reads only the component's own declarations, excluding Foreign Children, so a component without
-	 * scripts that wraps an island is not an island itself. Core never stamps a component without `dependencies`.
-	 *
-	 * The lazy trigger needs an element, so core puts it on after the placement. It puts none on a composed Page, whose
-	 * Page and Layouts each hold their own.
+	 * The stamp reads only the component's own declarations, excluding Foreign Children, so a component without scripts
+	 * that wraps an island is not an island itself. Core never stamps a component without `dependencies`. It puts no
+	 * lazy trigger on a composed Page, whose Page and Layouts each hold their own.
 	 */
 	private async completeComponentRender(
 		input: InternalComponentRenderInput,
-		ownRender: ComponentRenderResult,
+		render: ComponentRenderResult,
 	): Promise<ComponentRenderResult> {
+		const placed = await this.resolveQueuedForeignChildren(input, render);
 		const shipsScript =
 			input.component.config?.dependencies !== undefined &&
 			this.dependencyResolverService.componentShipsScript(input.component, this.name);
-		const { rootAttributes } = stampIslandHost(
-			input,
-			{ ...ownRender, html: removeTriggerRoots(ownRender.html) },
-			shipsScript,
-		);
-		const placed = await this.resolveQueuedForeignChildren(input, { ...ownRender, rootAttributes });
 		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
-		return holdsTrigger ? placed : { ...placed, html: finalizeComponentMarkup(input.component, placed.html) };
+		const html = holdsTrigger ? placed.html : finalizeComponentMarkup(input.component, placed.html);
+		return stampIslandHost(input, { ...placed, html }, shipsScript);
 	}
 
 	private async resolveQueuedForeignChildren(

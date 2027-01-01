@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { fileSystem } from '@ecopages/file-system';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
+import { parseSync } from 'oxc-parser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
@@ -1308,7 +1309,24 @@ describe('DevTransformServer', () => {
 				expect(compiles).toBe(1);
 			});
 
+			/**
+			 * Stands in for the compile with a syntax check that serves the source as written.
+			 *
+			 * @remarks
+			 * For a test of what the server does with the results of many saves, over sources that are already
+			 * JavaScript: one real build for each save can outlast the test's time limit on a busy machine.
+			 */
+			function parseInsteadOfCompiling() {
+				vi.spyOn(DevTransformBundler.prototype, 'compileModule').mockImplementation(async (file) => {
+					const code = file.read()!;
+					const [error] = parseSync(file.requestedPath, code).errors;
+					if (error) throw new Error(error.message);
+					return { code, inputs: [file.requestedPath], plugins: [] };
+				});
+			}
+
 			it('is worth an update only when other code its closure serves changed, and all of it can load', async () => {
+				parseInsteadOfCompiling();
 				const { server, at } = await createGraph('dev-transform-carries-update', {
 					'page.ts': "import { child } from './child.ts';\nexport const page = child;\n",
 					'child.ts': 'export const child = 1;\n',

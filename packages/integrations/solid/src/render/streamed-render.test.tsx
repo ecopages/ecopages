@@ -38,6 +38,16 @@ async function readAll(frames: AsyncIterable<LateFrame>): Promise<LateFrame[]> {
 	return read;
 }
 
+/** The next frame that carries content, past the frames that carry only scripts. */
+async function nextContent(frames: AsyncIterable<LateFrame>): Promise<LateFrame> {
+	const reader = frames[Symbol.asyncIterator]();
+	for (;;) {
+		const { value, done } = await reader.next();
+		if (done) throw new Error('the stream ended without more content');
+		if (value.html) return value;
+	}
+}
+
 const join = (frames: LateFrame[]) => frames.map(({ before, html, after }) => `${before}${html}${after}`).join('');
 const never = new Promise<never>(() => {});
 
@@ -65,21 +75,13 @@ describe('streamView', () => {
 			),
 			createDelivery({ streams: true, nonce: 'n1' }),
 		);
-		const reader = frames[Symbol.asyncIterator]();
-		const readUntilContent = async () => {
-			for (;;) {
-				const { value } = await reader.next();
-				if (value.html) return value as LateFrame;
-			}
-		};
-
 		expect(shell).toMatch(/first(?:<!--.*?-->)?<\/i>/);
 		expect(shell).not.toContain('content');
 		expect(shell).not.toContain('eco-shell-');
 		second.resolve();
-		expect((await readUntilContent()).html).toContain('second content');
+		expect((await nextContent(frames)).html).toContain('second content');
 		first.resolve();
-		const frame = await readUntilContent();
+		const frame = await nextContent(frames);
 		expect(frame.html).toContain('first content');
 		expect(frame.html).not.toContain('<template');
 		expect(frame.after).toContain('nonce="n1"');
@@ -96,14 +98,16 @@ describe('streamView', () => {
 		['an end tag of a template', '</template><!-- </template> <p title="</template>">'],
 		['a script of 16 MB', `<script>${'x'.repeat(16 * 1024 * 1024)}</script>`],
 	])('keeps raw HTML whole that holds %s', async (_name, html) => {
+		const late = Promise.withResolvers<void>();
 		const { frames } = await stream(
 			() => (
-				<Late name="raw" after={new Promise((resolve) => setTimeout(resolve, 5))}>
+				<Late name="raw" after={late.promise}>
 					<div innerHTML={html} />
 				</Late>
 			),
 			createDelivery({ streams: true }),
 		);
+		late.resolve();
 
 		const content = (await readAll(frames)).filter((frame) => frame.html);
 
@@ -124,27 +128,30 @@ describe('streamView', () => {
 	});
 
 	it('nests a <Loading> in late content', async () => {
+		const [outer, inner] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
 		const { frames } = await stream(
 			() => (
-				<Late name="outer" after={new Promise((resolve) => setTimeout(resolve, 5))}>
-					<Late name="inner" after={new Promise((resolve) => setTimeout(resolve, 20))} />
+				<Late name="outer" after={outer.promise}>
+					<Late name="inner" after={inner.promise} />
 				</Late>
 			),
 			createDelivery({ streams: true }),
 		);
 
-		const content = (await readAll(frames)).filter(({ html }) => html);
-
-		expect(content).toHaveLength(2);
-		expect(content[0]!.html).toContain('Loading');
-		expect(content[1]!.html).toContain('inner content');
+		outer.resolve();
+		expect((await nextContent(frames)).html).toContain('Loading');
+		inner.resolve();
+		expect((await nextContent(frames)).html).toContain('inner content');
+		expect((await readAll(frames)).filter(({ html }) => html)).toEqual([]);
 	});
 
 	it('sends the script of a frame that core dropped without its content', async () => {
+		const late = Promise.withResolvers<void>();
 		const { frames } = await stream(
-			() => <Late name="lost" after={new Promise((resolve) => setTimeout(resolve, 5))} />,
+			() => <Late name="lost" after={late.promise} />,
 			createDelivery({ streams: true }),
 		);
+		late.resolve();
 		const sent: string[] = [];
 
 		for await (const frame of frames) {
@@ -157,6 +164,7 @@ describe('streamView', () => {
 	});
 
 	it('keeps the end of a document in its shell', async () => {
+		const late = Promise.withResolvers<void>();
 		const { shell, frames } = await stream(
 			() => (
 				<html>
@@ -164,13 +172,14 @@ describe('streamView', () => {
 						<title>Report</title>
 					</head>
 					<body>
-						<Late name="first" after={new Promise((resolve) => setTimeout(resolve, 5))} />
+						<Late name="first" after={late.promise} />
 					</body>
 				</html>
 			),
 			createDelivery({ streams: true }),
 			true,
 		);
+		late.resolve();
 
 		expect(shell).toMatch(/<\/body><\/html>$/);
 		expect(join(await readAll(frames))).not.toContain('</html>');
@@ -191,14 +200,16 @@ describe('streamView', () => {
 	it('reports a late error and sends the error fallback', async () => {
 		const error = new Error('service down');
 		const delivery = createDelivery({ streams: true });
+		const late = Promise.withResolvers<void>();
 		const { frames } = await stream(
 			() => (
 				<Errored fallback={<b>Unavailable</b>}>
-					<Late name="failing" after={new Promise((_, reject) => setTimeout(() => reject(error), 5))} />
+					<Late name="failing" after={late.promise} />
 				</Errored>
 			),
 			delivery,
 		);
+		late.reject(error);
 
 		expect(join(await readAll(frames))).toContain('Unavailable');
 		expect(delivery.onError.mock.calls).toEqual([[error, { retriesInBrowser: false }]]);
@@ -290,10 +301,12 @@ describe('streamView', () => {
 			});
 
 		it('sends late content without hydration data', async () => {
+			const content = Promise.withResolvers<void>();
 			const { shell, frames } = await streamStatic(
-				() => <Late name="slow" after={contentSettles()} />,
+				() => <Late name="slow" after={content.promise} />,
 				createDelivery({ streams: true }),
 			);
+			content.resolve();
 			const late = join(await readAll(frames));
 
 			expect(shell).toMatch(/Loading (<!--\$-->)?slow/);
@@ -303,14 +316,16 @@ describe('streamView', () => {
 
 		it('sends the error content of late content that fails', async () => {
 			const target = createDelivery({ streams: true });
+			const content = Promise.withResolvers<void>();
 			const { frames } = await streamStatic(
 				() => (
 					<Errored fallback={<b>failed</b>}>
-						<Late name="broken" after={contentSettles().then(() => Promise.reject(new Error('down')))} />
+						<Late name="broken" after={content.promise} />
 					</Errored>
 				),
 				target,
 			);
+			content.reject(new Error('down'));
 
 			expect(join(await readAll(frames))).toContain('<b>failed</b>');
 			expect(target.onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'down' }), {
@@ -320,10 +335,9 @@ describe('streamView', () => {
 
 		it('says that nothing retries a failure without error content', async () => {
 			const target = createDelivery({ streams: true });
-			const { frames } = await streamStatic(
-				() => <Late name="broken" after={contentSettles().then(() => Promise.reject(new Error('down')))} />,
-				target,
-			);
+			const content = Promise.withResolvers<void>();
+			const { frames } = await streamStatic(() => <Late name="broken" after={content.promise} />, target);
+			content.reject(new Error('down'));
 			await readAll(frames);
 
 			expect(target.onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'down' }), {

@@ -121,7 +121,11 @@ export function collectPageClientPlan(roots: ComponentGraphRoot[], currentIntegr
 	return collectPageClientPlanFromGraph(graphBuilder.getGraph());
 }
 
-export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): PageClientPlan {
+/**
+ * @remarks
+ * A `partial` graph has no Page tree that hydrates its Islands, so none is `declared` and each gets a root of its own.
+ */
+export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph, partial?: true): PageClientPlan {
 	const integrationNames = new Set<string>();
 	const lazyTriggers: ResolvedLazyTrigger[] = [];
 	const lazyClientEntries: AssetDefinition[] = [];
@@ -164,7 +168,7 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		const islands = islandsByComponent.get(component) ?? new Map<string, PageClientPlanIslandEntry>();
 		if (islands.has(integrationName)) return;
 		const entry: PageClientPlanIslandEntry = { component, file, integrationName };
-		if (!outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
+		if (!partial && !outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
 		islands.set(integrationName, entry);
 		islandsByComponent.set(component, islands);
 		islandEntries.push(entry);

@@ -70,6 +70,7 @@ import { collectComponentGraphWatchPaths } from './ownership-graph/component-gra
 import { assertComponentInPreparedGraph } from './ownership-graph/prepared-graph-membership.ts';
 import {
 	collectPageClientPlan,
+	collectPageClientPlanFromGraph,
 	planCoversComponents,
 	planHasForeignChildDescendants,
 	uniqueIslandIntegrationNames,
@@ -95,7 +96,6 @@ import {
 } from './foreign-child/render-session.ts';
 import {
 	RouteRenderOrchestrator,
-	collectRouteClientPlan,
 	type PlannedRoutePreparation,
 	type RouteHtmlFinalization,
 	type RouteRenderOrchestratorResolvedInputs,
@@ -677,7 +677,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		});
 		this.prepareGraphLazyClientDependencies(graphContext.graph);
 		const pageClientEntries = await this.collectAppBrowserClientBuildEntries(
-			collectRouteClientPlan(graphContext.graph, routeOptions.partial),
+			collectPageClientPlanFromGraph(graphContext.graph, routeOptions.partial),
 		);
 		const contribution = routeOptions.partial
 			? undefined
@@ -1371,7 +1371,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return renderOptions.partial ? this.renderPartialBody(renderOptions) : this.render(renderOptions);
 	}
 
-	/** No document hooks and no Page render error: the caller wraps a failure as a partial's. */
+	/**
+	 * @remarks
+	 * No document hooks and no Page render error: the caller wraps a failure as a partial's.
+	 */
 	private async renderPartialBody(options: InternalIntegrationRendererRenderOptions<C>): Promise<string> {
 		const view = options.Page as EcoComponent;
 		const session = getComponentRenderContext<RouteRenderContextState>()!.renderState!.session!;
@@ -1386,11 +1389,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				componentInstanceId: view.config?.island ? `${session.delivery!.createRenderId()}_n_1` : undefined,
 			},
 		});
-		const plan = options.pageClientPlan!;
-		if (plan.lazyConfigs.length === 0 && plan.islandEntries.length + plan.lazyClientEntries.length > 0) {
-			const { processedAssets } = await this.buildPageClientBrowserAssets(plan);
-			options.pagePackage!.htmlAssets.push(...processedAssets);
-		}
 		return renderCustomElementsWith(
 			assigned,
 			rendered.canAttachAttributes && rendered.rootAttributes

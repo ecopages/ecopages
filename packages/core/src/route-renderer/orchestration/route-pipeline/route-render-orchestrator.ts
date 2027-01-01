@@ -7,7 +7,6 @@ import type {
 	HtmlTemplateProps,
 	InternalIntegrationRendererRenderOptions,
 	InternalRouteRendererOptions,
-	PageClientPlan,
 	PageBrowserGraphContribution,
 	PageBrowserGraphContributionContext,
 	PageMetadataProps,
@@ -135,13 +134,6 @@ export type PlannedRoutePreparation = {
 	resolvedInputs: RouteRenderOrchestratorResolvedInputs;
 	graphContext: PreparedRouteGraphContext;
 };
-
-/** A partial has no Page tree that hydrates its declared Islands, so each one gets a root of its own. */
-export function collectRouteClientPlan(graph: PreparedComponentGraph, partial: true | undefined): PageClientPlan {
-	const plan = collectPageClientPlanFromGraph(graph);
-	if (partial) for (const entry of plan.islandEntries) delete entry.declared;
-	return plan;
-}
 
 type PreparedRouteShellGraph = {
 	graphBuilder: ReturnType<typeof createPreparedComponentGraphBuilder>;
@@ -362,9 +354,6 @@ export class RouteRenderOrchestrator {
 	 * The global scripts of every Integration the page uses come first, in config order, the owner's included, before
 	 * any component script. A global script such as Lit's hydration support must run before any component script
 	 * defines a custom element, and the order must not depend on which Integration owns the page.
-	 *
-	 * A request for a partial without lazy scripts leaves its client assets to the partial render, which builds them
-	 * after it, so an Island without a browser module fails with its renderer's error.
 	 */
 	async prepareRenderOptions<C = unknown>(
 		routeOptions: InternalRouteRendererOptions,
@@ -425,9 +414,10 @@ export class RouteRenderOrchestrator {
 			dependencyInstanceKey,
 		});
 		const pageDependencyComponents = resolvedPageDependencies?.components ?? [];
-		const clientPlan = collectRouteClientPlan(preparedGraph, routeOptions.partial);
+		const clientPlan = collectPageClientPlanFromGraph(preparedGraph, routeOptions.partial);
+		const { islandEntries, lazyClientEntries, lazyConfigs } = clientPlan;
 		const clientBrowserAssets =
-			routeOptions.partial && !planned && clientPlan.lazyConfigs.length === 0
+			routeOptions.partial && islandEntries.length + lazyClientEntries.length + lazyConfigs.length === 0
 				? { processedAssets: [], lazyTriggers: [] }
 				: await renderer.buildPageClientBrowserAssets(clientPlan);
 		if (clientBrowserAssets.lazyTriggers.length > 0) {
@@ -460,14 +450,15 @@ export class RouteRenderOrchestrator {
 				: [];
 		allDependencies.push(...globalAssets);
 
-		const sourceDependencyPaths = isProductionRuntime()
-			? undefined
-			: this.recordSourceDependencyPaths({
-					routeFile: routeOptions.file,
-					graph: preparedGraph,
-					processedAssets: allDependencies,
-					graphDependencyPaths,
-				});
+		const sourceDependencyPaths =
+			routeOptions.partial || isProductionRuntime()
+				? undefined
+				: this.recordSourceDependencyPaths({
+						routeFile: routeOptions.file,
+						graph: preparedGraph,
+						processedAssets: allDependencies,
+						graphDependencyPaths,
+					});
 
 		return {
 			...buildPreparedRenderOptions<C>({

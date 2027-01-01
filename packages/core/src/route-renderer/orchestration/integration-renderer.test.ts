@@ -2310,6 +2310,21 @@ describe('IntegrationRenderer', () => {
 			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
 		});
 
+		it('evaluates the ssr scripts of the Components a partial view declares', async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const view = eco.component({
+				integration: 'lit',
+				identity: { id: 'view', file: path.resolve('/app/components/view.tsx'), integration: 'lit' },
+				dependencies: { components: [scriptHost('ejsx-counter', 'ecopages-jsx')] },
+				render: () => '<div></div>',
+			}) as EcoComponent<object>;
+
+			await renderer.renderExplicitPartial(view, {}, {});
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
+		});
+
 		it('imports a script by the declared key a sealed start reads from the build, as its browser asset is keyed', async () => {
 			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
 			const linked = eco.component({

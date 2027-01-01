@@ -330,10 +330,16 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 
 				const lazyScriptHtml = await (await fetch(`${origin}/partial/lazy-script`)).text();
 				expect(lazyScriptHtml).toMatch(/<p data-eco-trigger="eco-trigger-[^"]+">lazy note<\/p>/);
-				expect(lazyScriptHtml).toContain('type="ecopages/global-injector-map"');
-				expect(lazyScriptHtml).toContain('on:visible');
+				const lazyScriptDependencies = lazyScriptHtml.match(
+					/^<template data-eco-assets="[^"]*">([\s\S]*?)<\/template>/,
+				)?.[1];
+				expect(lazyScriptDependencies).toContain('type="ecopages/global-injector-map"');
+				expect(lazyScriptDependencies).toContain('on:visible');
+				expect(lazyScriptDependencies).toContain('global-injector-bootstrap');
 				const lazyScriptUrl = lazyScriptHtml.match(/"scripts":\["([^"]+)"\]/)?.[1];
 				expect(fileSystem.exists(path.join(distDir, 'client', lazyScriptUrl!))).toBe(true);
+				const bootstrapUrl = lazyScriptHtml.match(/src="([^"]*global-injector-bootstrap[^"]*)"/)?.[1];
+				expect(fileSystem.exists(path.join(distDir, 'client', bootstrapUrl!))).toBe(true);
 
 				const reactStaticResponse = await fetch(`${origin}/partial/react-static`);
 				expect(reactStaticResponse.status).toBe(200);

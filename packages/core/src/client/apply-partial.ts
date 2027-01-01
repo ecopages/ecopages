@@ -2,6 +2,8 @@ import {
 	PARTIAL_ASSETS_ATTRIBUTE,
 	PARTIAL_DEPENDENCIES_ATTRIBUTE,
 	PARTIAL_HYDRATION_ATTRIBUTE,
+	PARTIAL_MAP_ATTRIBUTE,
+	PARTIAL_MAP_EVENT,
 	type PartialAssets,
 	type PartialData,
 } from '../types/partial.ts';
@@ -207,6 +209,18 @@ function installInlineStyles(styles: HTMLStyleElement[]): void {
 	}
 }
 
+/** Keeps the fragment's lazy-trigger map in the head and has the injector read it. */
+function installTriggerMaps(scripts: HTMLScriptElement[]): void {
+	const installed = [...document.head.querySelectorAll(`script[${PARTIAL_MAP_ATTRIBUTE}]`)];
+	for (const map of scripts) {
+		if (map.type !== 'ecopages/global-injector-map') continue;
+		if (installed.some((other) => other.textContent === map.textContent)) continue;
+		map.setAttribute(PARTIAL_MAP_ATTRIBUTE, '');
+		document.head.append(map);
+		document.dispatchEvent(new Event(PARTIAL_MAP_EVENT));
+	}
+}
+
 /** Activates the inline classic scripts that supplied state to the server-rendered roots. */
 function activateInlineScripts(roots: Element[], policy: ReturnType<typeof partialPolicy>): void {
 	for (const root of roots) {
@@ -244,6 +258,7 @@ async function apply(
 	if (!(await loadDocumentScripts(permittedScripts, policy.prepare)))
 		throw new Error('[ecopages] Failed to load a partial script.');
 	if (!target.isConnected) throw new Error('[ecopages] The partial swap target left the document.');
+	installTriggerMaps(permittedScripts);
 
 	const fragment = parseFragment(html);
 	const roots = [...fragment.children];

@@ -27,6 +27,7 @@ const FILE_ATTRIBUTE = 'data-eco-file';
 export const TRIGGER_ROOT_TAG = `eco-trigger-root-${randomUUID()}`;
 
 const WRAPPER_TAG = new RegExp(`<(/?)${TRIGGER_ROOT_TAG}([^>]*)>`, 'g');
+const PLACED_TRIGGER = new RegExp(` ${TRIGGER_ATTRIBUTE}="[^"]*"`, 'g');
 const NEXT_TAG = /<(!--|[!?]|\/?[a-z][^\s/>]*)/gi;
 const REST_OF_TAG = /(?:[^"'>]|"[^"]*"|'[^']*')*>/y;
 const HOLDS_TRIGGER = new RegExp(`^(?:[^"'>]|"[^"]*"|'[^']*')*?\\s${TRIGGER_ATTRIBUTE}=`);
@@ -57,9 +58,9 @@ export function wrapMarkup(markup: string, { tag, attributes }: ContentWrapper):
 	return `<${tag}${written.join('')}>${markup}</${tag}>`;
 }
 
-/** `html` without the {@link TRIGGER_ROOT_TAG} elements, keeping what is in them. */
-export function removeTriggerRoots(html: string): string {
-	return html.replace(WRAPPER_TAG, '');
+/** `html` without its lazy triggers and {@link TRIGGER_ROOT_TAG} elements, keeping what is in them. */
+export function removeTriggers(html: string): string {
+	return html.replace(WRAPPER_TAG, '').replace(PLACED_TRIGGER, '');
 }
 
 const reported = new Set<string>();

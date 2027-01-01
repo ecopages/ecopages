@@ -76,7 +76,7 @@ A hook that only runs for a Page of its own Integration (`composePage`, `transfo
 
 ### The Island Host
 
-Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the Component's own HTML has one root element and the Component ships a script of its own. Its own HTML is what it rendered before its queued Foreign Subtrees are placed, without the [lazy trigger wrappers](#lazy-triggers). So a Component that renders only a Foreign Child is no Island Host, and the Island Host of that Foreign Subtree keeps its attributes.
+Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the markup the Component rendered itself has one root element and the Component ships a script of its own. In that markup its queued Foreign Subtrees are not placed yet, a child element passed to it counts as text, and [lazy triggers](#lazy-triggers) are left out. So a Component that renders only a Foreign Child or only its children is no Island Host, and that root keeps its attributes. The Component itself receives its children as they are.
 
 Core applies `rootAttributes`, to a Foreign Subtree and to a partial's root, only when the HTML has one root element (`hasSingleRootElement`), so no Integration reports it. A lone Foreign Subtree token is no element yet, so that render is not stamped and not an Island Host. A Lit render opens with a `<!--lit-part-->` marker, so it is never stamped. React uses the same check, through `@ecopages/core/internal/server`, to decide whether a render can be an Island.
 

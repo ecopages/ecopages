@@ -89,7 +89,8 @@ import {
 	type WrapContent,
 } from '../../eco/component-render-context.ts';
 import { getResolvedLazyTriggers, isFactoryComponent } from '../../eco/component-internal-state.ts';
-import { placeLazyTriggers, removeTriggerRoots } from '../../eco/lazy-trigger-root.ts';
+import { placeLazyTriggers, removeTriggers } from '../../eco/lazy-trigger-root.ts';
+import { hasSingleRootElement } from '../../html/single-root-element.ts';
 import {
 	createRenderSession,
 	type RenderSession,
@@ -968,8 +969,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * of a component that did not do so while it rendered.
 	 *
 	 * @remarks
-	 * The stamp is decided on the component's own HTML, before the placement. A component that renders only a Foreign
-	 * Child has a token there and no element, so it is no Island Host, and the root of that Foreign Subtree keeps the
+	 * The stamp is decided on the markup the component rendered itself ({@link getOwnMarkup}). A component that renders
+	 * only a Foreign Child or only its children has no element there, so it is no Island Host, and that root keeps the
 	 * attributes of its owner. Reads the component's own declarations, excluding Foreign Children: a component without
 	 * scripts that wraps an island is not an island itself, and one without `dependencies` is never stamped. The trigger
 	 * needs an element, so it goes on after the placement. The Page and Layouts of a composed Page each hold their own.
@@ -983,12 +984,27 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			this.dependencyResolverService.componentShipsScript(input.component, this.name);
 		const { rootAttributes } = stampIslandHost(
 			input,
-			{ ...ownRender, html: removeTriggerRoots(ownRender.html) },
+			{ ...ownRender, html: shipsScript ? this.getOwnMarkup(input, ownRender.html) : ownRender.html },
 			shipsScript,
 		);
 		const placed = await this.resolveQueuedForeignChildren(input, { ...ownRender, rootAttributes });
 		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
 		return holdsTrigger ? placed : { ...placed, html: finalizeComponentMarkup(input.component, placed.html) };
+	}
+
+	/**
+	 * The part of `html` the component of `input` rendered itself: queued Foreign Subtrees are still tokens in it, and a
+	 * child element passed to the component is text.
+	 *
+	 * @remarks
+	 * Children are taken out of the output, so the component still receives their markup, which it may read or escape.
+	 * Lazy triggers are no part of either side, since one can be placed on a child's root before this runs.
+	 */
+	private getOwnMarkup(input: ComponentRenderInput, html: string): string {
+		const markup = removeTriggers(html);
+		const children = this.serializeStringRenderChildren(input.children ?? input.props.children);
+		const passed = removeTriggers(children ?? '').trim();
+		return hasSingleRootElement(passed) ? markup.replace(passed, 'children') : markup;
 	}
 
 	private async resolveQueuedForeignChildren(

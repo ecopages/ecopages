@@ -15,7 +15,9 @@ import { ReactRenderer } from '../render/react-renderer.ts';
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-foreign-layout-')));
 const FILE = path.join(testDir, 'src/pages/rows.kita.tsx');
 
-fileSystem.write(path.join(testDir, 'src/layout.tsx'), 'export default () => null;');
+for (const name of ['layout', 'counter', 'pass-through']) {
+	fileSystem.write(path.join(testDir, `src/${name}.tsx`), 'export default () => null;');
+}
 
 afterAll(() => rmSync(testDir, { recursive: true, force: true }));
 
@@ -65,6 +67,13 @@ const KitaWrapper = eco.component<object, string>({
 	integration: 'kitajs',
 	dependencies: { components: [Counter], scripts: ['./wrapper.script.ts'] },
 	render: () => (Counter as unknown as (props: object) => string)({}),
+});
+
+const PassThroughWrapper = eco.component<{ children?: ReactNode }, ReactNode>({
+	identity: identity('pass-through', 'react'),
+	integration: 'react',
+	dependencies: { scripts: ['./wrapper.script.ts'] },
+	render: ({ children }) => children,
 });
 
 class TestKitaRenderer extends KitaRenderer {
@@ -147,5 +156,23 @@ describe('a React tree that no React root hydrates', () => {
 		expect(body).toContain('data-eco-island-integration="react"');
 		expect(body).toMatch(/data-eco-component-id="[^"]+_n_1_n_1"/);
 		expect(body).not.toContain('data-eco-island-integration="kitajs"');
+	});
+
+	it('A React Island keeps its Island Host as the children of a scripted Component that only returns them', async () => {
+		const Wrapper = PassThroughWrapper as unknown as (props: { children: string }) => string;
+		const Child = Counter as unknown as (props: object) => string;
+		const View = eco.component<object, string>({
+			identity: identity('pass-through-view.kita', 'kitajs'),
+			integration: 'kitajs',
+			dependencies: { components: [PassThroughWrapper, Counter] },
+			render: () => `<main>${Wrapper({ children: Child({}) })}</main>`,
+		});
+		const renderer = new KitaRenderer(await createOptions());
+
+		const response = await renderer.renderExplicitView(View, {}, { partial: true });
+		const body = await response.text();
+
+		expect(body).toMatch(/data-eco-component-id="eco-[^"_]+_n_1"/);
+		expect(body).not.toContain('_n_2"');
 	});
 });

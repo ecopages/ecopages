@@ -614,7 +614,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		this.assertIslandSupport(view as EcoComponent);
 		return {
 			file: this.resolveExplicitViewFile(view, ctx),
-			pageModule: { default: view as unknown as EcoPageFile['default'] },
+			pageModule: { default: view },
 			nonce: ctx.nonce,
 			signal: ctx.request?.signal,
 			skipPropsHook: true,

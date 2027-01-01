@@ -1,4 +1,3 @@
-import { path } from '@ecopages/file-system/path';
 import { IntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { EcoPageFile } from '../types/contracts.ts';
@@ -7,7 +6,7 @@ import { serializeHtmlPageModule } from './html-page-module.ts';
 import { createServeIntegration } from './serve.ts';
 
 /**
- * Core-owned Integration for `.html` Filesystem Routes: the build half of `@ecopages/core/html-pages/serve`.
+ * Core-owned Integration for `.html` files: the build half of `@ecopages/core/html-pages/serve`.
  *
  * @remarks
  * `finalizeEcoPagesConfig()` appends it after user Integrations unless one of them
@@ -22,24 +21,14 @@ export class HtmlPagesPlugin extends IntegrationPlugin {
 	}
 
 	/**
-	 * Compiles Pages under the pages directory and the `html.html` template.
+	 * Compiles an HTML Page, an `.html` view or the `html.html` template, wherever the file is.
 	 *
 	 * @remarks
 	 * Compiling parses and checks source, so it runs through the build runtime (`BuildRuntime.htmlPages`); a sealed
 	 * start revives the recorded module with the serve half instead.
-	 *
-	 * @throws For any other `.html` file, which is neither a Page nor the HTML template.
 	 */
 	override compilePageModule(filePath: string, appConfig: EcoPagesAppConfig): EcoPageFile {
-		const file = path.resolve(filePath);
-		const { pagesDir, htmlTemplatePath } = appConfig.absolutePaths;
-		if (!file.startsWith(`${pagesDir}/`) && file !== htmlTemplatePath) {
-			throw new Error(
-				`[ecopages] ${file} is neither a Page under ${pagesDir} nor the HTML template, so HTML Pages cannot load it.`,
-			);
-		}
-
-		return requireBuildRuntime(appConfig).htmlPages.loadModule(file);
+		return requireBuildRuntime(appConfig).htmlPages.loadModule(filePath);
 	}
 
 	override serializeCompiledPageModule(

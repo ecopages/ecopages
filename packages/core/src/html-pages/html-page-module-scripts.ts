@@ -19,6 +19,7 @@ import {
 import { BrowserBundleService } from '../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { isPrivatePath } from '../utils/file-roles.ts';
+import { loadProductionServerModules } from '../build/server/server-modules-manifest.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { compileHtmlPage, compileHtmlShell, type HtmlAssetDeclaration } from './html-page-template.ts';
 import {
@@ -36,8 +37,8 @@ export type HtmlPageModuleScriptBuildInputs = {
 };
 
 /**
- * Returns the Site Path of the output of every `<script type="module">` of every HTML Page and the Html shell, by
- * the source key of the script file. The renderer adds the Base Path as it emits one.
+ * Returns the Site Path of the output of every `<script type="module">` of every HTML file the app loads
+ * ({@link listHtmlFiles}), by the source key of the script file. The renderer adds the Base Path as it emits one.
  *
  * @remarks
  * All of them are built in one multi-entry build with code splitting, as Vite and Astro build the
@@ -280,19 +281,34 @@ export function scanModuleScript(
 	return scan;
 }
 
+/**
+ * The HTML files the app loads: the Html shell, the HTML Pages and the `.html` views its server code imports,
+ * wherever they are.
+ *
+ * @remarks
+ * A production build names them in its server-modules map, written before the browser build, and production can
+ * import no other file. Development has no such map, so there a view joins when it is compiled, which happens before
+ * it renders; the pages directory is listed too, so a Page keeps its script URLs before its first request. The shell
+ * comes first and the rest are sorted, so the order does not depend on which file was requested first.
+ */
 function listHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
 	const { pagesDir, htmlTemplatePath } = appConfig.absolutePaths;
+	const { sourceKeys, htmlPageModuleScripts } = requireAppRuntime(appConfig);
 	const pages = fileSystem.exists(pagesDir)
 		? fileSystem
 				.readdir(pagesDir, { recursive: true })
 				.map((entry) => entry.name)
 				.filter((name) => name.endsWith('.html') && !isPrivatePath(name))
 				.map((name) => path.join(pagesDir, name))
-				.sort()
 		: [];
-	return htmlTemplatePath?.endsWith('.html') && fileSystem.exists(htmlTemplatePath)
-		? [htmlTemplatePath, ...pages]
-		: pages;
+	const built = isProductionRuntime()
+		? Object.keys(loadProductionServerModules(appConfig)?.modules ?? {})
+				.filter((key) => key.endsWith('.html'))
+				.map((key) => sourceKeys.resolve(key))
+		: [];
+	const loaded = [...pages, ...built, ...htmlPageModuleScripts.compiledFiles].sort();
+	const shell = htmlTemplatePath?.endsWith('.html') ? [htmlTemplatePath] : [];
+	return [...new Set([...shell, ...loaded])].filter((file) => fileSystem.exists(file));
 }
 
 function fingerprint(files: string[], rootDir: string): string {
@@ -320,7 +336,7 @@ function collectFileAssets(appConfig: EcoPagesAppConfig, file: string): HtmlAsse
 }
 
 /**
- * Returns the HTML files, Pages and the `html.html` shell, whose stylesheet or script tags load
+ * Returns the HTML files the app loads ({@link listHtmlFiles}) whose stylesheet or script tags load
  * `filepath`, other than `exclude`.
  *
  * @remarks

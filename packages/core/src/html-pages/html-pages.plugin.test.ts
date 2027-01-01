@@ -26,9 +26,10 @@ describe('HtmlPagesPlugin', () => {
 		rmSync(rootDir, { recursive: true, force: true });
 	});
 
-	it('compiles Pages and the html.html template, and rejects other .html files', async () => {
+	it('compiles the html.html template as the shell, and any other .html file as a Page', async () => {
 		const plugin = new HtmlPagesPlugin();
-		for (const file of ['src/pages/about.html', 'src/pages/blog/post.html', 'src/includes/other.html']) {
+		mkdirSync(at('src/views'), { recursive: true });
+		for (const file of ['src/pages/about.html', 'src/pages/blog/post.html', 'src/views/notes.html']) {
 			writeFileSync(at(file), '<main>x</main>');
 		}
 		writeFileSync(at('src/includes/html.html'), '<html><head></head><body><!-- eco:children --></body></html>');
@@ -37,12 +38,8 @@ describe('HtmlPagesPlugin', () => {
 
 		expect(await kindOf('src/pages/about.html')).toBe('page');
 		expect(await kindOf('src/pages/blog/post.html')).toBe('page');
+		expect(await kindOf('src/views/notes.html')).toBe('page');
 		expect(await kindOf('src/includes/html.html')).toBe('shell');
-		for (const file of ['src/includes/other.html', 'src/public/index.html', 'src/pages-old/about.html']) {
-			expect(() => plugin.compilePageModule(at(file), appConfig)).toThrow(
-				`${at(file)} is neither a Page under ${at('src/pages')} nor the HTML template`,
-			);
-		}
 	});
 
 	it('round-trips a compiled Page through serialize and revive without compiling again', async () => {

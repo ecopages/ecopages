@@ -129,6 +129,7 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 			assertClassicScriptFile(file, asset.reference, asset.filepath);
 		}
 	}
+	requireAppRuntime(appConfig).htmlPageModuleScripts.compiledFiles.add(file);
 	const key = sourceKeys.key(file);
 	const identity: ComponentIdentity = {
 		id: BigInt(`0x${contentHash(key, 16)}`).toString(36),

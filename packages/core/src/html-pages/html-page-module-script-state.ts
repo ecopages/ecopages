@@ -18,12 +18,15 @@ export type ModuleScriptScan = { files: string[]; stylesheetImport?: StylesheetI
 export type HtmlPageModuleScriptState = {
 	build: ModuleScriptBuild | null;
 	scans: Map<string, ModuleScriptScan>;
+	/** The HTML files this runtime compiled, among them the views outside the pages directory. */
+	compiledFiles: Set<string>;
 };
 
 export function createHtmlPageModuleScriptState(): HtmlPageModuleScriptState {
 	return {
 		build: null,
 		scans: new Map(),
+		compiledFiles: new Set(),
 	};
 }
 

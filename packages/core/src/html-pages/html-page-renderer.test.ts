@@ -677,6 +677,19 @@ describe('HtmlPageRenderer', () => {
 			expect(readOutput(url!)).toContain('CREATED_LATER');
 		});
 
+		it('builds the script of a view outside the pages directory, loaded after a Page was built', async () => {
+			write('src/pages/counter.ts', 'console.log(1);');
+			const page = write('src/pages/index.html', '<script type="module" src="./counter.ts"></script>');
+			write('src/views/notes.ts', 'console.log(2);');
+			const view = write('src/views/notes.html', '<script type="module" src="./notes.ts"></script>');
+			await setup();
+			await render(page);
+
+			const [url] = scriptUrls(await render(view));
+
+			expect(readOutput(url!)).toContain('console.log(2)');
+		});
+
 		it('renders a Page while another Page does not compile', async () => {
 			write('src/pages/counter.ts', "console.log('counter');");
 			write('src/pages/broken.html', '<head></head><head></head><main>Broken</main>');

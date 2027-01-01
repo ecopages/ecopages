@@ -250,8 +250,7 @@ function withNonce(
  * Sets attributes on the root element of a render.
  *
  * @remarks
- * `html` without a single root element ({@link hasSingleRootElement}) is returned as it is, and so is a lone Foreign
- * Subtree token, which is no element yet.
+ * `html` without a single root element ({@link hasSingleRootElement}) is returned as it is.
  */
 export function applyAttributesToRootElement(html: string, attributes: Record<string, string>): string {
 	const entries = stampableEntries(attributes);

@@ -5,11 +5,13 @@ import type {
 	ComponentRenderResult,
 	EcoComponent,
 	HtmlTemplateProps,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
 	RouteRendererBody,
 } from '../types/contracts.ts';
 import { AssetFactory } from '../assets/asset-processing-service/asset.factory.ts';
+import type { ProcessedAsset } from '../assets/asset-processing-service/index.ts';
 import type { AssetDefinition } from '../assets/asset-processing-service/assets.types.ts';
 import { hasServerTemplate } from '../build/server/server-modules-manifest.ts';
 import { StringMarkupRenderer } from '../route-renderer/orchestration/string-markup-renderer.ts';
@@ -32,6 +34,7 @@ import {
 	getHtmlAssetKey,
 	type HtmlAssetDeclaration,
 	type HtmlFileAssetKind,
+	type HtmlPageTemplate,
 	type HtmlTemplate,
 	type HtmlTemplatePart,
 } from './html-page-template.ts';
@@ -149,8 +152,67 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return this.finalizeHtmlPageDocument(await super.render(options), options);
 	}
 
+	/**
+	 * @remarks
+	 * The fragment of a partial is the body of the file: an HTML Page has no component core could render, and its
+	 * head belongs to a document. The stylesheets and scripts of the whole file go to the partial's asset manifest
+	 * ({@link HtmlPageRenderer.resolveRouteDependencies}), so the body leaves their tags out. A preload hint stays.
+	 */
 	override async renderRouteBody(options: InternalIntegrationRendererRenderOptions): Promise<RouteRendererBody> {
-		return super.render(options);
+		if (!options.partial) return super.render(options);
+		const page = this.getCompiledPage(options);
+		const urls: EmittedUrls = new Map();
+		const targets = declaredFileAssets(page);
+		const tags = await Promise.all(
+			page.assets.map(async (asset) =>
+				asset.kind === 'preload' ? this.emitPreload(page, asset, targets, urls) : '',
+			),
+		);
+		return this.joinParts(page, page.body, tags, new Set());
+	}
+
+	/**
+	 * @remarks
+	 * A document gets the assets of an HTML Page from the tags in its markup. A partial delivers them as
+	 * Dependencies, as any other view does.
+	 */
+	override async resolveRouteDependencies(
+		input: Parameters<StringMarkupRenderer['resolveRouteDependencies']>[0],
+	): Promise<{ resolvedDependencies: ProcessedAsset[] }> {
+		const resolved = await super.resolveRouteDependencies(input);
+		if (!input.partial) return resolved;
+		const pages = input.components.flatMap((component) => getCompiledHtmlTemplate(component) ?? []);
+		const pageAssets = await Promise.all(pages.map((page) => this.listAssets(page)));
+		return { resolvedDependencies: [...resolved.resolvedDependencies, ...pageAssets.flat()] };
+	}
+
+	/** The stylesheets and scripts of `template` as assets, with the attributes of their tags, in document order. */
+	private listAssets(template: HtmlTemplate): Promise<ProcessedAsset[]> {
+		const urls: EmittedUrls = new Map();
+		return Promise.all(
+			template.assets.flatMap((asset) =>
+				asset.kind === 'preload' ? [] : [this.toProcessedAsset(template.file, asset, urls)],
+			),
+		);
+	}
+
+	private async toProcessedAsset(
+		file: string,
+		asset: Exclude<HtmlAssetDeclaration, HtmlPreloadDeclaration>,
+		urls: EmittedUrls,
+	): Promise<ProcessedAsset> {
+		const [element] = findElements(parseHtml(asset.tag), () => true);
+		const attributes = Object.fromEntries(
+			element!.attributes.flatMap(({ name, value }) =>
+				name === 'src' || name === 'href' ? [] : [[name, value]],
+			),
+		);
+		if (asset.kind === 'inline-style') {
+			const content = await this.processInlineStyle(file, asset);
+			return { kind: 'stylesheet', inline: true, content, attributes };
+		}
+		const kind = asset.kind === 'stylesheet' ? 'stylesheet' : 'script';
+		return { kind, srcUrl: await this.fileUrl({ file, asset }, urls), attributes };
 	}
 
 	/**
@@ -159,7 +221,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	protected override async renderRouteDocument(
 		options: IntegrationRendererRenderOptions,
 	): Promise<RouteRendererBody> {
-		const rendered = await this.renderHtmlPage(options as InternalIntegrationRendererRenderOptions);
+		const rendered = await this.renderHtmlPage(options as DocumentRenderOptions);
 		this.renderedHeads.set(options, rendered.head);
 		return rendered.html;
 	}
@@ -175,11 +237,16 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return reconcileHtmlPageDocument(html, head);
 	}
 
-	private async renderHtmlPage(
-		options: InternalIntegrationRendererRenderOptions,
-	): Promise<{ html: string; head: RenderedHtmlPageHead }> {
+	private getCompiledPage(options: InternalIntegrationRendererRenderOptions): HtmlPageTemplate {
 		const page = getCompiledHtmlTemplate(options.Page);
 		invariant(page?.kind === 'page', `${this.name} renderer expected an HTML Page for ${options.file}.`);
+		return page;
+	}
+
+	private async renderHtmlPage(
+		options: DocumentRenderOptions,
+	): Promise<{ html: string; head: RenderedHtmlPageHead }> {
+		const page = this.getCompiledPage(options);
 
 		const template = getCompiledHtmlTemplate(options.HtmlTemplate);
 		const shell = template?.kind === 'shell' ? template : undefined;
@@ -269,27 +336,8 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	): Promise<string> {
 		const { file } = template;
 		if (asset.kind === 'inline-style') {
-			const processed = await this.processAsset(
-				AssetFactory.createInlineContentStylesheet({
-					content: asset.content,
-					processingOrigin: `${file}.css`,
-					...(asset.originKey === undefined ? {} : { processingOriginKey: asset.originKey }),
-				}),
-			);
-			invariant(
-				processed?.content !== undefined,
-				`${file}: could not process an inline <style>; the asset pipeline logged the cause.`,
-			);
-			for (const url of listCssReferences(processed.content).references) {
-				warnHtmlTemplateRender(
-					this.appConfig,
-					file,
-					`style-url:${url}`,
-					() =>
-						`${file}: url(${url}) in a processed <style> is left as written, so the browser resolves it against the route URL. Move the file to the public directory and use a root-relative URL.`,
-				);
-			}
-			return `${asset.tag.slice(0, asset.contentStart)}${escapeStyleContent(processed.content)}${asset.tag.slice(asset.contentEnd)}`;
+			const content = await this.processInlineStyle(file, asset);
+			return `${asset.tag.slice(0, asset.contentStart)}${content}${asset.tag.slice(asset.contentEnd)}`;
 		}
 
 		if (asset.kind === 'preload') {
@@ -297,6 +345,34 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		}
 
 		return spliceUrl(asset, await this.fileUrl({ file, asset }, urls));
+	}
+
+	/** The processed content of an inline `<style>`, safe to write between its tags. */
+	private async processInlineStyle(
+		file: string,
+		asset: Extract<HtmlAssetDeclaration, { kind: 'inline-style' }>,
+	): Promise<string> {
+		const processed = await this.processAsset(
+			AssetFactory.createInlineContentStylesheet({
+				content: asset.content,
+				processingOrigin: `${file}.css`,
+				...(asset.originKey === undefined ? {} : { processingOriginKey: asset.originKey }),
+			}),
+		);
+		invariant(
+			processed?.content !== undefined,
+			`${file}: could not process an inline <style>; the asset pipeline logged the cause.`,
+		);
+		for (const url of listCssReferences(processed.content).references) {
+			warnHtmlTemplateRender(
+				this.appConfig,
+				file,
+				`style-url:${url}`,
+				() =>
+					`${file}: url(${url}) in a processed <style> is left as written, so the browser resolves it against the route URL. Move the file to the public directory and use a root-relative URL.`,
+			);
+		}
+		return escapeStyleContent(processed.content);
 	}
 
 	private async emitPreload(

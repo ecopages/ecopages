@@ -34,6 +34,16 @@ describe('island host attributes', () => {
 		expect(attributes['data-eco-props']).toBe('eyJsYWJlbCI6IjEwIOKCrCIsImNpdHkiOiLmnbHkuqwiLCJpY29uIjoi8J+ZgiJ9');
 	});
 
+	it('does not stamp a lone Foreign Subtree token as an Island Host', () => {
+		const render = { html: '__kitajs_foreign_subtree__root__1__', integrationName: 'lit' };
+
+		expect(
+			finalizeIslandComponentRender({ integrationContext: { componentInstanceId: 'host_n_1' } }, render, [
+				{ kind: 'script' },
+			]),
+		).toBe(render);
+	});
+
 	it('finalizes component renders that ship client scripts', () => {
 		const result = finalizeIslandComponentRender(
 			{ integrationContext: { componentInstanceId: 'host_n_2' } },

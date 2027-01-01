@@ -18,6 +18,7 @@ import type {
 	EcoPagesElement,
 	BaseIntegrationContext,
 	HtmlTemplateProps,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
 	InternalRouteRendererOptions,
@@ -1248,7 +1249,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.dependencyResolverService.processComponentDependencies(components, this.name);
 	}
 
-	getRouteHtmlFinalization(renderOptions: InternalIntegrationRendererRenderOptions<C>): RouteHtmlFinalization {
+	getRouteHtmlFinalization(renderOptions: DocumentRenderOptions<C>): RouteHtmlFinalization {
 		const hmrManager = this.getActiveHmrManager();
 		return buildRouteHtmlFinalization({
 			devToolbarContribution: hmrManager && ((input) => hmrManager.getDevToolbarContribution(input)),
@@ -1263,7 +1264,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	async transformRouteHtml(
 		html: string,
 		htmlContributions: HtmlDocumentContribution[] | undefined,
-		renderOptions: InternalIntegrationRendererRenderOptions<C>,
+		renderOptions: DocumentRenderOptions<C>,
 	): Promise<RouteRendererBody> {
 		const body = this.htmlTransformer.transform(html, {
 			contributions: htmlContributions,
@@ -1347,11 +1348,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	/**
 	 * Resolves a route's component assets.
 	 *
-	 * @remarks `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell.
+	 * @remarks
+	 * `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell. The assets of
+	 * a `partial` are also its asset manifest, so a renderer adds the ones a document would get from its markup.
 	 */
 	async resolveRouteDependencies(input: {
 		components: (EcoComponent | Partial<EcoComponent>)[];
 		declarationOrder?: boolean;
+		partial?: true;
 	}): Promise<{ resolvedDependencies: ProcessedAsset[] }> {
 		return {
 			resolvedDependencies: input.declarationOrder
@@ -1717,7 +1721,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * so its errors still go through core's wrap.
 	 */
 	protected async renderRouteDocument(options: IntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {
-		const internalOptions = options as InternalIntegrationRendererRenderOptions<C>;
+		const internalOptions = options as DocumentRenderOptions<C>;
 		await this.beforeRender(options);
 		const documentShellProps = this.integrationHooks.documentShellProps?.(options);
 		return await this.renderPageWithDocumentShell({

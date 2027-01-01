@@ -1,4 +1,3 @@
-import { FOREIGN_SUBTREE_TOKENS } from './foreign-subtree-token.ts';
 import { findCommentEnd, RAW_TEXT_ELEMENTS, scanTag, VOID_ELEMENTS } from './html-tokenizer.ts';
 
 /**
@@ -30,8 +29,8 @@ export function* readTags(html: string): Generator<{ name: string; start: number
 }
 
 /**
- * Whether `html` is exactly one root element, with nothing but whitespace around it. A Foreign Subtree token counts as
- * an element.
+ * Whether `html` is exactly one root element, with nothing but whitespace around it. A Foreign Subtree token is text,
+ * no element yet.
  *
  * @remarks
  * Only tags with the name of the root are matched up, so an end tag that HTML lets a child leave out, as in
@@ -40,11 +39,10 @@ export function* readTags(html: string): Generator<{ name: string; start: number
  * @internal
  */
 export function hasSingleRootElement(html: string): boolean {
-	const markup = html.replace(FOREIGN_SUBTREE_TOKENS, '<x></x>');
-	const rootStart = markup.length - markup.trimStart().length;
+	const rootStart = html.length - html.trimStart().length;
 	let root: string | undefined;
 	let depth = 0;
-	for (const { name, start, end, selfClosing } of readTags(markup)) {
+	for (const { name, start, end, selfClosing } of readTags(html)) {
 		if (root === undefined) {
 			if (start !== rootStart || name === '!--' || name.startsWith('/')) return false;
 			root = name;
@@ -53,7 +51,7 @@ export function hasSingleRootElement(html: string): boolean {
 		if (name === `/${root}`) depth -= 1;
 		else if (name !== root) continue;
 		else if (!VOID_ELEMENTS.has(root) && !selfClosing) depth += 1;
-		if (depth === 0) return markup.slice(end).trim().length === 0;
+		if (depth === 0) return html.slice(end).trim().length === 0;
 	}
 	return false;
 }

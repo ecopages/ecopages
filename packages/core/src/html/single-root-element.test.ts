@@ -73,17 +73,7 @@ describe('hasSingleRootElement', () => {
 		expect(hasSingleRootElement('<a href=/docs/>x</a>')).toBe(true);
 	});
 
-	it.each(['__kitajs_foreign_subtree__root__1__', '__ecopages-jsx_foreign_subtree__eco-page-1_n_2__3__'])(
-		'counts a Foreign Subtree token as an element: %s',
-		(html) => {
-			expect(hasSingleRootElement(html)).toBe(true);
-		},
-	);
-
-	it.each([
-		'__react_foreign_subtree__root__1____react_foreign_subtree__root__2__',
-		'__react_foreign_subtree__root__1__<p>x</p>',
-	])('counts each Foreign Subtree token on its own: %s', (html) => {
-		expect(hasSingleRootElement(html)).toBe(false);
+	it('does not take a Foreign Subtree token as an element', () => {
+		expect(hasSingleRootElement('__kitajs_foreign_subtree__root__1__')).toBe(false);
 	});
 });

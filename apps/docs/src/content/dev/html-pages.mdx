@@ -72,6 +72,8 @@ Other Pages get their assets from the [Page Package](/dev/graph-to-html). An HTM
 
 The body renders through the same document-shell composition as other Pages, so an `html.html`, a built-in, a JSX or a React shell all work. When another Integration's Page uses `html.html`, it hands the shell to this renderer as a Foreign Child.
 
+A partial render of an HTML Page is the body of its file, without the head or a shell. The local stylesheets and scripts core processes and the `<style>` blocks, those of the head included, are the partial's Dependencies (`resolveRouteDependencies`), so its asset manifest lists them and `applyPartial()` loads them as for any other view. The body leaves their tags out. Any other head tag, such as one with a public or external URL or an inline script, is left out with the head.
+
 The local files a Page or shell loads are its watch files. Editing a stylesheet that the shell links invalidates every route in that shell, also those of other Integrations.
 
 ### Module scripts

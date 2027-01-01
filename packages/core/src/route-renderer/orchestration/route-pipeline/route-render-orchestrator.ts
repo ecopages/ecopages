@@ -391,7 +391,13 @@ export class RouteRenderOrchestrator {
 		const resolvedDependencies = await measureRouteRenderPhase(
 			this.requestPipelineMetrics,
 			'resolve-dependencies',
-			() => this.resolveShellDependencies(renderer, finalResolvedInputs, shellDependencyComponents),
+			() =>
+				this.resolveShellDependencies(
+					renderer,
+					finalResolvedInputs,
+					shellDependencyComponents,
+					routeOptions.partial,
+				),
 		);
 		const pageBrowserGraph = routeOptions.partial
 			? undefined
@@ -491,6 +497,7 @@ export class RouteRenderOrchestrator {
 		renderer: RouteRenderHost<C>,
 		resolvedInputs: RouteRenderOrchestratorResolvedInputs,
 		components: EcoComponent[],
+		partial: true | undefined,
 	): Promise<ProcessedAsset[]> {
 		const pageIdentity = getComponentIdentity(resolvedInputs.Page);
 		const key =
@@ -512,6 +519,7 @@ export class RouteRenderOrchestrator {
 		const { resolvedDependencies } = await renderer.resolveRouteDependencies({
 			components,
 			declarationOrder: key !== undefined,
+			partial,
 		});
 		if (key) ledger.recordShell(key, resolvedDependencies);
 		return resolvedDependencies;

@@ -229,9 +229,9 @@ export function uniqueIslandIntegrationNames(plan: PageClientPlan): string[] {
  *
  * @remarks
  * `islandEntries` lists components whose Integration differs from their parent's, and those that declare
- * themselves an Island (`declared`), excluding the Html shell and Layouts. This returns the ones owned by `integrationName`, also when
- * it owns the page: such an island sits inside a component of another Integration, which
- * no page hydration reaches.
+ * themselves an Island (`declared`), excluding the Html shell and Layouts. This returns the ones owned by
+ * `integrationName`, also when it owns the page: such an island sits inside a component of another Integration,
+ * which no page hydration reaches.
  */
 export function selectHydrationIslandEntries(
 	plan: Pick<PageClientPlan, 'islandEntries'>,

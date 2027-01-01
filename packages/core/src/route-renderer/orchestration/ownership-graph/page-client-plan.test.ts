@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import type { EcoComponent, ResolvedLazyTrigger } from '../../../types/contracts.ts';
+import { eco } from '../../../eco/eco.ts';
 import { setPendingLazyClientAssets, setResolvedLazyTriggers } from '../../../eco/component-internal-state.ts';
 import {
 	collectPageClientPlan,
@@ -295,41 +296,46 @@ test('collectPageClientPlan marks a declared Island only the tree of the Page re
 	assert.deepEqual(entry, { component: island, file: '/app/island.tsx', integrationName: 'react' });
 });
 
-test('A React Layout around a Kita Page is not an island', () => {
-	const layout = createComponent({ integration: 'react', file: '/app/layout.tsx' });
-	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx' });
+function createPageWithLayout(layoutDependencies: EcoComponent[] = []) {
+	const layout = eco.layout({
+		integration: 'react',
+		identity: { id: 'layout', file: '/app/layout.tsx', integration: 'react' },
+		dependencies: { components: layoutDependencies },
+		render: () => '',
+	});
+	const page = eco.page({
+		integration: 'kitajs',
+		identity: { id: 'page', file: '/app/page.kita.tsx', integration: 'kitajs' },
+		layout,
+		render: () => '',
+	});
 
-	const plan = collectPageClientPlan(
+	return collectPageClientPlan(
 		[
 			{ component: layout, source: 'layout' },
 			{ component: page, source: 'page' },
 		],
 		'kitajs',
 	);
+}
 
-	assert.deepEqual(plan.islandEntries, []);
+test('A React Layout around a Kita Page is not an island', () => {
+	assert.deepEqual(createPageWithLayout().islandEntries, []);
 });
 
 test('collectPageClientPlan counts a declared Island inside a Layout of another Integration', () => {
 	const island = createComponent({ integration: 'react', file: '/app/island.tsx' });
 	island.config!.island = true;
-	const layout = createComponent({ integration: 'react', file: '/app/layout.tsx', children: [island] });
-	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx' });
 
-	const plan = collectPageClientPlan(
-		[
-			{ component: layout, source: 'layout' },
-			{ component: page, source: 'page' },
-		],
-		'kitajs',
-	);
-
-	assert.deepEqual(plan.islandEntries, [{ component: island, file: '/app/island.tsx', integrationName: 'react' }]);
+	assert.deepEqual(createPageWithLayout([island]).islandEntries, [
+		{ component: island, file: '/app/island.tsx', integrationName: 'react' },
+	]);
 });
 
 test('collectPageClientPlan keeps the Island of a Layout that a Component in the Page tree also declares', () => {
 	const card = createComponent({ integration: 'react', file: '/app/card.tsx' });
-	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx', children: [card] });
+	const box = createComponent({ integration: 'kitajs', file: '/app/box.kita.tsx', children: [card] });
+	const page = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx', children: [box] });
 
 	const plan = collectPageClientPlan(
 		[

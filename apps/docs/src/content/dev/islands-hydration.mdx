@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## Declaring and planning
 
-`collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (the Html shell and Layouts excluded, which render as document parts and have no Island Host), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
+`collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (not the Html shell or a Layout, which render as document parts and have no Island Host), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
 
 - **Page owner.** An Island of the Page's Integration inside another Integration's Component is left alone by the page bootstrap. The rest of the tree is hydrated by that bootstrap, if the Page hydrates. When a page root renders such a Component anew, `fillBoundary` puts its server HTML back and runs an island bootstrap again when that HTML holds a host for it.
 - **Assets.** Core calls `buildIslandClientAssets` of the Page owner and of every other Integration with Islands on the plan (`buildPageClientBrowserAssets`). So a React Island gets hydration on a Kita Page and on a React Page alike.

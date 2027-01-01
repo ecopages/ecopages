@@ -6,4 +6,4 @@
 '@ecopages/solid': patch
 ---
 
-Integrations no longer report whether a render can take root attributes: core checks the HTML.
+Match `@ecopages/core`, which removes `canAttachAttributes` and checks for a single root element itself.

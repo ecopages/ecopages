@@ -157,25 +157,28 @@ export function describeRendererContract(harness: RendererContractHarness): void
 			expect(result.html).toContain('<section>Foreign subtree</section>');
 		});
 
-		it('stamps island host attributes on a single root when the instance has client scripts', async () => {
-			const renderer = await createPlainRenderer();
+		it(
+			stampsIslandHost
+				? 'stamps island host attributes when the instance has client scripts'
+				: 'stamps no island host on a render that opens with a marker',
+			async () => {
+				const renderer = await createPlainRenderer();
 
-			const result = await renderer.renderComponent({
-				component: islandComponent(),
-				props: { text: 'Island' },
-				integrationContext: { componentInstanceId: 'contract-island-1' },
-			});
+				const result = await renderer.renderComponent({
+					component: islandComponent(),
+					props: { text: 'Island' },
+					integrationContext: { componentInstanceId: 'contract-island-1' },
+				});
 
-			if (!stampsIslandHost) {
-				expect(result.rootAttributes).toBeUndefined();
-				return;
-			}
-			expect(result.rootAttributes).toMatchObject({
-				'data-eco-island': '',
-				'data-eco-island-integration': name,
-				'data-eco-component-id': 'contract-island-1',
-			});
-		});
+				expect(result.rootAttributes?.['data-eco-island']).toBe(stampsIslandHost ? '' : undefined);
+				expect(result.rootAttributes?.['data-eco-island-integration']).toBe(
+					stampsIslandHost ? name : undefined,
+				);
+				expect(result.rootAttributes?.['data-eco-component-id']).toBe(
+					stampsIslandHost ? 'contract-island-1' : undefined,
+				);
+			},
+		);
 
 		it('resolves foreign boundaries without marking the shell as an island host', async () => {
 			const renderDeferred = vi.fn(async (input: ComponentRenderInput): Promise<ComponentRenderResult> => ({

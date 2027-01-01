@@ -13,7 +13,7 @@ Hydratable component instances stamp a small, integration-agnostic attribute set
 | Attribute | Purpose |
 | :--- | :--- |
 | `data-eco-island` | Marks the element as an interactive island host |
-| `data-eco-island-integration` | Owning integration (`react`, `solid`, `lit`, `kitajs`, `ecopages-jsx`, …) |
+| `data-eco-island-integration` | Owning integration (`react`, `solid`, `kitajs`, `ecopages-jsx`, …) |
 | `data-eco-component-id` | Stable instance id from the render pipeline |
 | `data-eco-component-key` | Optional module key used by client hydration (React) |
 | `data-eco-props` | Optional props snapshot for hydration: base64 of UTF-8 JSON |
@@ -28,7 +28,9 @@ Core applies island host metadata through `finalizeIslandComponentRender()` when
 2. The rendered HTML has a single root element
 3. The component itself ships at least one client `script`
 
-Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements keeps its HTML as it is. Scripts of Foreign Children, components of another integration nested inside it, do not count. A Lit component without scripts that wraps a React island is not stamped as an island host.
+Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements keeps its HTML as it is.
+
+Scripts of Foreign Children, components of another integration nested inside it, do not count. A Kita component without scripts that wraps a React island is not stamped as an island host.
 
 Island client modules come from the page client plan: every component whose integration differs from its parent's, except the Html shell. A component is an island if any of its parents belongs to another integration, and it is listed once. A [React](/docs/integrations/react#islands) or [Solid](/docs/integrations/solid#islands) component is also one when it sets `island` and the tree around it does not hydrate.
 

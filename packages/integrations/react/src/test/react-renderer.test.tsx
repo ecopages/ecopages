@@ -303,13 +303,18 @@ describe('ReactRenderer', () => {
 					<span>Two</span>
 				</>
 			)) as unknown as EcoComponent<object>;
+			Component.config = {
+				identity: { id: 'fragment', file: pageFilePath, integration: 'react' },
+			};
 
 			const result = await testRenderer.renderComponent({
 				component: Component,
 				props: {},
+				integrationContext: { componentInstanceId: 'fragment-1' },
 			});
 
 			expect(result.rootAttributes).toBeUndefined();
+			expect(result.html).not.toContain('<eco-island');
 			expect(result.html).toContain('<span>One</span>');
 		});
 
@@ -835,13 +840,18 @@ describe('ReactRenderer', () => {
 					<span>Two</span>
 				</>
 			)) as unknown as EcoComponent<object>;
+			Component.config = {
+				identity: { id: 'fragment', file: pageFilePath, integration: 'react' },
+			};
 
 			const result = await testRenderer.renderComponentWithForeignChildren({
 				component: Component,
 				props: {},
+				integrationContext: { componentInstanceId: 'fragment-1' },
 			});
 
 			expect(result.rootAttributes).toBeUndefined();
+			expect(result.html).not.toContain('<eco-island');
 			expect(result.integrationName).toBe('react');
 			expect(result.html).toContain('<span>One</span>');
 			expect(result.html).toContain('<span>Two</span>');

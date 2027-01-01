@@ -260,6 +260,12 @@ describe('HtmlTransformerService', () => {
 		expect(result).toBe('   <aside aria-live="polite">Content</aside>');
 	});
 
+	it('leaves a lone Foreign Subtree token as it is, since it is no element yet', () => {
+		const token = '__kitajs_foreign_subtree__root__1__';
+
+		expect(applyAttributesToRootElement(token, { 'data-a': '1' })).toBe(token);
+	});
+
 	it('leaves markup with two root elements as it is', () => {
 		expect(applyAttributesToRootElement('<p>a</p><p>b</p>', { 'data-a': '1' })).toBe('<p>a</p><p>b</p>');
 	});

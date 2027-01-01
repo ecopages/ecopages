@@ -83,13 +83,13 @@ Rows:
 
 - a component renders as structured output with the Integration's name
 - the foreign subtree payload of a plain component (no root attributes, `first-element` attachment)
-- island host attributes are stamped when the instance has client scripts
+- island host attributes are stamped when the instance has client scripts and renders one root element
 - a foreign boundary resolves and leaves the script-less shell unstamped
 - a deferred foreign layout resolves, and the explicit view equals the filesystem page, head included
 - a layout that does not render its children is reported (a warning outside static generation)
 - a view that throws fails with the Integration's error prefix and the cause
 
-The harness supplies `name`, `errorPrefix`, `createRenderer({ integrations, processDependencies })`, `makeComponent(spec)` and `makeView(spec)`. The renderer's document shell must print `metadata.title` in `<head>`. Optional `viewFile` sets the file key. `createStringMarkupContractFactories(name)` builds `makeComponent` and `makeView` for Integrations whose components return HTML strings (kitajs, mdx, lit).
+The harness supplies `name`, `errorPrefix`, `createRenderer({ integrations, processDependencies })`, `makeComponent(spec)` and `makeView(spec)`. The renderer's document shell must print `metadata.title` in `<head>`. Optional `viewFile` sets the file key, and `stampsIslandHost: false` (default `true`) says the renders of the Integration open with a marker, as Lit's do, so none is stamped. `createStringMarkupContractFactories(name)` builds `makeComponent` and `makeView` for Integrations whose components return HTML strings (kitajs, mdx, lit).
 
 Core owns status, headers, partial views and the shared island and foreign-subtree plumbing against a test renderer (`integration-renderer.test.ts`). Keep framework-specific cases in the Integration's own tests; do not repeat a contract row there.
 

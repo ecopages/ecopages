@@ -142,6 +142,7 @@ Core has its own small HTML tools, all built on the lexical rules in `html-token
 | File | Used for |
 | :-- | :-- |
 | `html-rewriter.ts` | Inserting tags and setting attributes, with the part of the `HTMLRewriter` API core needs. `rewriteLeadingElement` reads only the start tag of a fragment, which is how a Foreign Subtree gets its root attributes ([Integrations and foreign children](/dev/integrations-foreign-children#foreign-children-and-foreign-subtrees)). |
+| `single-root-element.ts` | Telling whether a render has one root element, which root attributes need. |
 | `html-source-parser.ts` | Reading a document with source offsets, so HTML Pages can splice their markup. |
 | `browser-build-meta.ts` | Writing the browser build id into the document, last, so it wins over a copy in the Page's markup. |
 

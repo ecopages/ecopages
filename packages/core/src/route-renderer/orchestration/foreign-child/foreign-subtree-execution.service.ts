@@ -1,5 +1,5 @@
 import { applyAttributesToRootElement } from '../../../html/html-transformer.service.ts';
-import { getForeignSubtreeTokenPrefix } from '../../../html/foreign-subtree-token.ts';
+import { createForeignSubtreeToken, getForeignSubtreeTokenPrefix } from '../../../html/foreign-subtree-token.ts';
 import { getForeignSubtreeResolutionContextKey } from './owning-renderer-resolution.ts';
 import type {
 	BaseIntegrationContext,
@@ -232,7 +232,11 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 
 		runtimeContext.nextForeignSubtreeId += 1;
 		const foreignSubtreeId = runtimeContext.nextForeignSubtreeId;
-		const token = createForeignSubtreeToken(tokenPrefix, runtimeContext, foreignSubtreeId);
+		const token = createForeignSubtreeToken(
+			tokenPrefix,
+			runtimeContext.componentInstanceScope ?? 'root',
+			foreignSubtreeId,
+		);
 		runtimeContext.queuedResolutions.push({
 			token,
 			component: input.component,
@@ -605,14 +609,6 @@ async function runInForeignOwningRenderer<TResult>(options: {
 		...delegatedInputWithCache,
 		children: delegatedChildren,
 	});
-}
-
-function createForeignSubtreeToken(
-	tokenPrefix: string,
-	runtimeContext: QueuedForeignSubtreeResolutionContext,
-	foreignSubtreeId: number,
-): string {
-	return `${tokenPrefix}${runtimeContext.componentInstanceScope ?? 'root'}__${foreignSubtreeId}__`;
 }
 
 function ensureRuntimeContext<TContext extends QueuedForeignSubtreeResolutionContext>(options: {

@@ -58,13 +58,16 @@ describe('hasSingleRootElement', () => {
 		expect(hasSingleRootElement('<section>Body</section><footer>x</footer>')).toBe(false);
 	});
 
-	it.each([
-		'__kitajs_foreign_subtree__root__1__',
-		'__ecopages-jsx_foreign_subtree__eco-page-1_n_2__3__',
-		'  <div>__react_foreign_subtree__root__1__</div>',
-	])('counts a Foreign Subtree token as an element: %s', (html) => {
-		expect(hasSingleRootElement(html)).toBe(true);
+	it('reads an unquoted value that ends in a slash as a value, not as a self-closing tag', () => {
+		expect(hasSingleRootElement('<a href=/docs/>x</a>')).toBe(true);
 	});
+
+	it.each(['__kitajs_foreign_subtree__root__1__', '__ecopages-jsx_foreign_subtree__eco-page-1_n_2__3__'])(
+		'counts a Foreign Subtree token as an element: %s',
+		(html) => {
+			expect(hasSingleRootElement(html)).toBe(true);
+		},
+	);
 
 	it.each([
 		'__react_foreign_subtree__root__1____react_foreign_subtree__root__2__',

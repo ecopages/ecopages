@@ -242,7 +242,7 @@ Use `@ecopages/core/build` for build adapters and build plugins. Use `@ecopages/
 
 Use `@ecopages/core/client` for browser navigation and client runtime helpers, and `@ecopages/core/dev-client` for HMR handlers, build errors and a custom Dev Toolbar (`defineDevTool`).
 
-React and Solid Island Hosts mount when a DOM swap inserts them. Import `mountIslands` and `unmountIslands` from `@ecopages/core/client` to manage a subtree at an explicit point in your swap. Use `applyPartial(target, response)` with a trusted `ctx.renderPartial()` response to load the fragment's assets before insertion. `ctx.renderPartialData()` returns its HTML and asset URLs for JSON responses.
+React and Solid Island Hosts mount when a DOM swap inserts them. Import `mountIslands` and `unmountIslands` from `@ecopages/core/client` to manage a subtree at an explicit point in your swap. Use `applyPartial(target, response)` with a trusted `ctx.renderPartial()` response to load the fragment's assets before insertion. A response without a 2xx status rejects with a `PartialResponseError`, which holds the status and, for HTML, the parsed fragment. `ctx.renderPartialData()` returns its HTML and asset URLs for JSON responses.
 
 ### Runtime-Loaded Entries
 

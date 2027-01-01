@@ -98,7 +98,6 @@ describe('IntegrationRenderer', () => {
 	it('creates a renderer from hooks without a renderer subclass', async () => {
 		const renderComponent = vi.fn(async () => ({
 			html: '<main>hook-rendered</main>',
-			canAttachAttributes: false,
 			integrationName: 'hooked',
 		}));
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
@@ -115,7 +114,6 @@ describe('IntegrationRenderer', () => {
 			}),
 		).toEqual({
 			html: '<main>hook-rendered</main>',
-			canAttachAttributes: false,
 			integrationName: 'hooked',
 		});
 		expect(renderComponent).toHaveBeenCalledOnce();
@@ -125,7 +123,6 @@ describe('IntegrationRenderer', () => {
 		const HookRenderer = createIntegrationRenderer('hooked', {
 			renderComponent: async () => ({
 				html: '<button>hook-rendered</button>',
-				canAttachAttributes: true,
 				integrationName: 'hooked',
 			}),
 		});
@@ -161,7 +158,6 @@ describe('IntegrationRenderer', () => {
 	it('refuses a component that declares itself an island in an Integration that has none', async () => {
 		const renderComponent = vi.fn(async () => ({
 			html: '<b>static</b>',
-			canAttachAttributes: true,
 			integrationName: 'hooked',
 		}));
 		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
@@ -182,7 +178,6 @@ describe('IntegrationRenderer', () => {
 		const hookFactory = vi.fn((options) => ({
 			renderComponent: async () => ({
 				html: `<main>${options.appConfig.rootDir}</main>`,
-				canAttachAttributes: false,
 				integrationName: 'hooked',
 			}),
 		}));
@@ -224,12 +219,10 @@ describe('IntegrationRenderer', () => {
 	it('merges a renderer-options hook factory over generated renderer hooks', async () => {
 		const defaultRenderComponent = vi.fn(async () => ({
 			html: '<main>default</main>',
-			canAttachAttributes: false,
 			integrationName: 'hooked',
 		}));
 		const configuredRenderComponent = vi.fn(async () => ({
 			html: '<main>configured</main>',
-			canAttachAttributes: false,
 			integrationName: 'hooked',
 		}));
 		const optionsFactory = vi.fn((_options: IntegrationRendererHookFactoryOptions) => ({
@@ -260,13 +253,11 @@ describe('IntegrationRenderer', () => {
 		const foreignChildValue = { $$typeof: Symbol.for('react.element') };
 		const renderComponent = vi.fn(async (input: ComponentRenderInput) => ({
 			html: String(await (input.component as (props: Record<string, unknown>) => unknown)(input.props)),
-			canAttachAttributes: true,
 			integrationName: 'hooked',
 		}));
 		const renderQueuedChildren = vi.fn(async () => ({ html: '<strong>queued child</strong>' }));
 		const foreignRender = vi.fn(async (input: ComponentRenderInput) => ({
 			html: `<aside>${String(input.children ?? '')}</aside>`,
-			canAttachAttributes: true,
 			integrationName: 'foreign',
 		}));
 		const foreignRenderer = {
@@ -857,12 +848,10 @@ describe('IntegrationRenderer', () => {
 	it('uses a fresh foreign-renderer cache for each render execution', async () => {
 		const firstRender = vi.fn(async () => ({
 			html: '<button>first renderer</button>',
-			canAttachAttributes: true,
 			integrationName: 'foreign-renderer',
 		}));
 		const secondRender = vi.fn(async () => ({
 			html: '<button>second renderer</button>',
-			canAttachAttributes: true,
 			integrationName: 'foreign-renderer',
 		}));
 		const firstRenderer = {
@@ -1022,7 +1011,6 @@ describe('IntegrationRenderer', () => {
 				hooks: {
 					renderComponent: async (input) => ({
 						html: '<b>island</b>',
-						canAttachAttributes: true,
 						integrationName: 'islands',
 						...(input.props.island ? { rootAttributes: { 'data-eco-island': '' } } : {}),
 					}),
@@ -1749,7 +1737,6 @@ describe('IntegrationRenderer', () => {
 			});
 
 			expect(result.integrationName).toBe('test-renderer');
-			expect(result.canAttachAttributes).toBe(true);
 			expect(result.html).toContain('<h1>Hello Component</h1>');
 		});
 	});
@@ -1812,7 +1799,6 @@ describe('IntegrationRenderer', () => {
 			const explicitRenderer = {
 				renderComponent: vi.fn(async (_input: ComponentRenderInput) => ({
 					html: '<aside>Nested</aside>',
-					canAttachAttributes: true,
 					integrationName: 'explicit-renderer',
 				})),
 				renderComponentWithForeignChildren: vi.fn(async (input: ComponentRenderInput) =>
@@ -1837,7 +1823,6 @@ describe('IntegrationRenderer', () => {
 			renderer.RenderedBody = '<html><body><main>Test Page</main></body></html>';
 			renderer.MockComponentRenderResult = {
 				html: '<main>Test Page</main>',
-				canAttachAttributes: true,
 				integrationName: 'test-renderer',
 				rootAttributes: { 'data-eco-component-id': 'eco-page-root' },
 			};
@@ -2149,17 +2134,35 @@ describe('IntegrationRenderer', () => {
 			);
 		});
 
-		it('does not check a partial explicit view, which prepares no graph', async () => {
-			vi.stubEnv('NODE_ENV', 'development');
-			const View = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
-			const renderer = new TestIntegrationRenderer({
-				appConfig: testAppConfig,
-				assetResolver: testAssetService,
+		const renderPartial = async (options: { listed: boolean }) => {
+			const rendered = createComponent(undeclaredFile, { stylesheets: ['./card.css'] });
+			const View = createComponent(path.resolve('/app/pages/render-only-view.ts'), {
+				components: options.listed ? [rendered] : [],
 			});
+			const renderer = new (class extends TestIntegrationRenderer {
+				override async renderComponent(input: ComponentRenderInput) {
+					if (input.component === View) {
+						await this.renderComponentWithForeignChildren({ component: rendered, props: {} });
+					}
+					return super.renderComponent(input);
+				}
+			})({ appConfig: testAppConfig, assetResolver: testAssetService });
 
-			const response = await renderer.renderExplicitView(View, {}, { partial: true });
+			return (await renderer.renderExplicitView(View, {}, { partial: true })).text();
+		};
 
-			expect(await response.text()).toBe(`<p>${undeclaredFile}</p>`);
+		it('fails a partial that reaches a component its graph did not collect, as a Page render does', async () => {
+			vi.stubEnv('NODE_ENV', 'development');
+
+			await expect(renderPartial({ listed: false })).rejects.toThrow(
+				`Component "${undeclaredFile}" was rendered but route preparation did not collect it`,
+			);
+		});
+
+		it('renders a partial whose graph collected every component it reaches', async () => {
+			vi.stubEnv('NODE_ENV', 'development');
+
+			await expect(renderPartial({ listed: true })).resolves.toContain('render-only-view.ts</p>');
 		});
 	});
 
@@ -2287,6 +2290,21 @@ describe('IntegrationRenderer', () => {
 			const { importModule, renderer, Page, appConfig } = createPreloadingApp('lit');
 
 			await render(renderer, Page);
+
+			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
+			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);
+		});
+
+		it('evaluates the ssr scripts of the Components a partial view declares', async () => {
+			const { importModule, renderer, appConfig } = createPreloadingApp('lit');
+			const view = eco.component({
+				integration: 'lit',
+				identity: { id: 'view', file: path.resolve('/app/components/view.tsx'), integration: 'lit' },
+				dependencies: { components: [scriptHost('ejsx-counter', 'ecopages-jsx')] },
+				render: () => '<div></div>',
+			}) as EcoComponent<object>;
+
+			await renderer.renderExplicitPartial(view, {}, {});
 
 			expect(importModule).toHaveBeenCalledExactlyOnceWith(script);
 			expect(preloadedBy(appConfig)).toEqual(['ecopages-jsx']);

@@ -30,7 +30,7 @@ export function collectPreparedGraphComponents(
  * Fails a render that reaches a component whose assets route preparation did not collect.
  *
  * @remarks
- * Without a map (production, or a partial view that prepares no graph) nothing is checked.
+ * Without a map (production) nothing is checked.
  * A component without an identity file or a `dependencies` config has no assets to collect.
  * A component that is declared but sits only under parents without an identity file gets its own
  * message, because declaring it again would not help.

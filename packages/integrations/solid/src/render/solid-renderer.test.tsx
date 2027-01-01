@@ -117,6 +117,14 @@ const Pending = (props: { onStart?: () => void }) => {
 const logs = () => [vi.spyOn(appLogger, 'warn'), vi.spyOn(appLogger, 'error')];
 
 describe('SolidRenderer', () => {
+	it.each([true, false])('makes a Page a root as hydratePages says: %s', async (hydratePages) => {
+		const page = createPage({ render: () => <p>report</p> });
+
+		const html = await readHtml(await execute(page, undefined, undefined, { hydratePages }));
+
+		expect(html.includes('<eco-solid-root')).toBe(hydratePages);
+	});
+
 	it('puts a Page and its Layout in one root that names the Page and carries their props', async () => {
 		const Layout = eco.layout<JSX.Element>({
 			identity: identity('layout'),
@@ -265,7 +273,7 @@ describe('SolidRenderer', () => {
 	it.each([
 		['development', '/assets/comments.js'],
 		['production', undefined],
-	])('takes any prop in %s for a component that only renderPartial renders', async (environment, moduleUrl) => {
+	])('takes any prop in %s for a component no document shows as an island', async (environment, moduleUrl) => {
 		onTestFinished(() => void vi.unstubAllEnvs());
 		vi.stubEnv('NODE_ENV', environment);
 		const Comments = eco.component<{ date: Date }, JSX.Element>({
@@ -278,9 +286,12 @@ describe('SolidRenderer', () => {
 			(moduleUrl && { srcUrl: moduleUrl }) as never,
 		);
 		const prepare = () =>
-			prepareView(appConfig, { component: Comments as EcoComponent, props: { date: new Date(0) } }, 'eco-1-', {
-				hydratePages: true,
-			});
+			prepareView(
+				appConfig,
+				{ component: Comments as EcoComponent, props: { date: new Date(0) }, hydrates: true },
+				'eco-1-',
+				{},
+			);
 
 		expect((await prepare()).open === '').toBe(moduleUrl === undefined);
 
@@ -288,6 +299,41 @@ describe('SolidRenderer', () => {
 		const bootstrap = { importPath: 'boot', developmentImportPath: 'boot', scriptId: 'boot' };
 		await createRootAssets(appConfig, [{ file: '/app/src/comments.tsx' }], { direct: bootstrap, late: bootstrap });
 		await expect(prepare()).rejects.toThrow('/app/src/comments.tsx got a Date as props.date');
+	});
+
+	it.each(['development', 'production'])(
+		'keeps a non-island partial root static in %s, although it has a browser module',
+		async (environment) => {
+			onTestFinished(() => void vi.unstubAllEnvs());
+			vi.stubEnv('NODE_ENV', environment);
+			const Comments = eco.component<{ date: Date }, JSX.Element>({
+				identity: identity('comments'),
+				integration: 'solid',
+				render: (props) => <time>{props.date.toISOString()}</time>,
+			});
+
+			const { html } = await (
+				await createRenderer()
+			).renderExplicitPartial(Comments as EcoComponent<{ date: Date }>, { date: new Date(0) }, {});
+
+			expect(html).not.toContain('eco-solid-root');
+			expect(html).toMatch(/<time[^>]*>1970-01-01T00:00:00.000Z<\/time>$/);
+		},
+	);
+
+	it.each(['development', 'production'])('makes a declared island a partial root in %s', async (environment) => {
+		onTestFinished(() => void vi.unstubAllEnvs());
+		vi.stubEnv('NODE_ENV', environment);
+		const Like = eco.component<object, JSX.Element>({
+			identity: identity('like'),
+			integration: 'solid',
+			island: true,
+			render: () => <button>like</button>,
+		});
+
+		const { html } = await (await createRenderer()).renderExplicitPartial(Like as EcoComponent<object>, {}, {});
+
+		expect(html).toMatch(/<eco-solid-root[^>]* data-eco-island=""[^>]*><button[^>]*>like<\/button>/);
 	});
 
 	it.each([true, false])('fails around an Html template without <head>, with stream: %s', async (stream) => {

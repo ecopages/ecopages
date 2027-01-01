@@ -1,6 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
+import {
+	followRenderSignal,
+	type LateFrame,
+	type RenderDelivery,
+	type StreamedRender,
+} from '@ecopages/core/integration';
 import { renderToStream } from '@solidjs/web';
 import { createFragmentMarks, markFragments, removeMarks } from '../solid-internals/mark-fragments.ts';
 import {
@@ -12,7 +17,6 @@ import {
 import { UnsupportedSolidError } from '../solid-internals/unsupported-solid-error.ts';
 import { renderFallbacks, type SolidOnError, type SolidRenderInput } from './finished-render.ts';
 import { guardView } from './guard-view.ts';
-import { watchDelivery } from './watch-delivery.ts';
 
 export type SolidStreamInput = SolidRenderInput & {
 	delivery: RenderDelivery;
@@ -108,7 +112,7 @@ class SolidOutput {
 export async function streamView(input: SolidStreamInput): Promise<StreamedRender> {
 	const { view, renderId, lazy, delivery } = input;
 	delivery.clientSignal?.throwIfAborted();
-	const { signal, abort, stop } = watchDelivery(delivery);
+	const { signal, abort, stop } = followRenderSignal(delivery);
 	return new Promise((resolve, reject) => {
 		let hasShell = false;
 		let failed = false;
@@ -153,10 +157,7 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 				delivery.onError(error, { retriesInBrowser: false });
 			}
 		}) as SolidOnError;
-		const guarded = guardView(view, (error) => {
-			fail(error);
-			abort(error);
-		});
+		const guarded = guardView(view, fail, abort);
 		renderToStream(markFragments(guarded, output.fragmentMarks), {
 			renderId,
 			nonce: delivery.nonce,

@@ -26,12 +26,7 @@ export type LateFrame = {
 export type RenderDelivery = {
 	/** Unique in the document, and made only of letters, digits, `-` and `_`, so it is safe in an id or a script. */
 	renderId: string;
-	/**
-	 * Whether the document is sent while it renders, also for a Foreign Subtree, which itself renders finished.
-	 *
-	 * @remarks
-	 * {@link signal} is then the only time limit. A finished document may end its waiting earlier.
-	 */
+	/** Whether the document is sent while it renders, also for a Foreign Subtree, which itself renders finished. */
 	streams: boolean;
 	/** Goes on every inline script the render emits. */
 	nonce?: string;
@@ -49,8 +44,7 @@ export type RenderDelivery = {
 	 * Aborts only when the client leaves. Missing when the result is cached or the render answers no request.
 	 *
 	 * @remarks
-	 * For a finished render that has a time limit of its own, or none: reading it does not start the one of
-	 * {@link signal}. The render must fail with its reason.
+	 * Reading it does not start the time limit of {@link signal}. A render whose client left fails with its reason.
 	 */
 	clientSignal?: AbortSignal;
 	/**

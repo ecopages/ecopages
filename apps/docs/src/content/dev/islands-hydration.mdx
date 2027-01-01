@@ -5,6 +5,7 @@ section: rendering
 order: 14
 sources:
   - packages/core/src/islands/
+  - packages/core/src/html/single-root-element.ts
   - packages/core/src/route-renderer/orchestration/ownership-graph/
   - packages/core/src/build/browser-graph/
   - packages/integrations/react/src/client-graph/boundary-plugin.ts
@@ -18,6 +19,7 @@ sources:
   - packages/core/src/route-renderer/page-loading/dependency-resolver.ts
   - packages/core/src/route-renderer/orchestration/page-browser-graph/global-injector-assets.service.ts
   - packages/core/src/eco/global-injector-map.ts
+  - packages/core/src/eco/lazy-trigger-key.ts
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
   - packages/core/src/client/lazy-trigger-report.ts
@@ -48,9 +50,25 @@ sequenceDiagram
   B->>B: "hydrateRoot on each host"
 ```
 
+## What hydrates
+
+Core says for each render whether the browser hydrates what it renders, in `hydrates` of the `ComponentRenderInput`. React decides its Foreign Boundaries, declared Islands and `<body>` check from it; Solid decides whether a render is a root or static HTML. An Integration says that it hydrates its Pages with the `hydratesPages` hook.
+
+| Render | `hydrates` |
+| --- | --- |
+| A Page whose Integration sets `hydratesPages`, and its Layouts of that Integration | `true` |
+| A render core queues as a Foreign Child, a declared Island included | `true` |
+| A partial's root declared `island` | `true` |
+| The Html template, a Layout of another Integration, any other partial root | `false` |
+| A Page whose Integration does not hydrate, and its Layouts | `false` |
+
+`true` allows a root of its own and does not require one: React renders a Foreign Child with children as static HTML.
+
+A hook that only runs for a Page of its own Integration (`composePage`, `transformDocumentHtml`, `documentContributions`) gets no render input and reads the setting it passed as `hydratesPages`. The [page client plan](#declaring-and-planning) runs before any render, so it counts more Islands than may render.
+
 ## Declaring and planning
 
-`collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (the Html shell excluded), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
+`collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (not the Html shell or a Layout, which render as document parts and have no Island Host), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
 
 - **Page owner.** An Island of the Page's Integration inside another Integration's Component is left alone by the page bootstrap. The rest of the tree is hydrated by that bootstrap, if the Page hydrates. When a page root renders such a Component anew, `fillBoundary` puts its server HTML back and runs an island bootstrap again when that HTML holds a host for it.
 - **Assets.** Core calls `buildIslandClientAssets` of the Page owner and of every other Integration with Islands on the plan (`buildPageClientBrowserAssets`). So a React Island gets hydration on a Kita Page and on a React Page alike.
@@ -60,9 +78,12 @@ sequenceDiagram
 
 Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the result has one root element and the Component ships a script of its own.
 
+Core applies `rootAttributes`, to a Foreign Subtree and to a partial's root, only when the HTML has one root element (`hasSingleRootElement`), so no Integration reports it. The check counts a Foreign Subtree token as one element, though a lone token is no element yet and gets nothing. A Lit render opens with a `<!--lit-part-->` marker, so it is never stamped. React uses the same check, through `@ecopages/core/internal/server`, to decide whether a render can be an Island.
+
 - `componentShipsScript` reads the declarations of the Component and its nested Components of the same Integration, and stops at the first that ships one. Foreign Children do not count.
 - `finalizeIslandComponentRender`, for a custom Integration, decides from a list of the Component's own assets.
 - React stamps through `buildIslandHostAttributes`, adds `data-eco-component-key` and `data-eco-props`, and wraps the root in `<eco-island style="display:contents">`.
+- Solid writes the attributes into its own `<eco-solid-root>` too: `modulepreload` links can follow it, and core leaves HTML with two root elements as it is.
 
 `data-eco-island` is an empty presence marker, the same for every Integration, so select hosts with `[data-eco-island]`. An Integration with extra host metadata builds on `buildIslandHostAttributes`.
 
@@ -178,9 +199,8 @@ Why some trees stay unwrapped:
 
 - **A tree that never hydrates** keeps the foreign element where the Component put it, so a `<tr>` or `<option>` stays in its table or select and child-combinator CSS sees no extra element.
 - **The Html template** never hydrates. React finds the Page's first boundary in `<body>` by tag alone, so one of the template would be taken for it.
-- **A token before `<body`** stays unwrapped: a custom element ends the head, and a `partial` view can render the whole document.
 
-Whether a Page hydrates is decided once per route render, from the renderer's `hydratePages`. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
+React wraps Foreign Subtrees in a tree that [hydrates](#what-hydrates). In a view returned by `ctx.renderPartial()`, or a React Layout around another Integration's Page, only Island roots do. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
 
 ### In the build
 
@@ -247,7 +267,9 @@ A script entry of a Component can declare when it loads with `lazy`:
 | `{ 'on:interaction': 'mouseenter,focusin,click' }` | when one of the listed events fires; only those are held and replayed, so a first `click` is lost unless it is listed. React derives `onMouseEnter` from `mouseover`, so a replayed `mouseenter` does not reach it |
 | `{ 'on:visible': true }` or a margin string such as `'100px'` | when the Component enters the viewport, with an optional margin |
 
-Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and each group resolves to a `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and its sorted script URLs, so it does not depend on declaration order. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and the groups of a Component resolve to one `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and, for each group, its trigger and sorted script URLs, so it does not depend on declaration order. The global injector map keeps one rule per id and trigger, keyed by `getLazyTriggerKey()` (such as `on:interaction:click`), and the injector reads the trigger kind from the start of that key. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+
+A [partial](/dev/route-rendering#explicit-views) with lazy triggers carries a map and the bootstrap of its own, and `applyPartial()` inserts the map. The runtime keeps partial maps beside the latest Page map, also when it starts after them, and removes them on the next client navigation.
 
 ### The element that holds the trigger
 

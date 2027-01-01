@@ -72,9 +72,12 @@ describe('createLazyCollectionComponents', () => {
 			return undefined;
 		});
 
-		const prepared = await prepareView(appConfig, { component: Page, props: {}, documentPart: 'page' }, 'eco-2-', {
-			hydratePages: true,
-		});
+		const prepared = await prepareView(
+			appConfig,
+			{ component: Page, props: {}, documentPart: 'page', hydrates: true },
+			'eco-2-',
+			{},
+		);
 		const html = await renderToStream(prepared.view as () => JSX.Element, {
 			renderId: 'eco-2-',
 			...prepared.lazy!.options(() => {}),
@@ -105,9 +108,12 @@ describe('createLazyCollectionComponents', () => {
 			key === 'src/pages/posts/[slug].tsx' ? ({ srcUrl: '/assets/slug-page.js' } as never) : undefined,
 		);
 
-		const prepared = await prepareView(appConfig, { component: Page, props: {}, documentPart: 'page' }, 'eco-3-', {
-			hydratePages: true,
-		});
+		const prepared = await prepareView(
+			appConfig,
+			{ component: Page, props: {}, documentPart: 'page', hydrates: true },
+			'eco-3-',
+			{},
+		);
 		let manifestError: unknown;
 		await renderToStream(prepared.view as () => JSX.Element, {
 			renderId: 'eco-3-',

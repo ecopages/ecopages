@@ -19,7 +19,7 @@ importers:
         version: 0.3.0
       '@ecopages/scripts-injector':
         specifier: ^0.2.0
-        version: 0.2.0
+        version: 0.2.1
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
@@ -955,7 +955,7 @@ importers:
         version: 0.3.0
       '@ecopages/scripts-injector':
         specifier: ^0.2.0
-        version: 0.2.0
+        version: 0.2.1
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
@@ -1703,7 +1703,7 @@ importers:
         version: link:../../packages/integrations/react
       '@ecopages/scripts-injector':
         specifier: ^0.2.0
-        version: 0.2.0
+        version: 0.2.1
       '@ecopages/solid':
         specifier: workspace:*
         version: link:../../packages/integrations/solid
@@ -2535,7 +2535,7 @@ importers:
         version: link:../../packages/integrations/mdx
       '@ecopages/scripts-injector':
         specifier: ^0.2.0
-        version: 0.2.0
+        version: 0.2.1
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -3352,8 +3352,8 @@ packages:
       '@ecopages/jsx': '>=0.17.0'
       '@ecopages/signals': '>=0.17.0'
 
-  '@ecopages/scripts-injector@0.2.0':
-    resolution: {integrity: sha512-hTQ36eBseh0h+zprqAvD9BEjzjglSiBUL4E//ZUWTVf71A4w6y8jlUsTk1RG1/elbVueKd/Y2s9uBwAT+PPXLA==}
+  '@ecopages/scripts-injector@0.2.1':
+    resolution: {integrity: sha512-geN9pdcVFXy/rZVJ41XN9eiGltfpOAULOroJaXrQS5reH/UDgCC2fS01panHcuSeazOeT46XBAxjJJkrzaDAxQ==}
 
   '@ecopages/signals@0.17.0':
     resolution: {integrity: sha512-GjHqvaU4KbRr+4blHDLixZ0rMOR+UGfjru75eVYnh8VhpTmaRzWaVyJ5yEQowxkicWtJNMcxfzRAYKW9y9xtVw==}
@@ -8689,7 +8689,7 @@ snapshots:
       '@ecopages/jsx': 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/signals': 0.17.0
 
-  '@ecopages/scripts-injector@0.2.0': {}
+  '@ecopages/scripts-injector@0.2.1': {}
 
   '@ecopages/signals@0.17.0': {}
 

@@ -121,7 +121,11 @@ export function collectPageClientPlan(roots: ComponentGraphRoot[], currentIntegr
 	return collectPageClientPlanFromGraph(graphBuilder.getGraph());
 }
 
-export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): PageClientPlan {
+/**
+ * @remarks
+ * A `partial` graph has no Page tree that hydrates its Islands, so none is `declared` and each gets a root of its own.
+ */
+export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph, partial?: true): PageClientPlan {
 	const integrationNames = new Set<string>();
 	const lazyTriggers: ResolvedLazyTrigger[] = [];
 	const lazyClientEntries: AssetDefinition[] = [];
@@ -143,6 +147,11 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		nodesByComponent.get(component)?.find((node) => node.integrationName === integrationName);
 	const outsidePageTree = collectNodesOutsidePageTree(graph, getNode);
 
+	/**
+	 * @remarks
+	 * The Html template and a Layout render as document parts and never become Island Hosts. A Component that one of
+	 * them declares is judged by its own edge.
+	 */
 	const recordIsland = (input: {
 		component: EcoComponent;
 		parentIntegrationName: string;
@@ -152,14 +161,14 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		const { component, parentIntegrationName, integrationName, source } = input;
 		const file = getComponentIdentity(component)?.file;
 		const isForeign = integrationName !== parentIntegrationName;
-		if (!file || source === 'html-template' || (!isForeign && !component.config?.island)) {
+		if (!file || source === 'html-template' || source === 'layout' || (!isForeign && !component.config?.island)) {
 			return;
 		}
 
 		const islands = islandsByComponent.get(component) ?? new Map<string, PageClientPlanIslandEntry>();
 		if (islands.has(integrationName)) return;
 		const entry: PageClientPlanIslandEntry = { component, file, integrationName };
-		if (!outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
+		if (!partial && !outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
 		islands.set(integrationName, entry);
 		islandsByComponent.set(component, islands);
 		islandEntries.push(entry);
@@ -224,9 +233,9 @@ export function uniqueIslandIntegrationNames(plan: PageClientPlan): string[] {
  *
  * @remarks
  * `islandEntries` lists components whose Integration differs from their parent's, and those that declare
- * themselves an Island (`declared`), excluding the Html shell. This returns the ones owned by `integrationName`, also when
- * it owns the page: such an island sits inside a component of another Integration, which
- * no page hydration reaches.
+ * themselves an Island (`declared`), excluding the Html shell and Layouts. This returns the ones owned by
+ * `integrationName`, also when it owns the page: such an island sits inside a component of another Integration,
+ * which no page hydration reaches.
  */
 export function selectHydrationIslandEntries(
 	plan: Pick<PageClientPlan, 'islandEntries'>,

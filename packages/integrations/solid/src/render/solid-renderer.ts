@@ -1,10 +1,4 @@
-import {
-	buildIslandHostAttributes,
-	type EcoComponent,
-	type EcoComponentConfig,
-	type EcoPageFile,
-	getComponentOwner,
-} from '@ecopages/core';
+import { type EcoComponent, type EcoComponentConfig, type EcoPageFile, getComponentOwner } from '@ecopages/core';
 import {
 	type ComponentRenderInput,
 	type ForeignChildInterceptionInput,
@@ -59,7 +53,7 @@ const BOOTSTRAPS: RootBootstraps = {
 		scriptId: ROUTER_SCRIPT_ID,
 	},
 };
-const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
+const RESULT = { integrationName: SOLID_PLUGIN_NAME };
 
 /** Whether Solid owns a Page or a Layout of it. One without an owner, such as a plain function, is part of its Page. */
 const isSolid = (component: EcoComponent): boolean =>
@@ -152,7 +146,6 @@ const createHooks = (
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
 		const prepared = await prepareView(appConfig, input, renderId, {
 			composed: composedPages.get(input.component),
-			hydratePages,
 			router,
 		});
 		const ownsHead = input.documentPart === 'html';
@@ -167,23 +160,17 @@ const createHooks = (
 		);
 
 	return {
+		hydratesPages: hydratePages,
 		normalizePageModule: <TPageModule extends EcoPageFile>(file: string, pageModule: TPageModule): TPageModule =>
 			isMdxFile(file, mdxExtensions) ? normalizeMdxPageModule(pageModule) : pageModule,
 		renderComponent: async (input) => {
-			const { view, renderId, hydrates, lazy, open, close, isIsland } = await prepare(input);
-			const componentInstanceId = input.integrationContext?.componentInstanceId;
+			const { view, renderId, hydrates, lazy, open, close, isIsland, hostAttributes } = await prepare(input);
 			const html = await renderFinished({ view, renderId, hydrates, lazy, delivery: input.delivery });
 			if (input.documentPart === 'page') assertLeavesDocumentToHtml(html, getPageFiles(input.component));
 			return {
 				...RESULT,
 				html: `${open}${isIsland ? markHydrationData(html, renderId) : html}${close}${lazy?.links() ?? ''}`,
-				...(isIsland &&
-					componentInstanceId && {
-						rootAttributes: buildIslandHostAttributes({
-							integrationName: SOLID_PLUGIN_NAME,
-							componentInstanceId,
-						}),
-					}),
+				...(hostAttributes && { rootAttributes: hostAttributes }),
 			};
 		},
 		streamComponent: async (input, delivery) => {
@@ -241,15 +228,11 @@ const createHooks = (
 			}
 			const islandFiles = new Set(islandEntries.map(({ file }) => file));
 			const mdxFiles = new Set(
-				(plan.sourceComponents ?? [])
-					.map((component) => component.config?.identity)
-					.filter(
-						(identity): identity is NonNullable<typeof identity> =>
-							identity?.integration === SOLID_PLUGIN_NAME &&
-							isMdxFile(identity.file, mdxExtensions) &&
-							!islandFiles.has(identity.file),
-					)
-					.map((identity) => identity.file),
+				(plan.sourceComponents ?? []).flatMap((component) => {
+					const file = component.config?.identity?.file;
+					const isOwnMdx = file && isSolid(component) && isMdxFile(file, mdxExtensions);
+					return isOwnMdx && !islandFiles.has(file) ? [file] : [];
+				}),
 			);
 			const mdxAssets = [...mdxFiles].map((file) => createModuleEntryAsset(appConfig, file, BOOTSTRAP_SCRIPT_ID));
 			return [...islandAssets, ...mdxAssets].map((dependency) => ({ dependency }));

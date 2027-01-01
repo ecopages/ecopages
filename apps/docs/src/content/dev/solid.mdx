@@ -56,9 +56,9 @@ Solid documents little of what `solid-internals/` reads. Each reader checks the 
 
 A root is an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script. Core links the script, and preloads a root's module, only where the HTML names one (`requiredElementAttribute`).
 
-- **Which Pages.** The `hydratePages` setting of the renderer decides whether a Page is a root. Otherwise it renders like a static Layout.
+- **Which Pages.** A Page is a root when its render [hydrates](/dev/islands-hydration#what-hydrates), which the renderer's `hydratePages` setting decides for a Solid Page. Otherwise it renders like a static Layout.
 - **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
-- **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks declared Islands and Pages or Components a document of this process has as a root (`isRootOfDocument`); a non-island Component only `ctx.renderPartial` renders is static in production and takes any prop.
+- **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks declared Islands and Pages or Components a document of this process has as a root (`isRootOfDocument`); a non-island Component that is a partial's root is static and takes any prop.
 - **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. On the browser, `readPageParts` calls `ensurePageConfigLayouts` so MDX Pages exporting `config.layout` compose the same Layout stack as the server. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
@@ -114,7 +114,7 @@ Solid renders one on the server only when its asset manifest names the browser f
 
 ## Islands and Foreign Children
 
-**An Island** is a Solid Component another Integration renders, or a declared `eco.component({ island })` rendered on its own (including through `ctx.renderPartial`). It is a root of kind `component` and its element is the Island Host when the app's browser build has its module. A non-island Component only `ctx.renderPartial` renders has no module in production and renders as plain HTML (in development the dev server serves every module). A declared `island` Component without a built browser module fails the render instead of silently falling back to static HTML.
+**An Island** is a Solid Component another Integration renders, or a declared `eco.component({ island })` rendered on its own (including through `ctx.renderPartial`). It is a root of kind `component` and its element is the Island Host when the app's browser build has its module. A non-island partial root renders as plain HTML, although the dev server serves every module and an app may show the Component as an Island elsewhere: core renders such a root with `hydrates: false` ([What hydrates](/dev/islands-hydration#what-hydrates)). A Solid Component inside a partial, rendered by another Integration, is still an Island. A declared `island` Component without a built browser module fails the render instead of silently falling back to static HTML.
 
 **Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element.
 
@@ -197,7 +197,7 @@ Solid splices the tags of `useHead` into the `<head>` its own render writes, or 
 
 ## The time limit
 
-Reading `delivery.signal` starts the time limit, so `watchDelivery` reads it only when Solid has something to wait for.
+Both renders take their signal from core's `followRenderSignal()`, which reads `delivery.signal`, and so starts the time limit, only when Solid has something to wait for.
 
 ## See also
 

@@ -204,7 +204,13 @@ export function createPreparedComponentGraphBuilder(currentIntegrationName: stri
 		return node;
 	}
 
+	/**
+	 * @remarks
+	 * `eco.page({ layout })` also lists each Layout in the Page's dependencies. That edge is a Layout edge, like the
+	 * root the route adds for it.
+	 */
 	function visitChildren(node: PreparedComponentGraphNode, collectedNodes?: Set<PreparedComponentGraphNode>): void {
+		const layouts: ReadonlyArray<object> = node.component.config?.layouts ?? [];
 		for (const child of node.component.config?.dependencies?.components ?? []) {
 			if (!child) {
 				continue;
@@ -213,7 +219,7 @@ export function createPreparedComponentGraphBuilder(currentIntegrationName: stri
 			const childNode = visit(
 				child,
 				node.integrationName,
-				'dependency',
+				layouts.includes(child) ? 'layout' : 'dependency',
 				node.dependencyCollectionVisible,
 				false,
 				collectedNodes,

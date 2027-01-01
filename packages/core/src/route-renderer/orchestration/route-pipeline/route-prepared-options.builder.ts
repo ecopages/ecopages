@@ -5,11 +5,12 @@ import type {
 	EcoPageFile,
 	HtmlTemplateProps,
 	InternalIntegrationRendererRenderOptions,
+	InternalRouteRendererOptions,
 	PageBrowserGraphResult,
+	PagePackageResult,
 	PageMetadataProps,
 	EcoPageLayoutEntry,
 	PageProps,
-	RouteRendererOptions,
 } from '../../../types/contracts.ts';
 import { createPagePackage, type ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { dedupeProcessedAssets } from '../../../assets/processed-asset-dedupe.ts';
@@ -17,7 +18,7 @@ import { resolveCacheStrategy } from '../../../page-cache/resolve-cache-strategy
 
 type PreparedRenderInputs = {
 	Page: EcoPageFile['default'] & Pick<EcoPageComponent<unknown>, 'cache'>;
-	HtmlTemplate: EcoComponent<HtmlTemplateProps>;
+	HtmlTemplate?: EcoComponent<HtmlTemplateProps>;
 	Layouts: EcoComponent[];
 	Layout?: EcoComponent;
 	layoutEntries?: EcoPageLayoutEntry[];
@@ -34,22 +35,27 @@ type PreparedRenderInputs = {
  * an imported view, and no page is rendered from that preparation. A `cache` function called there would read props
  * that were never resolved.
  */
-function hasRenderProps(routeOptions: RouteRendererOptions): boolean {
+function hasRenderProps(routeOptions: InternalRouteRendererOptions): boolean {
 	return !routeOptions.skipPropsHook || routeOptions.props !== undefined;
 }
+
+/** The options of a prepared render, which always have its page package. */
+export type PreparedRenderOptions<C = unknown> = InternalIntegrationRendererRenderOptions<C> & {
+	pagePackage: PagePackageResult;
+};
 
 /**
  * Assembles the final integration render options after route prep dependencies resolve.
  */
 export function buildPreparedRenderOptions<C = unknown>(input: {
-	routeOptions: RouteRendererOptions;
+	routeOptions: InternalRouteRendererOptions;
 	resolvedInputs: PreparedRenderInputs;
 	pageDependencyComponents?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	resolvedDependencies: ProcessedAsset[];
 	allDependencies: ProcessedAsset[];
 	pageBrowserGraph?: PageBrowserGraphResult;
 	appConfig: EcoPagesAppConfig;
-}): InternalIntegrationRendererRenderOptions<C> {
+}): PreparedRenderOptions<C> {
 	const {
 		routeOptions,
 		resolvedInputs,
@@ -71,7 +77,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 	};
 	const declaredCache = Page.cache;
 	const cacheStrategy =
-		typeof declaredCache === 'function' && !hasRenderProps(routeOptions)
+		routeOptions.partial || (typeof declaredCache === 'function' && !hasRenderProps(routeOptions))
 			? undefined
 			: resolveCacheStrategy(
 					declaredCache,
@@ -83,7 +89,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 					routeOptions.file,
 				);
 	const locals = routeOptions.locals;
-	const preparedOptions: InternalIntegrationRendererRenderOptions<C> = {
+	const preparedOptions: PreparedRenderOptions<C> = {
 		...routeOptions,
 		pageDependencyComponents,
 		resolvedDependencies,

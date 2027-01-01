@@ -1301,14 +1301,18 @@ describe('ServerRequestPipeline endpoint files', () => {
 			assert.deepEqual(await response.json(), { error: 'No report', status: 404 });
 		});
 
-		test('answers a failed partial with a plain 500, no document', async () => {
+		test('answers a failed partial with a 500 error fragment, no document', async () => {
+			vi.stubEnv('NODE_ENV', 'production');
 			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 			const app = await createApp(new Error(secret));
 
 			const response = await app.fetch('/part');
+			const body = await response.text();
 
 			assert.equal(response.status, 500);
-			assert.equal(await response.text(), 'Internal Server Error');
+			assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+			expect(body).toContain('role="alert"');
+			expect(body).not.toMatch(/<html|SECRET/);
 		});
 	});
 

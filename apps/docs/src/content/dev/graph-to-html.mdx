@@ -53,6 +53,8 @@ flowchart TD
 3. **Page Dependencies.** The Page's `dependencies` function adds more roots to the same graph, and the graph is validated again. For a Dynamic Page the function gets Params and Query but no props: its graph is planned at build, while its props come from the request.
 4. **Assets.** The shell's Dependencies, the Page Browser Graph, the client plan and the lazy-trigger scripts give the asset list of the Page Package.
 
+A partial runs the same preparation from its view alone, with some steps left out ([Explicit views](/dev/route-rendering#explicit-views)).
+
 A node takes part in Dependency collection only when it has an identity file and so does every parent on some path to a root (`dependencyCollectionVisible`).
 
 ### Global scripts come first
@@ -117,12 +119,11 @@ The check sees only Components that render through the renderer's component entr
 
 - Same-Integration children rendered inline.
 - The Page and Layouts of an Integration that renders them as one tree, such as React.
-- Partial explicit views. They collect the Component graph for assets, while the Page-only render assertion stays off.
 - Every render in production. The Component renders there without its assets.
 
 ## Partial assets
 
-The build plans assets for exported Components that the server entry or an Endpoint reaches. A partial response packages the Component's resolved Dependencies in an inert template. [Build planning](/dev/build-pipeline#planning) and [Explicit views](/dev/route-rendering#explicit-views) cover both paths.
+The build plans assets for exported Components that the server entry or an Endpoint reaches. A partial response packages the assets its view's preparation resolves, lazy trigger map and bootstrap included, in an inert template. [Build planning](/dev/build-pipeline#planning) and [Explicit views](/dev/route-rendering#explicit-views) cover both paths.
 
 ## Writing the tags
 
@@ -141,6 +142,7 @@ Core has its own small HTML tools, all built on the lexical rules in `html-token
 | File | Used for |
 | :-- | :-- |
 | `html-rewriter.ts` | Inserting tags and setting attributes, with the part of the `HTMLRewriter` API core needs. `rewriteLeadingElement` reads only the start tag of a fragment, which is how a Foreign Subtree gets its root attributes ([Integrations and foreign children](/dev/integrations-foreign-children#foreign-children-and-foreign-subtrees)). |
+| `single-root-element.ts` | Telling whether a render has one root element, which root attributes need. |
 | `html-source-parser.ts` | Reading a document with source offsets, so HTML Pages can splice their markup. |
 | `browser-build-meta.ts` | Writing the browser build id into the document, last, so it wins over a copy in the Page's markup. |
 

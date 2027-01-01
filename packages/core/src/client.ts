@@ -1,4 +1,4 @@
-export { applyPartial, type ApplyPartialOptions } from './client/apply-partial.ts';
+export { applyPartial, PartialResponseError, type ApplyPartialOptions } from './client/apply-partial.ts';
 export type { PartialAssets, PartialData } from './types/partial.ts';
 export { mountIslands, unmountIslands } from './client/island-lifecycle.ts';
 export { setActivePageModule } from './client/active-page-module.ts';

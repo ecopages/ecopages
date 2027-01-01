@@ -45,7 +45,7 @@ What core does with the result depends on the render ([streamed Pages](/dev/rout
 | Content | Streamed document | Finished document |
 | --- | --- | --- |
 | Inside a boundary | Until the time limit; then the fallback stays | The same |
-| Outside every boundary | Until the time limit; then the render fails | Without a limit, until the visitor leaves (`delivery.clientSignal`) |
+| Outside every boundary | Until the time limit; then the render fails | The same |
 
 A boundary that fails keeps its fallback. In a build, or in a render whose result is cached, the failure fails the render instead.
 

@@ -106,7 +106,7 @@ async function renderShell(
 	return { html, boundaries, settle };
 }
 
-const result = { canAttachAttributes: true, integrationName: STREAMING_INTEGRATION_NAME };
+const result = { integrationName: STREAMING_INTEGRATION_NAME };
 
 const hooks: IntegrationRendererHooks = {
 	renderComponent: async (input) => {

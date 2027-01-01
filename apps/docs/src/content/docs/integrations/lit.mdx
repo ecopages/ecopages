@@ -193,7 +193,7 @@ Serving (`ecopages start` and `ecopages dev`) renders every Lit Page in-process.
 
 ## Island hosts
 
-Lit components with client scripts stamp [island host attributes](/docs/core/island-hosts) on their SSR root.
+A Lit render opens with a `<!--lit-part-->` marker, not with an element, so a Lit component gets no [island host attributes](/docs/core/island-hosts).
 
 ## Best Practices
 

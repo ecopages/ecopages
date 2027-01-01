@@ -4,6 +4,7 @@ import type { PagePackageResult } from '../types/contracts.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
 import { parseHtml, walkElements } from './html-source-parser.ts';
 import { HtmlRewriter, rewriteFirstElement, rewriteLeadingElement } from './html-rewriter.ts';
+import { hasSingleRootElement } from './single-root-element.ts';
 import { buildProcessedAssetDedupeKey, dedupeProcessedAssets } from '../assets/processed-asset-dedupe.ts';
 
 export type HtmlDocumentContributionPlacement = 'head-prepend' | 'head-append' | 'body-prepend' | 'body-append';
@@ -246,15 +247,15 @@ function withNonce(
 }
 
 /**
- * Sets attributes on the element a fragment or document starts with.
+ * Sets attributes on the root element of a render.
  *
  * @remarks
- * Nothing is stamped when text or a comment comes first (whitespace aside),
- * so a Lit render that opens with `<!--lit-part-->` keeps its markup.
+ * `html` without a single root element ({@link hasSingleRootElement}) is returned as it is, and so is a lone Foreign
+ * Subtree token, which is no element yet.
  */
-export function applyAttributesToFirstElement(html: string, attributes: Record<string, string>): string {
+export function applyAttributesToRootElement(html: string, attributes: Record<string, string>): string {
 	const entries = stampableEntries(attributes);
-	if (entries.length === 0) return html;
+	if (entries.length === 0 || !hasSingleRootElement(html)) return html;
 	return rewriteLeadingElement(html, (element) => {
 		for (const [name, value] of entries) element.setAttribute(name, value);
 	});

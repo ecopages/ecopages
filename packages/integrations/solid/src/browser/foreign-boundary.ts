@@ -4,7 +4,7 @@
  *
  * @module
  */
-import { isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
+import { getComponentOwner, isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
 import { getHydrationKey, getNextElement, insert } from '@solidjs/web';
 import type { Component } from 'solid-js';
 import { untrack } from 'solid-js';
@@ -164,7 +164,7 @@ export function foreignBoundary<T>(value: T): T {
 	if (typeof value !== 'function') return value;
 	const { config } = value as unknown as EcoComponent;
 	const identity = config?.identity;
-	if (!identity || (config.integration ?? identity.integration) === SOLID_PLUGIN_NAME) return value;
+	if (!identity || getComponentOwner(config) === SOLID_PLUGIN_NAME) return value;
 	return foreignBoundaryReference(identity) as T;
 }
 

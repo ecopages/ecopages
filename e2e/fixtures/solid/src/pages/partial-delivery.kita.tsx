@@ -13,6 +13,9 @@ export default eco.page({
 			<button type="button" data-load-partial="/partial-delivery/lit">
 				Load Lit
 			</button>
+			<button type="button" data-load-partial="/partial-delivery/html">
+				Load HTML
+			</button>
 			<section data-testid="partial-target"></section>
 		</main>
 	),

@@ -55,7 +55,10 @@ describe('HtmlPageRenderer', () => {
 	} as unknown as AssetResolver;
 
 	const enableHmr = () => {
-		requireBuildRuntime(appConfig).hmr = { isEnabled: () => true } as unknown as IHmrManager;
+		requireBuildRuntime(appConfig).hmr = {
+			isEnabled: () => true,
+			invalidateCompiledModules: () => {},
+		} as unknown as IHmrManager;
 	};
 
 	const createRenderer = () =>
@@ -153,6 +156,27 @@ describe('HtmlPageRenderer', () => {
 		const response = await createRenderer().renderExplicitView(Page, {}, { partial: true });
 
 		expect(await response.text()).toBe('<main>About</main>');
+	});
+
+	it('lists the stylesheets and scripts of an HTML Page in the asset manifest of its partial', async () => {
+		enableHmr();
+		write('src/pages/card.css', 'main {}');
+		write('src/pages/head.ts', '');
+		write('src/pages/body.ts', '');
+		const file = write(
+			'src/pages/about.html',
+			'<head><link rel="stylesheet" href="./card.css"><script type="module" src="./head.ts"></script></head><main>About</main><script type="module" src="./body.ts" data-widget></script>',
+		);
+		const Page = loadHtmlPageModule(appConfig, file).default as EcoComponent<Record<string, never>>;
+
+		const partial = await createRenderer().renderExplicitPartial(Page, {}, { partial: true });
+
+		expect(partial.assets).toEqual({
+			styles: ['/assets/card.css'],
+			scripts: ['/assets/head.ts', '/assets/body.ts'],
+		});
+		expect(partial.html).toContain('<script src="/assets/body.ts" type="module" data-widget=""></script>');
+		expect(partial.html).toMatch(/<\/template><main>About<\/main>$/);
 	});
 
 	it('reconciles the Page head through document finalization after route transforms', async () => {

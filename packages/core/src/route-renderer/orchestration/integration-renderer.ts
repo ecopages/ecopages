@@ -1348,11 +1348,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	/**
 	 * Resolves a route's component assets.
 	 *
-	 * @remarks `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell.
+	 * @remarks
+	 * `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell. The assets of
+	 * a `partial` are also its asset manifest, so a renderer adds the ones a document would get from its markup.
 	 */
 	async resolveRouteDependencies(input: {
 		components: (EcoComponent | Partial<EcoComponent>)[];
 		declarationOrder?: boolean;
+		partial?: true;
 	}): Promise<{ resolvedDependencies: ProcessedAsset[] }> {
 		return {
 			resolvedDependencies: input.declarationOrder

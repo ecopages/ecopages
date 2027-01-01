@@ -5,6 +5,7 @@ import type {
 	ComponentRenderResult,
 	EcoComponent,
 	HtmlTemplateProps,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
 	RouteRendererBody,
@@ -32,6 +33,7 @@ import {
 	getHtmlAssetKey,
 	type HtmlAssetDeclaration,
 	type HtmlFileAssetKind,
+	type HtmlPageTemplate,
 	type HtmlTemplate,
 	type HtmlTemplatePart,
 } from './html-page-template.ts';
@@ -149,8 +151,17 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return this.finalizeHtmlPageDocument(await super.render(options), options);
 	}
 
+	/**
+	 * @remarks
+	 * The fragment of a partial is the body of the file: an HTML Page has no component core could render, and its
+	 * head belongs to a document.
+	 */
 	override async renderRouteBody(options: InternalIntegrationRendererRenderOptions): Promise<RouteRendererBody> {
-		return super.render(options);
+		if (!options.partial) return super.render(options);
+		const page = this.getCompiledPage(options);
+		const emitted = new Set<string>();
+		const tags = await this.emitAssets(page, declaredFileAssets(page), emitted);
+		return this.joinParts(page, page.body, tags, emitted);
 	}
 
 	/**
@@ -159,7 +170,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 	protected override async renderRouteDocument(
 		options: IntegrationRendererRenderOptions,
 	): Promise<RouteRendererBody> {
-		const rendered = await this.renderHtmlPage(options as InternalIntegrationRendererRenderOptions);
+		const rendered = await this.renderHtmlPage(options as DocumentRenderOptions);
 		this.renderedHeads.set(options, rendered.head);
 		return rendered.html;
 	}
@@ -175,11 +186,16 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 		return reconcileHtmlPageDocument(html, head);
 	}
 
-	private async renderHtmlPage(
-		options: InternalIntegrationRendererRenderOptions,
-	): Promise<{ html: string; head: RenderedHtmlPageHead }> {
+	private getCompiledPage(options: InternalIntegrationRendererRenderOptions): HtmlPageTemplate {
 		const page = getCompiledHtmlTemplate(options.Page);
 		invariant(page?.kind === 'page', `${this.name} renderer expected an HTML Page for ${options.file}.`);
+		return page;
+	}
+
+	private async renderHtmlPage(
+		options: DocumentRenderOptions,
+	): Promise<{ html: string; head: RenderedHtmlPageHead }> {
+		const page = this.getCompiledPage(options);
 
 		const template = getCompiledHtmlTemplate(options.HtmlTemplate);
 		const shell = template?.kind === 'shell' ? template : undefined;

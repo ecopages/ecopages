@@ -1,8 +1,8 @@
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import type {
 	DevToolbarRouteInput,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
-	InternalIntegrationRendererRenderOptions,
 } from '../../../types/contracts.ts';
 import type { RouteHtmlFinalization } from './route-render-orchestrator.ts';
 import { buildRobotsMetaContribution } from './robots-meta.contribution.ts';
@@ -14,7 +14,7 @@ export type RouteHtmlFinalizationContext<C> = {
 	 */
 	devToolbarContribution?: (input: DevToolbarRouteInput) => HtmlDocumentContribution | undefined;
 	integrationName: string;
-	renderOptions: InternalIntegrationRendererRenderOptions<C>;
+	renderOptions: DocumentRenderOptions<C>;
 	getDocumentAttributes: (renderOptions: IntegrationRendererRenderOptions<C>) => Record<string, string> | undefined;
 	getHtmlDocumentContributions: (options: {
 		renderOptions: IntegrationRendererRenderOptions<C>;

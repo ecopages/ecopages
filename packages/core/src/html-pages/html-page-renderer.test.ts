@@ -146,6 +146,15 @@ describe('HtmlPageRenderer', () => {
 		await expect(renderPage(renderer, file, throwingShell(notFound))).rejects.toBe(notFound);
 	});
 
+	it('renders the body of an HTML Page as its partial, without the head or a shell', async () => {
+		const file = write('src/pages/about.html', '<head><title>About</title></head><main>About</main>');
+		const Page = loadHtmlPageModule(appConfig, file).default as EcoComponent<Record<string, never>>;
+
+		const response = await createRenderer().renderExplicitView(Page, {}, { partial: true });
+
+		expect(await response.text()).toBe('<main>About</main>');
+	});
+
 	it('reconciles the Page head through document finalization after route transforms', async () => {
 		const file = write('src/pages/about.html', '<head><title>About</title></head><main>About</main>');
 		const renderer = createRenderer();

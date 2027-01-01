@@ -18,6 +18,7 @@ import type {
 	EcoPagesElement,
 	BaseIntegrationContext,
 	HtmlTemplateProps,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
 	InternalRouteRendererOptions,
@@ -1248,7 +1249,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.dependencyResolverService.processComponentDependencies(components, this.name);
 	}
 
-	getRouteHtmlFinalization(renderOptions: InternalIntegrationRendererRenderOptions<C>): RouteHtmlFinalization {
+	getRouteHtmlFinalization(renderOptions: DocumentRenderOptions<C>): RouteHtmlFinalization {
 		const hmrManager = this.getActiveHmrManager();
 		return buildRouteHtmlFinalization({
 			devToolbarContribution: hmrManager && ((input) => hmrManager.getDevToolbarContribution(input)),
@@ -1263,7 +1264,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	async transformRouteHtml(
 		html: string,
 		htmlContributions: HtmlDocumentContribution[] | undefined,
-		renderOptions: InternalIntegrationRendererRenderOptions<C>,
+		renderOptions: DocumentRenderOptions<C>,
 	): Promise<RouteRendererBody> {
 		const body = this.htmlTransformer.transform(html, {
 			contributions: htmlContributions,
@@ -1717,7 +1718,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * so its errors still go through core's wrap.
 	 */
 	protected async renderRouteDocument(options: IntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {
-		const internalOptions = options as InternalIntegrationRendererRenderOptions<C>;
+		const internalOptions = options as DocumentRenderOptions<C>;
 		await this.beforeRender(options);
 		const documentShellProps = this.integrationHooks.documentShellProps?.(options);
 		return await this.renderPageWithDocumentShell({

@@ -1,5 +1,6 @@
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type {
+	DocumentRenderOptions,
 	EcoComponent,
 	EcoPageComponent,
 	EcoPageFile,
@@ -11,10 +12,12 @@ import type {
 	PageMetadataProps,
 	EcoPageLayoutEntry,
 	PageProps,
+	PartialRenderOptions,
 } from '../../../types/contracts.ts';
 import { createPagePackage, type ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { dedupeProcessedAssets } from '../../../assets/processed-asset-dedupe.ts';
 import { resolveCacheStrategy } from '../../../page-cache/resolve-cache-strategy.ts';
+import { invariant } from '../../../utils/invariant.ts';
 
 type PreparedRenderInputs = {
 	Page: EcoPageFile['default'] & Pick<EcoPageComponent<unknown>, 'cache'>;
@@ -89,12 +92,19 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 					routeOptions.file,
 				);
 	const locals = routeOptions.locals;
-	const preparedOptions: PreparedRenderOptions<C> = {
-		...routeOptions,
+	let shape: Pick<DocumentRenderOptions<C>, 'HtmlTemplate'> | Pick<PartialRenderOptions<C>, 'partial'>;
+	const { partial, ...baseOptions } = routeOptions;
+	if (partial) {
+		shape = { partial };
+	} else {
+		invariant(HtmlTemplate !== undefined, `A document render of ${routeOptions.file} needs an Html template.`);
+		shape = { HtmlTemplate: HtmlTemplate as EcoComponent<HtmlTemplateProps, C> };
+	}
+	const preparedOptions = {
+		...baseOptions,
 		pageDependencyComponents,
 		resolvedDependencies,
 		pagePackage,
-		HtmlTemplate: HtmlTemplate as EcoComponent<HtmlTemplateProps, C>,
 		Layouts,
 		Layout,
 		layoutEntries,
@@ -106,6 +116,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 		pageProps,
 		locals,
 		cacheStrategy,
+		...shape,
 	};
 
 	return {

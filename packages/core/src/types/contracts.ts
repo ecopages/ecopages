@@ -1447,13 +1447,26 @@ export type IntegrationRendererRenderOptions<C = EcoPagesElement> = RouteRendere
 export type InternalRouteRendererOptions = RouteRendererOptions &
 	Pick<InternalIntegrationRendererRenderOptions, 'partial'>;
 
-export type InternalIntegrationRendererRenderOptions<C = EcoPagesElement> = IntegrationRendererRenderOptions<C> & {
+type InternalRenderState = {
 	sourceDependencyPaths?: readonly string[];
 	pageClientPlan?: PageClientPlan;
 	preparedGraphComponents?: ReadonlyMap<string, boolean>;
-	/** Renders the view's own fragment: no Layouts, Html template, Page Browser Graph or document finalization. */
-	partial?: true;
 };
+
+/** The options of a render of a whole document, the only ones Integration hooks receive. */
+export type DocumentRenderOptions<C = EcoPagesElement> = IntegrationRendererRenderOptions<C> &
+	InternalRenderState & { partial?: undefined };
+
+/** The options of a partial render, which has no Html template. */
+export type PartialRenderOptions<C = EcoPagesElement> = Omit<IntegrationRendererRenderOptions<C>, 'HtmlTemplate'> &
+	InternalRenderState & {
+		/** Renders the view's own fragment: no Layouts, Html template, Page Browser Graph or document finalization. */
+		partial: true;
+		HtmlTemplate?: undefined;
+	};
+
+export type InternalIntegrationRendererRenderOptions<C = EcoPagesElement> =
+	DocumentRenderOptions<C> | PartialRenderOptions<C>;
 
 /**
  * Structured page asset package produced after dependency resolution.

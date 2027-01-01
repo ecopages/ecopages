@@ -38,7 +38,17 @@ test('findUnresolvedRelativeImports reports relative targets missing from the ta
 });
 
 test('findRawTypeScriptFiles reports TypeScript sources and leaves declarations and JavaScript', () => {
-	const files = ['index.js', 'index.d.ts', 'a.d.mts', 'b.d.cts', 'src/leak.ts', 'view.tsx', 'c.mts', 'd.cts', 'e.json'];
+	const files = [
+		'index.js',
+		'index.d.ts',
+		'a.d.mts',
+		'b.d.cts',
+		'src/leak.ts',
+		'view.tsx',
+		'c.mts',
+		'd.cts',
+		'e.json',
+	];
 	assert.deepEqual(findRawTypeScriptFiles(files), ['c.mts', 'd.cts', 'src/leak.ts', 'view.tsx']);
 });
 

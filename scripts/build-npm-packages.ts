@@ -671,7 +671,9 @@ export function collectModuleSpecifiers(file: string, source: string): string[] 
  * A published package ships compiled JavaScript, since Node cannot run a `.ts` file from `node_modules`.
  */
 export function findRawTypeScriptFiles(files: Iterable<string>): string[] {
-	return [...files].filter((file) => tsSourceExtensions.has(path.extname(file)) && !/\.d\.[cm]?ts$/.test(file)).sort();
+	return [...files]
+		.filter((file) => tsSourceExtensions.has(path.extname(file)) && !/\.d\.[cm]?ts$/.test(file))
+		.sort();
 }
 
 export function findUnresolvedRelativeImports(file: string, source: string, packed: ReadonlySet<string>): string[] {

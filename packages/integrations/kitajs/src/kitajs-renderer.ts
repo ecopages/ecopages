@@ -45,7 +45,6 @@ export const kitaRendererHooks: IntegrationRendererHooks = {
 		return {
 			shell,
 			frames: scope.stream(shell),
-			canAttachAttributes: true,
 			integrationName: KITAJS_PLUGIN_NAME,
 		};
 	},

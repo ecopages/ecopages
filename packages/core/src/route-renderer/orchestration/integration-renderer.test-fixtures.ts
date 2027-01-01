@@ -253,7 +253,7 @@ async function renderTestComponent(input: ComponentRenderInput, delivery: Render
 	return { html, boundaries, scripts, settle };
 }
 
-const testComponentResult = { canAttachAttributes: true, integrationName: 'streaming' };
+const testComponentResult = { integrationName: 'streaming' };
 
 const testStreamingHooks: IntegrationRendererHooks = {
 	renderComponent: async (input) => {
@@ -337,7 +337,6 @@ export function createStreamingApp(
 		other: {
 			renderComponent: async (input) => ({
 				html: `<other-owner>${await (input.component as unknown as (props: unknown) => string)(input.props)}</other-owner>`,
-				canAttachAttributes: false,
 				integrationName: 'other',
 			}),
 		},

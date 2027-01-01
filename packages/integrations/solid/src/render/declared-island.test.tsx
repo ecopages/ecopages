@@ -11,7 +11,7 @@ import {
 	createTestAppConfig,
 } from '@ecopages/testing';
 import type { JSX } from '@solidjs/web';
-import { createMemo, Loading } from 'solid-js';
+import { createMemo, lazy, Loading } from 'solid-js';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
 import { solidPlugin } from '../solid.plugin.ts';
@@ -50,7 +50,6 @@ async function createRenderer({
 	const deferred = createDeferredIntegrationPlugin({
 		renderComponent: async ({ children }: ComponentRenderInput) => ({
 			html: `<div>${children ?? ''}</div>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}),
 	});
@@ -58,6 +57,10 @@ async function createRenderer({
 	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
 		(key) => ({ srcUrl: `/${key}.js` }) as never,
 	);
+	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupBrowserImport').mockReturnValue({
+		url: '/assets/panel.js',
+		imports: [],
+	});
 	return new SolidRenderer(
 		{
 			appConfig,
@@ -96,6 +99,21 @@ async function renderAround(
 const countRoots = (html: string) => html.match(/<eco-solid-root/g)?.length ?? 0;
 
 describe('eco.component({ island }) in Solid', () => {
+	it('is an Island Host when `modulepreload` links follow its root', async () => {
+		const Panel = () => <p>panel</p>;
+		const LazyPanel = lazy(async () => ({ default: Panel }), undefined, 'like.tsx?import=./panel');
+		const Like = createIsland(true, 'like', () => (
+			<Loading>
+				<LazyPanel />
+			</Loading>
+		));
+
+		const html = await renderAround(() => <Like label="a" />, [Like], { part: 'layout' });
+
+		expect(html).toContain('rel="modulepreload"');
+		expect(html).toMatch(/<eco-solid-root[^>]* data-eco-island=""/);
+	});
+
 	it.each<[string, Around]>([
 		['a Layout of a Page of another Integration', { part: 'layout' }],
 		['the Html template', { part: 'html' }],

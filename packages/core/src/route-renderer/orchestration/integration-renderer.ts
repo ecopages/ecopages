@@ -47,7 +47,7 @@ import {
 	getAssetDependencyKey,
 	getDeclaredDependencyKey,
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
-import { applyAttributesToFirstElement, HtmlTransformerService } from '../../html/html-transformer.service.ts';
+import { applyAttributesToRootElement, HtmlTransformerService } from '../../html/html-transformer.service.ts';
 import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
@@ -946,7 +946,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		return {
 			html: content as string,
-			canAttachAttributes: true,
 			integrationName: this.name,
 		};
 	}
@@ -1399,8 +1398,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		});
 		return renderCustomElementsWith(
 			assigned,
-			rendered.canAttachAttributes && rendered.rootAttributes
-				? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
+			rendered.rootAttributes
+				? applyAttributesToRootElement(rendered.html, rendered.rootAttributes)
 				: rendered.html,
 		);
 	}

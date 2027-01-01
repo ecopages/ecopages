@@ -41,7 +41,7 @@ function createApp() {
 			renderComponent: async (input) => {
 				hydrates[input.component.config!.identity!.id] = input.hydrates;
 				const html = (input.component as unknown as Render)({ ...input.props, children: input.children });
-				return { html, canAttachAttributes: true, integrationName: name };
+				return { html, integrationName: name };
 			},
 		});
 		class TestRenderer extends Renderer {

@@ -25,10 +25,10 @@ React may replace the SSR host with `<eco-island>` after hydration. The marker i
 Core applies island host metadata through `finalizeIslandComponentRender()` when all of the following are true:
 
 1. `integrationContext.componentInstanceId` is present
-2. The render result can attach attributes to a single root element (`canAttachAttributes`)
+2. The rendered HTML has a single root element
 3. The component itself ships at least one client `script`
 
-Scripts of Foreign Children, components of another integration nested inside it, do not count. A Lit component without scripts that wraps a React island is not stamped as an island host.
+Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements keeps its HTML as it is. Scripts of Foreign Children, components of another integration nested inside it, do not count. A Lit component without scripts that wraps a React island is not stamped as an island host.
 
 Island client modules come from the page client plan: every component whose integration differs from its parent's, except the Html shell. A component is an island if any of its parents belongs to another integration, and it is listed once. A [React](/docs/integrations/react#islands) or [Solid](/docs/integrations/solid#islands) component is also one when it sets `island` and the tree around it does not hydrate.
 
@@ -40,7 +40,7 @@ Integrations that extend the contract (for example React's component key and pro
 | :--- | :--- |
 | React | `buildIslandHostAttributes()` in component SSR |
 | Solid | `buildIslandHostAttributes()` on the root element |
-| Lit | `finalizeIslandComponentRender()` in the Lit renderer |
+| Lit | None: a Lit render opens with a `<!--lit-part-->` marker, not with an element |
 | KitaJS, MDX, string-markup | `finalizeIslandComponentRender()` via the string-markup renderer path |
 | Ecopages JSX | `finalizeIslandComponentRender()` in the Ecopages JSX renderer |
 
@@ -53,12 +53,11 @@ import { finalizeIslandComponentRender } from '@ecopages/core';
 
 return finalizeIslandComponentRender(input, {
 	html,
-	canAttachAttributes: true,
 	integrationName: 'my-integration',
 }, ownAssets);
 ```
 
-For integrations that need extra hydration metadata, use `buildIslandHostAttributes()` and merge the result into `rootAttributes` before the foreign-subtree layer applies them to the first element.
+For integrations that need extra hydration metadata, use `buildIslandHostAttributes()` and merge the result into `rootAttributes` before core applies them to the root element.
 
 ## Related
 

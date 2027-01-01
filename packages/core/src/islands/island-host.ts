@@ -1,3 +1,5 @@
+import { hasSingleRootElement } from '../html/single-root-element.ts';
+
 export const ECO_ISLAND_HOST_ATTRIBUTE = 'data-eco-island';
 export const ECO_ISLAND_INTEGRATION_ATTRIBUTE = 'data-eco-island-integration';
 export const ECO_ISLAND_COMPONENT_ID_ATTRIBUTE = 'data-eco-component-id';
@@ -63,7 +65,7 @@ export function componentRenderHasIslandBootstrap(assets: Array<{ kind: string }
 }
 
 type IslandHostRenderResult = {
-	canAttachAttributes: boolean;
+	html: string;
 	integrationName: string;
 	rootAttributes?: Record<string, string>;
 };
@@ -85,7 +87,7 @@ export function finalizeIslandComponentRender<T extends IslandHostRenderResult>(
 
 /**
  * Stamps the render result's root as an Island Host when `shipsScript` says the component ships its own client
- * script and the render carries a component instance id.
+ * script, the render carries a component instance id and its HTML has a single root element.
  */
 export function stampIslandHost<T extends IslandHostRenderResult>(
 	input: { integrationContext?: { componentInstanceId?: string } },
@@ -93,7 +95,7 @@ export function stampIslandHost<T extends IslandHostRenderResult>(
 	shipsScript: boolean,
 ): T {
 	const componentInstanceId = input.integrationContext?.componentInstanceId;
-	if (!componentInstanceId || !result.canAttachAttributes || !shipsScript) {
+	if (!componentInstanceId || !shipsScript || !hasSingleRootElement(result.html)) {
 		return result;
 	}
 

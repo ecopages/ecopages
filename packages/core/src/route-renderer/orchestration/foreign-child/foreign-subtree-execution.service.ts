@@ -1,5 +1,6 @@
-import { applyAttributesToFirstElement } from '../../../html/html-transformer.service.ts';
-import { getForeignSubtreeResolutionContextKey, getForeignSubtreeTokenPrefix } from './owning-renderer-resolution.ts';
+import { applyAttributesToRootElement } from '../../../html/html-transformer.service.ts';
+import { getForeignSubtreeTokenPrefix } from '../../../html/foreign-subtree-token.ts';
+import { getForeignSubtreeResolutionContextKey } from './owning-renderer-resolution.ts';
 import type {
 	BaseIntegrationContext,
 	ComponentRenderInput,
@@ -337,7 +338,7 @@ export async function resolveQueuedHtml<TContext extends QueuedForeignSubtreeRes
  *
  * @remarks
  * The HTML is scanned once: each token is rendered by its owning renderer when the scan reaches it, its children
- * first, and the owner's root attributes are set on the subtree's leading element. The subtree's markup is scanned
+ * first, and the owner's root attributes are set on the subtree's root element. The subtree's markup is scanned
  * the same way, since structured children can carry tokens of this render into the owner's output. A token that
  * appears twice is rendered once. A subtree that reaches its own token again is a cycle and throws.
  */
@@ -409,10 +410,9 @@ export async function resolveQueuedForeignSubtreeTokens<TContext extends QueuedF
 				);
 			}
 
-			const stampedHtml =
-				foreignSubtreeRender.canAttachAttributes && foreignSubtreeRender.rootAttributes
-					? applyAttributesToFirstElement(foreignSubtreeRender.html, foreignSubtreeRender.rootAttributes)
-					: foreignSubtreeRender.html;
+			const stampedHtml = foreignSubtreeRender.rootAttributes
+				? applyAttributesToRootElement(foreignSubtreeRender.html, foreignSubtreeRender.rootAttributes)
+				: foreignSubtreeRender.html;
 			const html = await resolveTokens(stampedHtml);
 			placedHtmlByToken.set(token, html);
 			return html;

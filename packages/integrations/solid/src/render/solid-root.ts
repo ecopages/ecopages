@@ -1,4 +1,4 @@
-import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
+import { buildIslandHostAttributes, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
 import type { ClientRouterOptions } from '@ecopages/core/client';
 import {
 	type BrowserImport,
@@ -13,7 +13,7 @@ import { renderPart } from '../compose-view.ts';
 import { createLazyModules, type LazyModules } from './lazy-modules.ts';
 import { isRootOfDocument, resolveModuleEntryImport, resolveRootModuleUrl } from '../root/root-assets.ts';
 import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
-import { COLLECTION_ENTRY_PREFIX } from '../solid.constants.ts';
+import { COLLECTION_ENTRY_PREFIX, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
 import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -31,6 +31,8 @@ export type PreparedView = {
 	lazy?: LazyModules;
 	/** Whether the root element is an Island Host. */
 	isIsland?: true;
+	/** The attributes that make the root element an Island Host, for a Component with an instance id. */
+	hostAttributes?: Record<string, string>;
 };
 
 /**
@@ -106,14 +108,19 @@ function prepareIsland(
 	const readChildren = hasChildren ? () => foreignSubtree(children) : undefined;
 	const payload: RootPayload = { props, ...(hasChildren && { hasChildren }) };
 	const { island } = input.component.config ?? {};
+	const componentInstanceId = input.integrationContext?.componentInstanceId;
+	const hostAttributes = componentInstanceId
+		? buildIslandHostAttributes({ integrationName: SOLID_PLUGIN_NAME, componentInstanceId })
+		: undefined;
 	return {
 		isIsland: true,
+		hostAttributes,
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: typeof island !== 'object' }),
 		view: () => renderPart({ component: input.component, props }, readChildren),
 		...renderRootElement(
 			{ ...root, kind: 'component', payload },
-			{ trigger: typeof island === 'object' ? island : undefined },
+			{ trigger: typeof island === 'object' ? island : undefined, host: hostAttributes },
 		),
 	};
 }

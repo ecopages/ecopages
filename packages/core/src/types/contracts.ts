@@ -1613,7 +1613,6 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
  */
 export interface ComponentRenderResult {
 	html: string;
-	canAttachAttributes: boolean;
 	integrationName: string;
 	rootAttributes?: Record<string, string>;
 }

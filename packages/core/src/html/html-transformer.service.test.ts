@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createPagePackage, type ProcessedAsset } from '../assets/asset-processing-service/index.js';
 import { buildIslandHostAttributes } from '../islands/island-host.ts';
 import {
-	applyAttributesToFirstElement,
+	applyAttributesToRootElement,
 	HtmlTransformerService,
 	type PageAssetInjection,
 } from './html-transformer.service.ts';
@@ -254,17 +254,19 @@ describe('HtmlTransformerService', () => {
 		expect(result).toContain('<html lang="en" data-eco-document-owner="react-router">');
 	});
 
-	it('should apply attributes to the first fragment element', () => {
-		const result = applyAttributesToFirstElement('   <aside>Content</aside><div>Other</div>', {
-			'aria-live': 'polite',
-		});
+	it('should apply attributes to the root element after leading whitespace', () => {
+		const result = applyAttributesToRootElement('   <aside>Content</aside>', { 'aria-live': 'polite' });
 
-		expect(result).toContain('<aside aria-live="polite">Content</aside>');
+		expect(result).toBe('   <aside aria-live="polite">Content</aside>');
+	});
+
+	it('leaves markup with two root elements as it is', () => {
+		expect(applyAttributesToRootElement('<p>a</p><p>b</p>', { 'data-a': '1' })).toBe('<p>a</p><p>b</p>');
 	});
 
 	it('replaces an attribute the target already has instead of duplicating it', () => {
 		expect(
-			applyAttributesToFirstElement('<div data-eco-component-id="old">x</div>', {
+			applyAttributesToRootElement('<div data-eco-component-id="old">x</div>', {
 				'data-eco-component-id': 'new',
 			}),
 		).toBe('<div data-eco-component-id="new">x</div>');
@@ -273,8 +275,8 @@ describe('HtmlTransformerService', () => {
 	it('stamps nothing when text or a comment precedes the fragment root', () => {
 		const litRender = '<!--lit-part AbC=--><lit-counter count="0"></lit-counter><!--/lit-part-->';
 
-		expect(applyAttributesToFirstElement(litRender, { 'data-a': '1' })).toBe(litRender);
-		expect(applyAttributesToFirstElement('text <span>x</span>', { 'data-a': '1' })).toBe('text <span>x</span>');
+		expect(applyAttributesToRootElement(litRender, { 'data-a': '1' })).toBe(litRender);
+		expect(applyAttributesToRootElement('text <span>x</span>', { 'data-a': '1' })).toBe('text <span>x</span>');
 	});
 
 	it('ignores tags in comments and scripts and quoted > when stamping', () => {
@@ -288,15 +290,15 @@ describe('HtmlTransformerService', () => {
 	});
 
 	it('escapes quotes in stamped values, keeps empty values and skips empty names', () => {
-		expect(applyAttributesToFirstElement('<div>x</div>', { title: 'a "b"', 'data-empty': '', '': 'v' })).toBe(
+		expect(applyAttributesToRootElement('<div>x</div>', { title: 'a "b"', 'data-empty': '', '': 'v' })).toBe(
 			'<div title="a &quot;b&quot;" data-empty="">x</div>',
 		);
-		expect(applyAttributesToFirstElement('<div>x</div>', { '': 'v' })).toBe('<div>x</div>');
+		expect(applyAttributesToRootElement('<div>x</div>', { '': 'v' })).toBe('<div>x</div>');
 	});
 
 	it('stamps the data-eco-island presence marker on a Foreign Subtree Island Host', () => {
 		expect(
-			applyAttributesToFirstElement(
+			applyAttributesToRootElement(
 				'<lit-x>a</lit-x>',
 				buildIslandHostAttributes({ integrationName: 'lit', componentInstanceId: 'c1' }),
 			),

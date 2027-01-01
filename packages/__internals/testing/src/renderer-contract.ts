@@ -61,6 +61,13 @@ export type RendererContractHarness = {
 	/** File key for filesystem and explicit-view renders. @default '/app/views/contract.tsx' */
 	viewFile?: string;
 	/**
+	 * Whether a Component with a client script renders as one root element, so core stamps it as an Island Host. A
+	 * Lit render opens with a marker comment, so it does not.
+	 *
+	 * @default true
+	 */
+	stampsIslandHost?: boolean;
+	/**
 	 * Builds a renderer over an app config that owns `integrations`.
 	 *
 	 * @remarks
@@ -102,6 +109,7 @@ function createDeferredWidget(): EcoComponent {
 export function describeRendererContract(harness: RendererContractHarness): void {
 	const { name, errorPrefix, makeComponent, makeView } = harness;
 	const viewFile = harness.viewFile ?? '/app/views/contract.tsx';
+	const { stampsIslandHost = true } = harness;
 
 	const createPlainRenderer = () =>
 		harness.createRenderer({
@@ -132,7 +140,6 @@ export function describeRendererContract(harness: RendererContractHarness): void
 			});
 
 			expect(result.integrationName).toBe(name);
-			expect(result.canAttachAttributes).toBe(true);
 			expect(result.html).toContain('<h2>Hello contract</h2>');
 		});
 
@@ -145,13 +152,12 @@ export function describeRendererContract(harness: RendererContractHarness): void
 			});
 
 			expect(result).toMatchObject({
-				canAttachAttributes: true,
 				integrationName: name,
 			});
 			expect(result.html).toContain('<section>Foreign subtree</section>');
 		});
 
-		it('stamps island host attributes when the instance has client scripts', async () => {
+		it('stamps island host attributes on a single root when the instance has client scripts', async () => {
 			const renderer = await createPlainRenderer();
 
 			const result = await renderer.renderComponent({
@@ -160,15 +166,20 @@ export function describeRendererContract(harness: RendererContractHarness): void
 				integrationContext: { componentInstanceId: 'contract-island-1' },
 			});
 
-			expect(result.rootAttributes?.['data-eco-island']).toBe('');
-			expect(result.rootAttributes?.['data-eco-island-integration']).toBe(name);
-			expect(result.rootAttributes?.['data-eco-component-id']).toBe('contract-island-1');
+			if (!stampsIslandHost) {
+				expect(result.rootAttributes).toBeUndefined();
+				return;
+			}
+			expect(result.rootAttributes).toMatchObject({
+				'data-eco-island': '',
+				'data-eco-island-integration': name,
+				'data-eco-component-id': 'contract-island-1',
+			});
 		});
 
 		it('resolves foreign boundaries without marking the shell as an island host', async () => {
 			const renderDeferred = vi.fn(async (input: ComponentRenderInput): Promise<ComponentRenderResult> => ({
 				html: DEFERRED_WIDGET_HTML,
-				canAttachAttributes: true,
 				integrationName: 'deferred',
 				rootAttributes: {
 					'data-eco-component-id':

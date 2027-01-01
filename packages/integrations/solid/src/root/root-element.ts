@@ -90,10 +90,12 @@ function escapeAttribute(value: string): string {
  *
  * @param options.trigger - What the root waits for before its code loads. Without one it hydrates with the page.
  * @param options.router - The options of the client router that runs the Page.
+ * @param options.host - The Island Host attributes of the root. It carries them itself, since `modulepreload` links
+ * follow it and core applies root attributes only to markup with one root element.
  */
 export function renderRootElement(
 	root: Root,
-	{ trigger, router }: { trigger?: object; router?: object } = {},
+	{ trigger, router, host }: { trigger?: object; router?: object; host?: Record<string, string> } = {},
 ): { open: string; close: string } {
 	const { kind, moduleUrl, componentId, renderId, payload } = root;
 	const attributes = Object.entries({
@@ -105,6 +107,7 @@ export function renderRootElement(
 		[ATTRIBUTES.renderId]: renderId,
 		[ATTRIBUTES.payload]: encodePayload(payload),
 		...(router && { [ROUTER_ATTRIBUTE]: JSON.stringify(router) }),
+		...host,
 	})
 		.map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
 		.join('');

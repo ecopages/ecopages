@@ -179,7 +179,6 @@ export function createDeferredIntegrationPlugin(
 		options.renderComponent ??
 		(async () => ({
 			html: '<button data-testid="deferred-widget">Deferred widget</button>',
-			canAttachAttributes: true,
 			integrationName,
 		}));
 

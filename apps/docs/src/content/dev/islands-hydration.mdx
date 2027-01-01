@@ -5,6 +5,7 @@ section: rendering
 order: 14
 sources:
   - packages/core/src/islands/
+  - packages/core/src/html/single-root-element.ts
   - packages/core/src/route-renderer/orchestration/ownership-graph/
   - packages/core/src/build/browser-graph/
   - packages/integrations/react/src/client-graph/boundary-plugin.ts
@@ -77,9 +78,12 @@ A hook that only runs for a Page of its own Integration (`composePage`, `transfo
 
 Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the result has one root element and the Component ships a script of its own.
 
+Core applies `rootAttributes`, to a Foreign Subtree and to a partial's root, only when the HTML has one root element (`hasSingleRootElement`, which counts a Foreign Subtree token as one), so no Integration reports it. A Lit render opens with a `<!--lit-part-->` marker, so it is never stamped. React uses the same check, through `@ecopages/core/internal/server`, to decide whether a render can be an Island.
+
 - `componentShipsScript` reads the declarations of the Component and its nested Components of the same Integration, and stops at the first that ships one. Foreign Children do not count.
 - `finalizeIslandComponentRender`, for a custom Integration, decides from a list of the Component's own assets.
 - React stamps through `buildIslandHostAttributes`, adds `data-eco-component-key` and `data-eco-props`, and wraps the root in `<eco-island style="display:contents">`.
+- Solid writes the attributes into its own `<eco-solid-root>` too: `modulepreload` links can follow it, and core leaves HTML with two root elements as it is.
 
 `data-eco-island` is an empty presence marker, the same for every Integration, so select hosts with `[data-eco-island]`. An Integration with extra host metadata builds on `buildIslandHostAttributes`.
 

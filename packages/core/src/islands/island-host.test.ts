@@ -38,7 +38,7 @@ describe('island host attributes', () => {
 		const result = finalizeIslandComponentRender(
 			{ integrationContext: { componentInstanceId: 'host_n_2' } },
 			{
-				canAttachAttributes: true,
+				html: '<div></div>',
 				integrationName: 'lit',
 				rootAttributes: {} as Record<string, string>,
 			},
@@ -53,7 +53,7 @@ describe('island host attributes', () => {
 		const result = finalizeIslandComponentRender(
 			{ integrationContext: { componentInstanceId: 'host_n_3' } },
 			{
-				canAttachAttributes: true,
+				html: '<div></div>',
 				integrationName: 'lit',
 				rootAttributes: {} as Record<string, string>,
 			},
@@ -61,5 +61,17 @@ describe('island host attributes', () => {
 		);
 
 		expect(result.rootAttributes).toEqual({});
+	});
+
+	it('does not finalize a render with two root elements', () => {
+		const render = { html: '<p>a</p><p>b</p>', integrationName: 'lit' };
+
+		const result = finalizeIslandComponentRender(
+			{ integrationContext: { componentInstanceId: 'host_n_4' } },
+			render,
+			[{ kind: 'script' }],
+		);
+
+		expect(result).toBe(render);
 	});
 });

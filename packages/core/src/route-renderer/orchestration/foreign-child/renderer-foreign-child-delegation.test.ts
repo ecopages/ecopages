@@ -26,7 +26,6 @@ describe('renderer foreign-child delegation', () => {
 
 		renderer.MockComponentRenderResult = {
 			html: '<main data-root="true">Hello</main>',
-			canAttachAttributes: true,
 			integrationName: 'test-renderer',
 			rootAttributes: { 'data-eco-component-id': 'root-1' },
 		};
@@ -39,7 +38,6 @@ describe('renderer foreign-child delegation', () => {
 		expect(result).toEqual({
 			html: '<main data-root="true">Hello</main>',
 			rootAttributes: { 'data-eco-component-id': 'root-1' },
-			canAttachAttributes: true,
 			integrationName: 'test-renderer',
 		});
 	});
@@ -49,7 +47,6 @@ describe('renderer foreign-child delegation', () => {
 			name: 'lit',
 			renderComponentWithForeignChildren: vi.fn(async () => ({
 				html: '<aside>Owned by foreign renderer</aside>',
-				canAttachAttributes: true,
 				integrationName: 'lit',
 			})),
 		} as unknown as IntegrationRenderer;
@@ -104,7 +101,6 @@ describe('renderer foreign-child delegation', () => {
 				html: `<aside>${String(
 					(input.integrationContext as BaseIntegrationContext | undefined)?.componentInstanceId ?? 'missing',
 				)}</aside>`,
-				canAttachAttributes: true,
 				integrationName: 'foreign-renderer',
 			})),
 		} as unknown as IntegrationRenderer;
@@ -164,7 +160,6 @@ describe('renderer foreign-child delegation', () => {
 		});
 		renderer.MockComponentRenderResult = {
 			html: '<aside>Local renderer</aside>',
-			canAttachAttributes: true,
 			integrationName: 'test-renderer',
 		};
 
@@ -269,7 +264,6 @@ describe('renderer foreign-child delegation', () => {
 		};
 		renderer.MockComponentRenderResult = {
 			html: '<section data-rendered="view">Foreign Subtree</section>',
-			canAttachAttributes: true,
 			integrationName: 'test-renderer',
 		};
 
@@ -284,7 +278,6 @@ describe('renderer foreign-child delegation', () => {
 			name: 'react',
 			renderComponentWithForeignChildren: vi.fn(async () => ({
 				html: '<button data-react-owner="react">1</button>',
-				canAttachAttributes: true,
 				integrationName: 'react',
 			})),
 		} as unknown as IntegrationRenderer;
@@ -336,7 +329,6 @@ describe('renderer foreign-child delegation', () => {
 			if (componentId === 'foreign-html-template') {
 				return {
 					html: `<html><body>${String(input.children ?? '')}</body></html>`,
-					canAttachAttributes: true,
 					integrationName: 'foreign-renderer',
 				};
 			}
@@ -344,14 +336,12 @@ describe('renderer foreign-child delegation', () => {
 			if (componentId === 'foreign-layout') {
 				return {
 					html: `<main>${String(input.children ?? '')}</main>`,
-					canAttachAttributes: true,
 					integrationName: 'foreign-renderer',
 				};
 			}
 
 			return {
 				html: '<section>Foreign View</section>',
-				canAttachAttributes: true,
 				integrationName: 'foreign-renderer',
 			};
 		});

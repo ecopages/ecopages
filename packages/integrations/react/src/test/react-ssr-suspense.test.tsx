@@ -335,7 +335,6 @@ describe('React server rendering waits for Suspense', () => {
 	it('renders suspended React children of a foreign component before the foreign component wraps them', async () => {
 		const renderer = await createRenderer(async (input) => ({
 			html: `<div data-host>${String(input.children ?? '')}</div>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}));
 		const LazyChild = lazyAfterTick(() => () => <p>lazy child of a foreign host</p>);
@@ -393,7 +392,6 @@ describe('React server rendering waits for Suspense', () => {
 	it('keeps foreign children of concurrent renders apart when they share a lazy component', async () => {
 		const renderer = await createRenderer(async (input) => ({
 			html: `<em>${String(input.props.label)}</em>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}));
 		const SharedLazy = lazyAfterTick(() => ({ label }: { label: string }) => <ForeignWidget label={label} />);
@@ -588,7 +586,6 @@ describe('React server rendering waits for Suspense', () => {
 
 		expect(result.html).toContain(FALLBACK);
 		expect(result.html).not.toContain('<script');
-		expect(result.canAttachAttributes).toBe(true);
 		expect(result.rootAttributes).toBeDefined();
 	});
 

@@ -5,11 +5,11 @@ import type {
 	EcoPageFile,
 	HtmlTemplateProps,
 	InternalIntegrationRendererRenderOptions,
+	InternalRouteRendererOptions,
 	PageBrowserGraphResult,
 	PageMetadataProps,
 	EcoPageLayoutEntry,
 	PageProps,
-	RouteRendererOptions,
 } from '../../../types/contracts.ts';
 import { createPagePackage, type ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
 import { dedupeProcessedAssets } from '../../../assets/processed-asset-dedupe.ts';
@@ -17,7 +17,7 @@ import { resolveCacheStrategy } from '../../../page-cache/resolve-cache-strategy
 
 type PreparedRenderInputs = {
 	Page: EcoPageFile['default'] & Pick<EcoPageComponent<unknown>, 'cache'>;
-	HtmlTemplate: EcoComponent<HtmlTemplateProps>;
+	HtmlTemplate?: EcoComponent<HtmlTemplateProps>;
 	Layouts: EcoComponent[];
 	Layout?: EcoComponent;
 	layoutEntries?: EcoPageLayoutEntry[];
@@ -34,7 +34,7 @@ type PreparedRenderInputs = {
  * an imported view, and no page is rendered from that preparation. A `cache` function called there would read props
  * that were never resolved.
  */
-function hasRenderProps(routeOptions: RouteRendererOptions): boolean {
+function hasRenderProps(routeOptions: InternalRouteRendererOptions): boolean {
 	return !routeOptions.skipPropsHook || routeOptions.props !== undefined;
 }
 
@@ -42,7 +42,7 @@ function hasRenderProps(routeOptions: RouteRendererOptions): boolean {
  * Assembles the final integration render options after route prep dependencies resolve.
  */
 export function buildPreparedRenderOptions<C = unknown>(input: {
-	routeOptions: RouteRendererOptions;
+	routeOptions: InternalRouteRendererOptions;
 	resolvedInputs: PreparedRenderInputs;
 	pageDependencyComponents?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	resolvedDependencies: ProcessedAsset[];
@@ -71,7 +71,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 	};
 	const declaredCache = Page.cache;
 	const cacheStrategy =
-		typeof declaredCache === 'function' && !hasRenderProps(routeOptions)
+		routeOptions.partial || (typeof declaredCache === 'function' && !hasRenderProps(routeOptions))
 			? undefined
 			: resolveCacheStrategy(
 					declaredCache,

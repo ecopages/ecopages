@@ -53,6 +53,8 @@ flowchart TD
 3. **Page Dependencies.** The Page's `dependencies` function adds more roots to the same graph, and the graph is validated again. For a Dynamic Page the function gets Params and Query but no props: its graph is planned at build, while its props come from the request.
 4. **Assets.** The shell's Dependencies, the Page Browser Graph, the client plan and the lazy-trigger scripts give the asset list of the Page Package.
 
+A partial runs the same preparation from its view alone, with some steps left out ([Explicit views](/dev/route-rendering#explicit-views)).
+
 A node takes part in Dependency collection only when it has an identity file and so does every parent on some path to a root (`dependencyCollectionVisible`).
 
 ### Global scripts come first
@@ -121,7 +123,7 @@ The check sees only Components that render through the renderer's component entr
 
 ## Partial assets
 
-The build plans assets for exported Components that the server entry or an Endpoint reaches. A partial response packages the Component's resolved Dependencies in an inert template. [Build planning](/dev/build-pipeline#planning) and [Explicit views](/dev/route-rendering#explicit-views) cover both paths.
+The build plans assets for exported Components that the server entry or an Endpoint reaches. A partial response packages the assets its view's preparation resolves, lazy trigger map and bootstrap included, in an inert template. [Build planning](/dev/build-pipeline#planning) and [Explicit views](/dev/route-rendering#explicit-views) cover both paths.
 
 ## Writing the tags
 

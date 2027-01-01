@@ -143,6 +143,11 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		nodesByComponent.get(component)?.find((node) => node.integrationName === integrationName);
 	const outsidePageTree = collectNodesOutsidePageTree(graph, getNode);
 
+	/**
+	 * @remarks
+	 * The Html template and a Layout render as document parts and never become Island Hosts. A Component that one of
+	 * them declares is judged by its own edge.
+	 */
 	const recordIsland = (input: {
 		component: EcoComponent;
 		parentIntegrationName: string;
@@ -152,7 +157,7 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		const { component, parentIntegrationName, integrationName, source } = input;
 		const file = getComponentIdentity(component)?.file;
 		const isForeign = integrationName !== parentIntegrationName;
-		if (!file || source === 'html-template' || (!isForeign && !component.config?.island)) {
+		if (!file || source === 'html-template' || source === 'layout' || (!isForeign && !component.config?.island)) {
 			return;
 		}
 
@@ -224,9 +229,9 @@ export function uniqueIslandIntegrationNames(plan: PageClientPlan): string[] {
  *
  * @remarks
  * `islandEntries` lists components whose Integration differs from their parent's, and those that declare
- * themselves an Island (`declared`), excluding the Html shell. This returns the ones owned by `integrationName`, also when
- * it owns the page: such an island sits inside a component of another Integration, which
- * no page hydration reaches.
+ * themselves an Island (`declared`), excluding the Html shell and Layouts. This returns the ones owned by
+ * `integrationName`, also when it owns the page: such an island sits inside a component of another Integration,
+ * which no page hydration reaches.
  */
 export function selectHydrationIslandEntries(
 	plan: Pick<PageClientPlan, 'islandEntries'>,

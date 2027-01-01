@@ -13,6 +13,10 @@ import { emitProductionServerModules } from '../../../../packages/core/src/build
 import { NodeServerAdapter } from '../../../../packages/core/src/adapters/node/server-adapter';
 import { NodeRuntimeHost } from '../../../../packages/core/src/adapters/node/runtime-host';
 import { NodeHttpRequestBridge } from '../../../../packages/core/src/adapters/node/http-request-bridge';
+import {
+	createBuildHost,
+	prepareExportDirectory,
+} from '../../../../packages/core/src/adapters/shared/runtime/server-static-builder';
 import { RouteRegistry } from '../../../../packages/core/src/router/server/route-registry';
 import { requireAppRuntime } from '../../../../packages/core/src/config/assembly/app-runtime';
 import { RouteRendererFactory } from '../../../../packages/core/src/route-renderer/route-renderer';
@@ -122,8 +126,12 @@ export async function bootstrapStaticGenerationStack(appConfig: EcoPagesAppConfi
 }
 
 /**
- * Runs static generation as `ecopages build` does: the server modules are emitted first, so every Page, the dynamic
- * Pages that list their paths included, loads from the server-modules map.
+ * Runs static generation as `ecopages build` does: the output directory is emptied, then the server modules are
+ * emitted, so every Page, the dynamic Pages that list their paths included, loads from the server-modules map.
+ *
+ * @remarks
+ * Without the emptying, a bench process renders against the server bundle an earlier process left in the scope, and
+ * React Pages fail with a null hook dispatcher.
  */
 export async function runStaticSiteGeneration(
 	appConfig: EcoPagesAppConfig,
@@ -131,6 +139,7 @@ export async function runStaticSiteGeneration(
 		force?: boolean;
 	},
 ): Promise<void> {
+	prepareExportDirectory(appConfig);
 	const stack = await bootstrapStaticGenerationStack(appConfig);
 	await emitProductionServerModules({ appConfig, router: stack.router });
 
@@ -154,13 +163,16 @@ export async function getStaticBuildBenchAdapter(appConfig: EcoPagesAppConfig): 
 		runtimeHost: new NodeRuntimeHost(new NodeHttpRequestBridge()),
 		serveOptions: { hostname: '127.0.0.1', port: 0 },
 		options: { watch: false },
+		host: createBuildHost(),
 	});
 
 	cachedBenchAdapter = { configKey, adapter };
 	return adapter;
 }
 
+/** Runs `buildStatic` on a fresh output directory, as `ecopages build` prepares it. */
 export async function runBuildStatic(appConfig: EcoPagesAppConfig, options?: { force?: boolean }): Promise<void> {
+	prepareExportDirectory(appConfig);
 	const adapter = await getStaticBuildBenchAdapter(appConfig);
 	await adapter.buildStatic({ preview: false, force: options?.force ?? false });
 }

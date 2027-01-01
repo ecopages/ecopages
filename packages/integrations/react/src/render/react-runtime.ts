@@ -191,8 +191,8 @@ export async function renderReactHtml(
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
-		if (leftUnfinished) options.onError?.(signal.reason, false);
 		reportFailures(failures, options);
+		if (leftUnfinished) options.onError?.(signal.reason, false);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} catch (error) {
 		const thrown = getThrownError(signal, error);

@@ -631,6 +631,32 @@ describe('React server rendering waits for Suspense', () => {
 		expect(onError).toHaveBeenCalledExactlyOnceWith(failure, { retriesInBrowser: retries, isLogged: false });
 	});
 
+	it('reports a boundary that failed before the ones the time limit left unfinished', async () => {
+		const failure = new Error('boom');
+		const LazyFailing = lazyAfterTick(() => failure);
+		const NeverContent = lazyNever();
+		const delivery = limitedTo(50);
+		const onError = vi.fn();
+
+		await renderReactHtml(
+			resolveReactRuntimeModules(undefined),
+			<main>
+				<Suspended>
+					<LazyFailing />
+				</Suspended>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+			</main>,
+			{ delivery, label: 'two boundaries', onError },
+		);
+
+		expect(onError.mock.calls).toEqual([
+			[failure, false],
+			[delivery.signal.reason, false],
+		]);
+	});
+
 	it('reports a timed-out boundary at the root of a tree once', async () => {
 		const runtime = resolveReactRuntimeModules(undefined);
 		const NeverContent = lazyNever();

@@ -119,13 +119,14 @@ function prepareIsland(
 }
 
 /**
- * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
+ * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise. A partial's root that is
+ * not declared `island` is HTML, module or not.
  *
  * @remarks
  * A declared `island` component must have a built browser module in production instead of silently downgrading to
- * static HTML. Non-island components that no document of the app shows as an island, such as one only
- * `ctx.renderPartial` renders, have no production browser module and render as static HTML. The dev server has a URL
- * for every file, so there such a Component gets a root, but takes any prop, as in production.
+ * static HTML. Non-island components that no document of the app shows as an island have no production browser module
+ * and render as static HTML. The dev server has a URL for every file, so there such a Component gets a root, but takes
+ * any prop, as in production.
  */
 async function prepareComponent(
 	app: AppConfig,
@@ -134,6 +135,7 @@ async function prepareComponent(
 	renderId: string,
 ): Promise<PreparedView> {
 	const { component } = input;
+	if (input.isPartialRoot && !component.config?.island) return prepareStatic(input);
 	const { children: _, ...props } = input.props;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl && component.config?.island) {

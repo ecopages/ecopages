@@ -1589,6 +1589,13 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	delivery?: RenderDelivery;
 	/** The part of the document this renders, unset for any other Component. Only these parts can stream. */
 	documentPart?: 'page' | 'layout' | 'html';
+	/**
+	 * Set for the root of a partial, and for no Component it renders.
+	 *
+	 * @remarks
+	 * Such a root is an Island Host only when its Component is declared with `island`.
+	 */
+	isPartialRoot?: true;
 }
 
 /**

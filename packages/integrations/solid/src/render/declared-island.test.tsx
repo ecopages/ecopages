@@ -4,11 +4,17 @@ import { eco, type ComponentIsland, type EcoComponent } from '@ecopages/core';
 import type { ComponentRenderInput, PageClientPlan } from '@ecopages/core/integration';
 import { requireAppRuntime } from '@ecopages/core/integration';
 import { path } from '@ecopages/file-system/path';
-import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
+import {
+	type AnyIntegrationPlugin,
+	createDeferredIntegrationPlugin,
+	createStringMarkupIntegration,
+	createTestAppConfig,
+} from '@ecopages/testing';
 import type { JSX } from '@solidjs/web';
 import { createMemo, Loading } from 'solid-js';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
+import { solidPlugin } from '../solid.plugin.ts';
 import { SolidRenderer } from './solid-renderer.ts';
 
 const rootDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'solid-declared-island-')));
@@ -37,7 +43,10 @@ const Box = eco.component<{ children?: unknown }, string>({
 	render: () => '',
 });
 
-async function createRenderer({ hydratePages = true } = {}) {
+async function createRenderer({
+	hydratePages = true,
+	integrations,
+}: { hydratePages?: boolean; integrations?: AnyIntegrationPlugin[] } = {}) {
 	const deferred = createDeferredIntegrationPlugin({
 		renderComponent: async ({ children }: ComponentRenderInput) => ({
 			html: `<div>${children ?? ''}</div>`,
@@ -45,7 +54,7 @@ async function createRenderer({ hydratePages = true } = {}) {
 			integrationName: 'deferred',
 		}),
 	});
-	const appConfig = await createTestAppConfig({ rootDir, integrations: [deferred] });
+	const appConfig = await createTestAppConfig({ rootDir, integrations: integrations ?? [deferred] });
 	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
 		(key) => ({ srcUrl: `/${key}.js` }) as never,
 	);
@@ -128,6 +137,51 @@ describe('eco.component({ island }) in Solid', () => {
 
 		expect(countRoots(html)).toBe(2);
 		expect(html).toContain('data-eco-root-component="like"');
+	});
+
+	it('hydrates a non-island Solid Component another Integration renders, on a Page and inside a partial', async () => {
+		const Counter = eco.component<object, JSX.Element>({
+			identity: identity('counter'),
+			integration: 'solid',
+			render: () => <button>0</button>,
+		});
+		const Panel = eco.component<object, string>({
+			identity: identity('panel', 'string'),
+			integration: 'string',
+			dependencies: { components: [Counter as unknown as EcoComponent] },
+			render: () => `<div>${(Counter as unknown as (props: object) => string)({})}</div>`,
+		}) as unknown as EcoComponent<object>;
+		const renderer = await createRenderer({ integrations: [solidPlugin(), createStringMarkupIntegration()] });
+
+		const page = await renderer.renderComponentWithForeignChildren({
+			component: Panel as unknown as EcoComponent,
+			props: {},
+			documentPart: 'page',
+		});
+		const partial = await renderer.renderExplicitPartial(Panel, {}, {});
+
+		expect(page.html).toMatch(/<div><eco-solid-root[^>]* data-eco-root-component="counter"/);
+		expect(partial.html).toMatch(/<div><eco-solid-root[^>]* data-eco-root-component="counter"/);
+	});
+
+	it('keeps a declared island a root of its own inside a partial root that is static', async () => {
+		const Like = createIsland(true);
+		const Card = eco.component<object, JSX.Element>({
+			identity: identity('card'),
+			integration: 'solid',
+			dependencies: { components: [Like as unknown as EcoComponent] },
+			render: () => (
+				<main>
+					<Like />
+				</main>
+			),
+		});
+		const renderer = await createRenderer();
+
+		const { html } = await renderer.renderExplicitPartial(Card as unknown as EcoComponent<object>, {}, {});
+
+		expect(countRoots(html)).toBe(1);
+		expect(html).toMatch(/<main[^>]*><eco-solid-root[^>]* data-eco-root-component="like"/);
 	});
 
 	it('renders async content finished', async () => {

@@ -117,6 +117,14 @@ const Pending = (props: { onStart?: () => void }) => {
 const logs = () => [vi.spyOn(appLogger, 'warn'), vi.spyOn(appLogger, 'error')];
 
 describe('SolidRenderer', () => {
+	it.each([true, false])('makes a Page a root as hydratePages says: %s', async (hydratePages) => {
+		const page = createPage({ render: () => <p>report</p> });
+
+		const html = await readHtml(await execute(page, undefined, undefined, { hydratePages }));
+
+		expect(html.includes('<eco-solid-root')).toBe(hydratePages);
+	});
+
 	it('puts a Page and its Layout in one root that names the Page and carries their props', async () => {
 		const Layout = eco.layout<JSX.Element>({
 			identity: identity('layout'),
@@ -278,9 +286,12 @@ describe('SolidRenderer', () => {
 			(moduleUrl && { srcUrl: moduleUrl }) as never,
 		);
 		const prepare = () =>
-			prepareView(appConfig, { component: Comments as EcoComponent, props: { date: new Date(0) } }, 'eco-1-', {
-				hydratePages: true,
-			});
+			prepareView(
+				appConfig,
+				{ component: Comments as EcoComponent, props: { date: new Date(0) }, hydrates: true },
+				'eco-1-',
+				{},
+			);
 
 		expect((await prepare()).open === '').toBe(moduleUrl === undefined);
 

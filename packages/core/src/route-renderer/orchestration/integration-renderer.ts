@@ -235,6 +235,8 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
+	/** Whether the browser hydrates the Pages of this Integration, and with them its Layouts of those Pages. */
+	hydratesPages?: boolean;
 	/**
 	 * Returns `content`, what a Component of this Integration rendered, inside the element `element` describes.
 	 *
@@ -868,7 +870,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return renderPageDocumentShell(
 			{
 				renderComponentWithForeignChildren: (renderInput) =>
-					this.renderComponentWithForeignChildren(renderInput),
+					this.renderComponentWithForeignChildren({
+						...renderInput,
+						hydrates:
+							this.integrationHooks.hydratesPages === true &&
+							renderInput.documentPart !== 'html' &&
+							getComponentOwner(renderInput.component, this.name) === this.name,
+					}),
 				onLayoutChildrenNotRendered: this.onLayoutChildrenNotRendered,
 			},
 			{ ...input, layouts, composedPage },
@@ -1383,7 +1391,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const rendered = await this.renderComponentWithForeignChildren({
 			component: view,
 			props: options.props ?? {},
-			isPartialRoot: true,
+			hydrates: Boolean(view.config?.island),
 			integrationContext: {
 				rendererCache: session.rendererCache as BaseIntegrationContext['rendererCache'],
 				componentInstanceId: view.config?.island ? `${session.delivery!.createRenderId()}_n_1` : undefined,

@@ -8,6 +8,7 @@
  *
  * @module
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ClientRouterOptions } from '@ecopages/core/client';
 import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } from '@ecopages/core';
 import type {
@@ -79,7 +80,9 @@ import {
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../bundling/bootstrap-package-paths.ts';
 import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger, warnLostProp } from './declared-island.ts';
-import { renderedPage } from './rendered-page.ts';
+
+/** Whether the React Page being rendered has `stream: true`, for the Layouts and Html template rendered with it. */
+const streamedPage = new AsyncLocalStorage<boolean>();
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -246,9 +249,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
 		const { integrationContext } = render;
 		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
-		const hydrates = isIslandRender
-			? render.children === undefined
-			: render.documentPart !== 'html' && this.hydratesRenderedTree();
+		const hydrates = isIslandRender ? render.children === undefined : render.hydrates === true;
 		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
 		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;
@@ -273,16 +274,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return this.reactRuntimeModules;
 	}
 
-	/**
-	 * Renders the route with the Page's hydration decision available to every Layout and document it composes.
-	 *
-	 * @remarks
-	 * The Html template, and a Layout around or inside a Layout of another Integration, render on their own, and their
-	 * config does not say whether the Page hydrates; only the Page's does.
-	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
 		const streams = (options.Page as Partial<EcoPageComponent<unknown>>).stream === true;
-		return renderedPage.run({ hydrates: this.hydratePages, streams }, () => super.render(options));
+		return streamedPage.run(streams, () => super.render(options));
 	}
 
 	/**
@@ -399,7 +393,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	/** Fails a render whose lazy triggers would have no element, or would take the root of the document from React. */
 	private assertTriggersHaveRoots(html: string, { documentPart }: ComponentRenderInput): void {
 		if (documentPart === 'html') assertDocumentIsRoot(html);
-		if (documentPart && renderedPage.getStore()?.streams) assertNoSuspenseRoot(html);
+		if (documentPart && streamedPage.getStore()) assertNoSuspenseRoot(html);
 	}
 
 	private getReactRuntimeContext(input: ComponentRenderInput): ReactForeignSubtreeResolutionContext | undefined {
@@ -409,28 +403,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			runtimeContext.renderTracker = this.renderTrackers.get(input.component);
 		}
 		return runtimeContext;
-	}
-
-	/**
-	 * Whether the browser hydrates the tree being rendered, when it is no island.
-	 *
-	 * @remarks
-	 * Only a React Page render says so. A partial view, or a Layout around the Page of another Integration, renders
-	 * outside one and no React root hydrates it.
-	 */
-	private hydratesRenderedTree(): boolean {
-		return renderedPage.getStore()?.hydrates ?? false;
-	}
-
-	/**
-	 * Whether the Foreign Subtrees `input` renders need the element React finds them by in the browser.
-	 *
-	 * @remarks
-	 * The Html template never hydrates. A wrapper of its own directly in `<body>` would stand where React looks for the
-	 * first one of the Page, which it matches by tag alone.
-	 */
-	private wrapsForeignSubtrees({ documentPart }: ComponentRenderInput): boolean {
-		return documentPart !== 'html' && this.hydratesRenderedTree();
 	}
 
 	/**
@@ -452,11 +424,11 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const runtimeContext = this.getReactRuntimeContext(input);
 		const runtime = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react: runtime.react });
-		const wrapsForeignSubtrees = this.wrapsForeignSubtrees(input);
-		const isHydratingPage = input.documentPart === 'page' && wrapsForeignSubtrees;
+		const hydrates = input.hydrates === true;
+		const isHydratingPage = hydrates && input.documentPart === 'page';
 		const complete = (html: string) => {
 			const restored = restoreChildren(html);
-			return wrapsForeignSubtrees ? wrapForeignSubtreeTokens(restored, runtimeContext) : restored;
+			return hydrates ? wrapForeignSubtreeTokens(restored, runtimeContext) : restored;
 		};
 
 		const { shell, frames } = await streamReactHtml(runtime, element, {
@@ -534,7 +506,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			await this.resolveReactQueuedForeignSubtreeHtml(
 				html,
 				runtimeContext,
-				isIslandRoot || (!componentInstanceId && this.wrapsForeignSubtrees(input)),
+				isIslandRoot || (!componentInstanceId && input.hydrates === true),
 			),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
@@ -720,7 +692,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!this.hydratesRenderedTree() || !rendersDocumentElement(html)) return;
+		if (!input.hydrates || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);
@@ -747,7 +719,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertStreamedPageHydrates(page: EcoComponent, shellLayouts: DocumentShellLayoutInput[]): void {
 		if ((page as Partial<EcoPageComponent<unknown>>).stream !== true) return;
-		if (!isReactManagedComponent(page, this.name) || !this.hydratesRenderedTree()) return;
+		if (!isReactManagedComponent(page, this.name) || !this.hydratePages) return;
 		const foreign = shellLayouts.find((layout) => !isReactManagedComponent(layout.component, this.name));
 		if (!foreign) return;
 		const layoutFile = getComponentIdentity(foreign.component)?.file ?? 'a Layout with no file';
@@ -848,7 +820,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * The bootstrap and the page data go into `<head>`, so a document without one would never hydrate.
 	 */
 	private assertDocumentHydrates(html: string): string {
-		if (this.hydratesRenderedTree() && !/<head[\s>]/i.test(html)) {
+		if (this.hydratePages && !/<head[\s>]/i.test(html)) {
 			throw new ReactRenderError(
 				'The Html template renders no <head>, so the React Page inside it cannot hydrate: Ecopages writes its scripts and data there. Render <head> in the Html template (src/includes/html.*).',
 			);
@@ -907,6 +879,7 @@ function createReactRendererHookFactory(
 		};
 
 		return {
+			hydratesPages: hydratePages,
 			buildIslandClientAssets: (plan) =>
 				requireReactRendererHookTarget(hookTargets, 'buildIslandClientAssets')(plan),
 			collectAppBrowserClientBuildEntries: (plan) =>

@@ -37,7 +37,7 @@ async function render(view: () => JSX.Element): Promise<{ html: string; props: R
 		dependencies: { components: [Box as unknown as EcoComponent] },
 		render: view,
 	}) as unknown as EcoComponent;
-	const { html } = await renderer.renderComponentWithForeignChildren({ component, props: {} });
+	const { html } = await renderer.renderComponentWithForeignChildren({ component, props: {}, hydrates: true });
 	return { html, props };
 }
 

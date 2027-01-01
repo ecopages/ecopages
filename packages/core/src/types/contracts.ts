@@ -1595,12 +1595,15 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	/** The part of the document this renders, unset for any other Component. Only these parts can stream. */
 	documentPart?: 'page' | 'layout' | 'html';
 	/**
-	 * Set for the root of a partial, and for no Component it renders.
+	 * Whether the browser hydrates what this renders. Core sets it for each render of its own.
 	 *
 	 * @remarks
-	 * Such a root is an Island Host only when its Component is declared with `island`.
+	 * True for the Page and own Layouts of an Integration that declares `hydratesPages`, for every render core queues
+	 * as a Foreign Child (a declared Island included), and for a partial root declared `island`. False for the Html
+	 * template, a Layout of another Integration and any other partial root. The owning Integration decides whether a
+	 * Foreign Child gets a root: React renders one with children as static HTML.
 	 */
-	isPartialRoot?: true;
+	hydrates?: boolean;
 }
 
 /**

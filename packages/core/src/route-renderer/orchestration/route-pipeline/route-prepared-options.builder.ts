@@ -7,6 +7,7 @@ import type {
 	InternalIntegrationRendererRenderOptions,
 	InternalRouteRendererOptions,
 	PageBrowserGraphResult,
+	PagePackageResult,
 	PageMetadataProps,
 	EcoPageLayoutEntry,
 	PageProps,
@@ -38,6 +39,11 @@ function hasRenderProps(routeOptions: InternalRouteRendererOptions): boolean {
 	return !routeOptions.skipPropsHook || routeOptions.props !== undefined;
 }
 
+/** The options of a prepared render, which always have its page package. */
+export type PreparedRenderOptions<C = unknown> = InternalIntegrationRendererRenderOptions<C> & {
+	pagePackage: PagePackageResult;
+};
+
 /**
  * Assembles the final integration render options after route prep dependencies resolve.
  */
@@ -49,7 +55,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 	allDependencies: ProcessedAsset[];
 	pageBrowserGraph?: PageBrowserGraphResult;
 	appConfig: EcoPagesAppConfig;
-}): InternalIntegrationRendererRenderOptions<C> {
+}): PreparedRenderOptions<C> {
 	const {
 		routeOptions,
 		resolvedInputs,
@@ -83,7 +89,7 @@ export function buildPreparedRenderOptions<C = unknown>(input: {
 					routeOptions.file,
 				);
 	const locals = routeOptions.locals;
-	const preparedOptions: InternalIntegrationRendererRenderOptions<C> = {
+	const preparedOptions: PreparedRenderOptions<C> = {
 		...routeOptions,
 		pageDependencyComponents,
 		resolvedDependencies,

@@ -6,6 +6,7 @@ import {
 	type ProcessedAsset,
 } from '../../../assets/asset-processing-service/index.ts';
 import { buildGlobalInjectorMapScript } from '../../../eco/global-injector-map.ts';
+import { GLOBAL_INJECTOR_MAP_TYPE } from '../../../types/partial.ts';
 
 /** The package script that boots the global lazy injector, the same file on every page. */
 export const GLOBAL_INJECTOR_BOOTSTRAP_PACKAGE = '@ecopages/core/global-injector-bootstrap';
@@ -22,7 +23,7 @@ export async function buildGlobalInjectorAssets(
 	const mapScript = AssetFactory.createInlineScript({
 		name: 'ecopages-global-injector-map',
 		content: buildGlobalInjectorMapScript(triggers),
-		attributes: { type: 'ecopages/global-injector-map' },
+		attributes: { type: GLOBAL_INJECTOR_MAP_TYPE },
 		packageRole: 'keep-separate',
 	});
 	const bootstrapScript = AssetFactory.createNodeModuleScript({

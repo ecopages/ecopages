@@ -1,11 +1,11 @@
 import { initGlobalInjector } from '@ecopages/scripts-injector/global';
-import { PARTIAL_MAP_ATTRIBUTE, PARTIAL_MAP_EVENT } from '../types/partial.ts';
+import { GLOBAL_INJECTOR_MAP_TYPE, PARTIAL_MAP_ATTRIBUTE, PARTIAL_MAP_EVENT } from '../types/partial.ts';
 
 let stopInjector: (() => void) | undefined;
 
 function pruneStaleTriggerMaps(): void {
 	const mapScripts = Array.from(
-		document.querySelectorAll(`script[type="ecopages/global-injector-map"]:not([${PARTIAL_MAP_ATTRIBUTE}])`),
+		document.querySelectorAll(`script[type="${GLOBAL_INJECTOR_MAP_TYPE}"]:not([${PARTIAL_MAP_ATTRIBUTE}])`),
 	);
 	const latestMapScript = mapScripts.at(-1);
 	for (const mapScript of mapScripts) {

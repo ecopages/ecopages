@@ -100,6 +100,7 @@ import {
 	type RouteHtmlFinalization,
 	type RouteRenderOrchestratorResolvedInputs,
 } from './route-pipeline/route-render-orchestrator.ts';
+import type { PreparedRenderOptions } from './route-pipeline/route-prepared-options.builder.ts';
 import { buildRouteHtmlFinalization } from './route-pipeline/route-html-finalization.service.ts';
 import {
 	resolvePageDependenciesFromContext,
@@ -1415,10 +1416,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	protected async prepareRenderOptions(
 		options: RouteRendererOptions,
 		planned?: PlannedRoutePreparation,
-	): Promise<InternalIntegrationRendererRenderOptions<C>> {
-		const renderOptions = await this.routeRenderOrchestrator.prepareRenderOptions(options, this, planned);
-		invariant(renderOptions.pagePackage !== undefined, 'Expected render preparation to produce a page package');
-		return renderOptions;
+	): Promise<PreparedRenderOptions<C>> {
+		return this.routeRenderOrchestrator.prepareRenderOptions(options, this, planned);
 	}
 
 	/**
@@ -1459,7 +1458,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		options: InternalRouteRendererOptions,
 		planned?: PlannedRoutePreparation,
 		explicitView?: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'>,
-	): Promise<{ result: RouteRenderResult; renderOptions: InternalIntegrationRendererRenderOptions<C> }> {
+	): Promise<{ result: RouteRenderResult; renderOptions: PreparedRenderOptions<C> }> {
 		return this.runInRenderSession(async (session) => {
 			const renderOptions = await this.prepareRenderOptions(options, planned);
 			const renderState = getComponentRenderContext<RouteRenderContextState>()?.renderState;
@@ -1573,8 +1572,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			{},
 		);
 		return this.htmlTransformer.buildPartialData(
-			result.body as string,
-			renderOptions.pagePackage!.htmlAssets,
+			await this.routeRenderOrchestrator.captureHtmlRender(async () => result.body),
+			renderOptions.pagePackage.htmlAssets,
 			ctx.nonce,
 		);
 	}

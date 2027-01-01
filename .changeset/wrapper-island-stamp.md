@@ -2,6 +2,6 @@
 '@ecopages/core': minor
 ---
 
-A scripted Component is an Island Host only when the markup it renders itself has a single root element. One that renders only another Integration's Component, or only the children passed to it, no longer takes over that root. Its attributes overwrote those of a React Island there, so `useId` did not match the server HTML on hydration.
+An element now carries at most one Island Host, and a Component whose own HTML is only another Integration's Component is no Island Host. A scripted wrapper, such as a Kita Component around a React Island or `({ children }) => children`, no longer overwrites that Island's attributes, which made React's `useId` differ from the server HTML on hydration.
 
 The protected `finalizeIslandComponentRender` method of `IntegrationRenderer` is removed. The `finalizeIslandComponentRender` function exported by `@ecopages/core` is unchanged.

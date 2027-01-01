@@ -64,16 +64,16 @@ describe('renderer foreign-child delegation', () => {
 	});
 
 	it.each([
-		['an element', '<button data-eco-component-id="counter-1"></button>', (children: string) => children],
+		['an Island Host', '<button data-eco-island=""></button>', (children: string) => children],
 		[
-			'an element, around which it puts a lazy trigger wrapper',
-			'<button></button>',
+			'an Island Host, around which it puts a lazy trigger wrapper',
+			'<button data-eco-island=""></button>',
 			(children: string) =>
 				wrapMarkup(children, createTriggerRoot('eco-trigger-1', '/app/components/nested.tsx')),
 		],
 		[
-			'an element, on which its lazy trigger is already placed',
-			'<button></button>',
+			'an Island Host, on which its lazy trigger is already placed',
+			'<button data-eco-island=""></button>',
 			(children: string) => children.replace('<button', '<button data-eco-trigger="eco-trigger-1"'),
 		],
 	])('does not stamp a scripted Component that renders only its children, %s', async (_name, children, around) => {
@@ -97,18 +97,25 @@ describe('renderer foreign-child delegation', () => {
 		expect(result.rootAttributes).toBeUndefined();
 	});
 
-	it('stamps a scripted Component that puts an element of its own around its children', async () => {
+	it.each([
+		['returns a child element that is no Island Host', '<div></div>', (children: string) => children],
+		[
+			'puts an element of its own around an Island Host',
+			'<button data-eco-island=""></button>',
+			(children: string) => `<section>${children}</section>`,
+		],
+	])('stamps a scripted Component that %s', async (_name, children, around) => {
 		const renderer = new TestIntegrationRenderer({ appConfig: testAppConfig, assetResolver: testAssetService });
 		const Wrapper = eco.component<{ children?: string }, string>({
 			identity: { id: 'section', file: '/app/components/section.tsx', integration: 'test-renderer' },
 			dependencies: { scripts: ['./section.script.ts'] },
-			render: ({ children }) => `<section>${children}</section>`,
+			render: ({ children }) => around(children as string),
 		});
 
 		const result = await renderer.renderComponentWithForeignChildren({
 			component: Wrapper as EcoComponent<Record<string, unknown>>,
 			props: {},
-			children: '<button></button>',
+			children,
 			integrationContext: { componentInstanceId: 'host_n_2' },
 		});
 

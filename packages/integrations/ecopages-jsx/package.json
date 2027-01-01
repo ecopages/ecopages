@@ -43,11 +43,11 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"@kitajs/html": "^5.0.1",
 		"@ecopages/core": "workspace:*",
-		"@ecopages/jsx": "^0.17.0",
-		"@ecopages/radiant": "^0.17.0",
+		"@ecopages/jsx": "^0.17.2",
+		"@ecopages/radiant": "^0.17.2",
 		"@ecopages/testing": "workspace:*",
+		"@kitajs/html": "^5.0.1",
 		"lit": "^3.3.3",
 		"react": "^19.3.1",
 		"remark-gfm": "^4.0.1"

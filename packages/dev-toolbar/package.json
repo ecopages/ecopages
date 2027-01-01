@@ -32,8 +32,8 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@ecopages/jsx": "^0.17.0",
-		"@ecopages/radiant": "^0.17.0",
+		"@ecopages/jsx": "^0.17.2",
+		"@ecopages/radiant": "^0.17.2",
 		"axe-core": "^4.14.1"
 	},
 	"peerDependencies": {

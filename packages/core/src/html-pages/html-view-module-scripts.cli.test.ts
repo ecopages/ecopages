@@ -1,10 +1,9 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, expect, test, vi } from 'vitest';
-import { readServedOrigin } from '../../__fixtures__/served-origin.ts';
+import { afterEach, expect, test } from 'vitest';
+import { withStartedServer } from '../adapters/started-server.test-fixtures.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -13,37 +12,14 @@ const env = {
 	VITEST: '',
 	NODE_ENV: 'production',
 	ECOPAGES_HOSTNAME: '127.0.0.1',
-	ECOPAGES_PORT: '0',
 	ECOPAGES_BASE_URL: 'http://127.0.0.1',
 };
 let appDir: string | undefined;
-let server: ChildProcess | undefined;
 
-afterEach(async () => {
-	if (server && server.exitCode === null && server.signalCode === null) {
-		server.kill();
-		await once(server, 'exit');
-	}
-	server = undefined;
+afterEach(() => {
 	if (appDir) fileSystem.remove(appDir);
 	appDir = undefined;
 });
-
-/** Runs `ecopages start` in `root` and returns the origin it logs. */
-async function startApp(root: string): Promise<string> {
-	let output = '';
-	server = spawn(process.execPath, [cliPath, 'start', '--runtime', 'node'], { cwd: root, env });
-	server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	return await vi.waitFor(
-		() => {
-			const origin = readServedOrigin(output);
-			if (origin === undefined) throw new Error(`The server logged no origin.\n${output}`);
-			return origin;
-		},
-		{ timeout: 60_000, interval: 100 },
-	);
-}
 
 test.each(['src/views/notes.html', 'src/pages/_notes.html'])(
 	'builds and serves the module script of the view %s',
@@ -86,13 +62,18 @@ test.each(['src/views/notes.html', 'src/pages/_notes.html'])(
 		expect(fileSystem.readFileSync(path.join(client, url!)).toString()).toContain('from-the-view-script');
 
 		fileSystem.remove(path.join(root, 'src'));
-		const origin = await startApp(root);
-
-		for (const route of ['/full', '/fragment']) {
-			const response = await fetch(new URL(route, origin));
-			const body = await response.text();
-			expect(response.status, body).toBe(200);
-			expect(body).toContain(`src="${url}"`);
-		}
+		await withStartedServer(
+			process.execPath,
+			[cliPath, 'start', '--runtime', 'node'],
+			{ cwd: root, env },
+			async ({ origin }) => {
+				for (const route of ['/full', '/fragment']) {
+					const response = await fetch(new URL(route, origin));
+					const body = await response.text();
+					expect(response.status, body).toBe(200);
+					expect(body).toContain(`src="${url}"`);
+				}
+			},
+		);
 	},
 );

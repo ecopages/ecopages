@@ -211,7 +211,7 @@ function installInlineStyles(styles: HTMLStyleElement[]): void {
 
 /** Keeps the fragment's lazy-trigger map in the head and has the injector read it. */
 function installTriggerMaps(scripts: HTMLScriptElement[]): void {
-	const installed = [...document.head.querySelectorAll(`script[${PARTIAL_MAP_ATTRIBUTE}]`)];
+	const installed = [...document.querySelectorAll('script[type="ecopages/global-injector-map"]')];
 	for (const map of scripts) {
 		if (map.type !== 'ecopages/global-injector-map') continue;
 		if (installed.some((other) => other.textContent === map.textContent)) continue;

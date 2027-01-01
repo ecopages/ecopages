@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildGlobalInjectorMapScript } from '../eco/global-injector-map.ts';
+import type { LazyTriggerRule } from '../types/contracts.ts';
 import { getDocumentNonce } from './document-nonce.ts';
 import { applyPartial, PartialResponseError } from './apply-partial.ts';
 import { startGlobalInjector, stopGlobalInjector } from './global-injector-runtime.ts';
@@ -154,12 +155,9 @@ function lazyTrigger(triggerId: string, name: string, lazy: 'on:visible' | 'on:i
 	const scripts = [asset(`document.documentElement.dataset.${name} = 'loaded';`, 'text/javascript')];
 	const map = document.createElement('script');
 	map.type = 'ecopages/global-injector-map';
-	map.textContent = buildGlobalInjectorMapScript([
-		{
-			triggerId,
-			rules: [lazy === 'on:visible' ? { [lazy]: { scripts } } : { [lazy]: { value: 'click', scripts } }],
-		},
-	] as Parameters<typeof buildGlobalInjectorMapScript>[0]);
+	const rule: LazyTriggerRule =
+		lazy === 'on:visible' ? { 'on:visible': { scripts } } : { 'on:interaction': { value: 'click', scripts } };
+	map.textContent = buildGlobalInjectorMapScript([{ triggerId, rules: [rule] }]);
 	const host = document.createElement('button');
 	host.setAttribute('data-eco-trigger', triggerId);
 	host.textContent = name;
@@ -184,7 +182,7 @@ function startInjector(): void {
 	});
 }
 
-it('loads a lazy script only a partial brings when its Component becomes visible', async () => {
+it('A lazy script of a Component only a partial renders loads', async () => {
 	const container = document.createElement('main');
 	document.body.append(container);
 	startInjector();
@@ -194,7 +192,7 @@ it('loads a lazy script only a partial brings when its Component becomes visible
 	await expect.poll(() => document.documentElement.dataset.lazyPartial).toBe('loaded');
 });
 
-it('keeps the triggers of a partial beside those of the page until the next navigation', async () => {
+it("A partial's triggers live beside the page's until the next navigation", async () => {
 	const page = lazyTrigger('eco-trigger-page', 'lazyPage', 'on:interaction');
 	const partial = lazyTrigger('eco-trigger-partial', 'lazyFragment', 'on:interaction');
 	const container = document.createElement('main');
@@ -217,12 +215,24 @@ it('keeps the triggers of a partial beside those of the page until the next navi
 });
 
 it('keeps the map of a partial that arrived before the injector started', async () => {
+	const page = lazyTrigger('eco-trigger-page', 'lazyPage', 'on:interaction');
 	const container = document.createElement('main');
 	document.body.append(container);
 	await applyPartial(container, partialWith(lazyTrigger('eco-trigger-early', 'lazyEarly', 'on:interaction')));
+	document.body.append(page.map, page.host);
 
 	startInjector();
 	container.querySelector('button')!.click();
 
 	await expect.poll(() => document.documentElement.dataset.lazyEarly).toBe('loaded');
+});
+
+it('adds no second copy of a trigger map the page already has', async () => {
+	const page = lazyTrigger('eco-trigger-same', 'lazySame', 'on:interaction');
+	const container = document.createElement('main');
+	document.body.append(page.map, container);
+
+	await applyPartial(container, partialWith(page));
+
+	expect(partialMaps()).toHaveLength(0);
 });

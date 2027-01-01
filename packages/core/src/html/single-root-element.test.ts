@@ -58,6 +58,17 @@ describe('hasSingleRootElement', () => {
 		expect(hasSingleRootElement('<section>Body</section><footer>x</footer>')).toBe(false);
 	});
 
+	it.each(['<ul><li>a<li>b</ul>', '<div><p>a<p>b</div>', '<table><tr><td>a</table>'])(
+		'takes a root whose children leave out end tags: %s',
+		(html) => {
+			expect(hasSingleRootElement(html)).toBe(true);
+		},
+	);
+
+	it.each(['<p>a<p>b', '<div><div></div>', '<div></div><br>'])('does not take %s as one root element', (html) => {
+		expect(hasSingleRootElement(html)).toBe(false);
+	});
+
 	it('reads an unquoted value that ends in a slash as a value, not as a self-closing tag', () => {
 		expect(hasSingleRootElement('<a href=/docs/>x</a>')).toBe(true);
 	});

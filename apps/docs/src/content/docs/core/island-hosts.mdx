@@ -28,7 +28,7 @@ Core applies island host metadata through `finalizeIslandComponentRender()` when
 2. The rendered HTML has a single root element
 3. The component itself ships at least one client `script`
 
-Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements keeps its HTML as it is.
+Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements, or with anything but whitespace around its root, such as a `<style>` after it, keeps its HTML as it is.
 
 Scripts of Foreign Children, components of another integration nested inside it, do not count. A Kita component without scripts that wraps a React island is not stamped as an island host.
 

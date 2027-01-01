@@ -33,19 +33,26 @@ export function* readTags(html: string): Generator<{ name: string; start: number
  * Whether `html` is exactly one root element, with nothing but whitespace around it. A Foreign Subtree token counts as
  * an element.
  *
+ * @remarks
+ * Only tags with the name of the root are matched up, so an end tag that HTML lets a child leave out, as in
+ * `<ul><li>a<li>b</ul>`, does not count against it. A root without its own end tag is not one.
+ *
  * @internal
  */
 export function hasSingleRootElement(html: string): boolean {
 	const markup = html.replace(FOREIGN_SUBTREE_TOKENS, '<x></x>');
 	const rootStart = markup.length - markup.trimStart().length;
+	let root: string | undefined;
 	let depth = 0;
 	for (const { name, start, end, selfClosing } of readTags(markup)) {
-		if (depth === 0 && (start !== rootStart || name === '!--' || name.startsWith('/'))) return false;
-		if (name === '!--') continue;
+		if (root === undefined) {
+			if (start !== rootStart || name === '!--' || name.startsWith('/')) return false;
+			root = name;
+		}
 		if (end === -1) return false;
-		const isClosing = name.startsWith('/');
-		const isEmpty = VOID_ELEMENTS.has(isClosing ? name.slice(1) : name) || selfClosing;
-		if (!isEmpty) depth += isClosing ? -1 : 1;
+		if (name === `/${root}`) depth -= 1;
+		else if (name !== root) continue;
+		else if (!VOID_ELEMENTS.has(root) && !selfClosing) depth += 1;
 		if (depth === 0) return markup.slice(end).trim().length === 0;
 	}
 	return false;

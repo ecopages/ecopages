@@ -7,6 +7,7 @@ import type {
 	HtmlTemplateProps,
 } from '../../../types/contracts.ts';
 import { runWithComponentRenderContext } from '../../../eco/component-render-context.ts';
+import { createTriggerRoot, wrapMarkup } from '../../../eco/lazy-trigger-root.ts';
 import { IntegrationRenderer } from '../integration-renderer.ts';
 import { StringMarkupRenderer } from '../string-markup-renderer.ts';
 import {
@@ -18,6 +19,113 @@ import {
 } from '../integration-renderer.test-fixtures.ts';
 
 describe('renderer foreign-child delegation', () => {
+	it.each([
+		['leaves an Island Host', { 'data-eco-island': '', 'data-eco-component-id': 'inner' }, false],
+		['leaves an Island Host inside a lazy trigger wrapper', { 'data-eco-island': '' }, true],
+		['stamps an element that is no Island Host', undefined, false],
+	])(
+		'%s when a scripted Component renders only a Foreign Child that places it',
+		async (_name, rootAttributes, isWrapped) => {
+			const owner = {
+				name: 'lit',
+				renderComponentWithForeignChildren: async () => ({
+					html: '<button></button>',
+					integrationName: 'lit',
+					rootAttributes,
+				}),
+			} as unknown as IntegrationRenderer;
+			const renderer = new TestIntegrationRenderer({
+				appConfig: createMockAppConfig({
+					integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => owner })],
+				}),
+				assetResolver: testAssetService,
+			});
+			const identity = (id: string) => ({ id, file: `/app/components/${id}.tsx`, integration: 'test-renderer' });
+			const Child = eco.component<{}, string>({
+				identity: identity('child'),
+				integration: 'lit',
+				render: () => '<button></button>',
+			});
+			const Wrapper = eco.component<{}, string>({
+				identity: identity('wrapper'),
+				dependencies: { components: [Child], scripts: ['./wrapper.script.ts'] },
+				render: () => {
+					const child = Child({});
+					return isWrapped
+						? wrapMarkup(child, createTriggerRoot('eco-trigger-1', '/app/components/nested.tsx'))
+						: child;
+				},
+			});
+
+			const result = await renderer.renderComponentWithForeignChildren({
+				component: Wrapper as EcoComponent<Record<string, unknown>>,
+				props: {},
+				integrationContext: { componentInstanceId: 'host_n_1' },
+			});
+
+			expect(result.rootAttributes?.['data-eco-component-id']).toBe(rootAttributes ? undefined : 'host_n_1');
+		},
+	);
+
+	it.each([
+		['an Island Host', '<button data-eco-island=""></button>', (children: string) => children],
+		[
+			'an Island Host, around which it puts a lazy trigger wrapper',
+			'<button data-eco-island=""></button>',
+			(children: string) =>
+				wrapMarkup(children, createTriggerRoot('eco-trigger-1', '/app/components/nested.tsx')),
+		],
+		[
+			'an Island Host, on which its lazy trigger is already placed',
+			'<button data-eco-island=""></button>',
+			(children: string) => children.replace('<button', '<button data-eco-trigger="eco-trigger-1"'),
+		],
+	])('does not stamp a scripted Component that renders only its children, %s', async (_name, children, around) => {
+		const renderer = new TestIntegrationRenderer({
+			appConfig: testAppConfig,
+			assetResolver: testAssetService,
+		});
+		const Wrapper = eco.component<{ children?: string }, string>({
+			identity: { id: 'wrapper', file: '/app/components/wrapper.tsx', integration: 'test-renderer' },
+			dependencies: { scripts: ['./wrapper.script.ts'] },
+			render: ({ children }) => around(children as string),
+		});
+
+		const result = await renderer.renderComponentWithForeignChildren({
+			component: Wrapper as EcoComponent<Record<string, unknown>>,
+			props: {},
+			children,
+			integrationContext: { componentInstanceId: 'host_n_2' },
+		});
+
+		expect(result.rootAttributes).toBeUndefined();
+	});
+
+	it.each([
+		['returns a child element that is no Island Host', '<div></div>', (children: string) => children],
+		[
+			'puts an element of its own around an Island Host',
+			'<button data-eco-island=""></button>',
+			(children: string) => `<section>${children}</section>`,
+		],
+	])('stamps a scripted Component that %s', async (_name, children, around) => {
+		const renderer = new TestIntegrationRenderer({ appConfig: testAppConfig, assetResolver: testAssetService });
+		const Wrapper = eco.component<{ children?: string }, string>({
+			identity: { id: 'section', file: '/app/components/section.tsx', integration: 'test-renderer' },
+			dependencies: { scripts: ['./section.script.ts'] },
+			render: ({ children }) => around(children as string),
+		});
+
+		const result = await renderer.renderComponentWithForeignChildren({
+			component: Wrapper as EcoComponent<Record<string, unknown>>,
+			props: {},
+			children,
+			integrationContext: { componentInstanceId: 'host_n_2' },
+		});
+
+		expect(result.rootAttributes?.['data-eco-component-id']).toBe('host_n_2');
+	});
+
 	it('returns the owning renderer component result directly', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,

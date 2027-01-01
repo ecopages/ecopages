@@ -968,10 +968,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * of a component that did not do so while it rendered.
 	 *
 	 * @remarks
-	 * The stamp is decided on the component's own HTML, before the placement. A component that renders only a Foreign
-	 * Child has a token there and no element, so it is no Island Host. Reads the component's own declarations, excluding Foreign Children: a component without
-	 * scripts that wraps an island is not an island itself, and one without `dependencies` is never stamped. The trigger
-	 * needs an element, so it goes on after the placement. The Page and Layouts of a composed Page each hold their own.
+	 * Core decides the stamp on the component's own HTML, before it places the Foreign Subtrees. A component that
+	 * renders only a Foreign Child has a token there and no element, so it is no Island Host.
+	 *
+	 * The decision reads only the component's own declarations, excluding Foreign Children, so a component without
+	 * scripts that wraps an island is not an island itself. Core never stamps a component without `dependencies`.
+	 *
+	 * The lazy trigger needs an element, so core puts it on after the placement. It puts none on a composed Page, whose
+	 * Page and Layouts each hold their own.
 	 */
 	private async completeComponentRender(
 		input: InternalComponentRenderInput,

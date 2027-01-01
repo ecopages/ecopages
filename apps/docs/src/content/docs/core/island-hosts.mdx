@@ -22,11 +22,14 @@ React may replace the SSR host with `<eco-island>` after hydration. The marker i
 
 ## When stamping happens
 
-Core applies island host metadata through `finalizeIslandComponentRender()` when all of the following are true:
+Core stamps a component render as an Island Host when all of the following are true:
 
 1. `integrationContext.componentInstanceId` is present
-2. The rendered HTML has a single root element
-3. The component itself ships at least one client `script`
+2. The HTML the component rendered has a single root element
+3. That root element is not an Island Host already: it belongs to the component that made it, and is not stamped again
+4. The component itself ships at least one client `script`
+
+A component whose own HTML is only another Integration's component is no island host: core decides before that component's HTML is placed, so there is no element yet.
 
 Core checks the HTML itself, here and wherever it applies `rootAttributes`, so a render with two root elements, or with anything but whitespace around its root, such as a `<style>` after it, keeps its HTML as it is.
 
@@ -43,12 +46,12 @@ Integrations that extend the contract (for example React's component key and pro
 | React | `buildIslandHostAttributes()` in component SSR |
 | Solid | `buildIslandHostAttributes()` on the root element |
 | Lit | None: a Lit render opens with a `<!--lit-part-->` marker, not with an element |
-| KitaJS, MDX, string-markup | `finalizeIslandComponentRender()` via the string-markup renderer path |
-| Ecopages JSX | `finalizeIslandComponentRender()` in the Ecopages JSX renderer |
+| KitaJS, MDX, string-markup | Core stamps the render |
+| Ecopages JSX | Core stamps the render |
 
 ## Using the helpers in custom integrations
 
-If you author a custom integration plugin, call `finalizeIslandComponentRender()` on component render results. Pass the component's own assets as the third argument, excluding those of Foreign Children, so scripts from nested islands of other integrations do not mark the component as an island:
+If you author a custom integration plugin, call `finalizeIslandComponentRender()` on component render results. Pass the component's own assets as the third argument, excluding those of Foreign Children, so scripts from nested islands of other integrations do not mark the component as an island. It returns a result whose root is already an Island Host as it is:
 
 ```typescript
 import { finalizeIslandComponentRender } from '@ecopages/core';

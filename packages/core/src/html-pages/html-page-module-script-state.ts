@@ -19,8 +19,9 @@ export type HtmlPageModuleScriptState = {
 	build: ModuleScriptBuild | null;
 	scans: Map<string, ModuleScriptScan>;
 	/**
-	 * The HTML files this runtime compiled, which name the `.html` views in development. A production build reads
-	 * them from its server modules instead.
+	 * The HTML files this runtime compiled, which name the `.html` views of a process without HMR outside production,
+	 * such as an app inside another host process. `ecopages dev` always has HMR, and a production build reads the views
+	 * from its server modules.
 	 *
 	 * @remarks
 	 * Append-only: a view whose import was removed stays in the module script build until the process ends. A deleted

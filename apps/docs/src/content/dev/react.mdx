@@ -82,7 +82,7 @@ Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 ## Which trees hydrate
 
-A Page hydrates unless `hydratePages` is `false`. `reactPlugin()` throws for `false` with `router` on, whose code runs in the hydration bootstrap, and for the removed `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
+A Page hydrates unless `hydratePages` is `false`, which the renderer passes to core as `hydratesPages`; each render then says whether it [hydrates](/dev/islands-hydration#what-hydrates). `reactPlugin()` throws for `false` with `router` on, whose code runs in the hydration bootstrap, and for the removed `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
 
 Islands are the other way in: core decides which Components are Island Hosts and stamps `data-eco-island*` ([Islands and hydration](/dev/islands-hydration)).
 

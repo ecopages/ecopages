@@ -152,7 +152,6 @@ const createHooks = (
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
 		const prepared = await prepareView(appConfig, input, renderId, {
 			composed: composedPages.get(input.component),
-			hydratePages,
 			router,
 		});
 		const ownsHead = input.documentPart === 'html';
@@ -167,6 +166,7 @@ const createHooks = (
 		);
 
 	return {
+		hydratesPages: hydratePages,
 		normalizePageModule: <TPageModule extends EcoPageFile>(file: string, pageModule: TPageModule): TPageModule =>
 			isMdxFile(file, mdxExtensions) ? normalizeMdxPageModule(pageModule) : pageModule,
 		renderComponent: async (input) => {
@@ -241,15 +241,11 @@ const createHooks = (
 			}
 			const islandFiles = new Set(islandEntries.map(({ file }) => file));
 			const mdxFiles = new Set(
-				(plan.sourceComponents ?? [])
-					.map((component) => component.config?.identity)
-					.filter(
-						(identity): identity is NonNullable<typeof identity> =>
-							identity?.integration === SOLID_PLUGIN_NAME &&
-							isMdxFile(identity.file, mdxExtensions) &&
-							!islandFiles.has(identity.file),
-					)
-					.map((identity) => identity.file),
+				(plan.sourceComponents ?? []).flatMap((component) => {
+					const file = component.config?.identity?.file;
+					const isOwnMdx = file && isSolid(component) && isMdxFile(file, mdxExtensions);
+					return isOwnMdx && !islandFiles.has(file) ? [file] : [];
+				}),
 			);
 			const mdxAssets = [...mdxFiles].map((file) => createModuleEntryAsset(appConfig, file, BOOTSTRAP_SCRIPT_ID));
 			return [...islandAssets, ...mdxAssets].map((dependency) => ({ dependency }));

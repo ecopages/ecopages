@@ -209,6 +209,7 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `renderRoute`, `beforeRender` | Scope work around the route render, or prepare for it. `beforeRender` gets the Page's resolved components as `pageDependencyComponents`. |
 | `renderComponent` | Render a component to HTML and root attributes. It returns no assets. |
 | `streamComponent`, `composePage` | See the next two sections. |
+| `hydratesPages` | Set to `true` when the browser hydrates your Pages. Core then passes `hydrates: true` to `renderComponent` for a Page and your own Layouts of it. Foreign Children and partial roots declared `island` get `hydrates: true` with or without it. |
 | `renderQueuedChildren`, `normalizeForeignChildProps` | Serialize the children of a Foreign Child, and change its props before core queues it. |
 | `wrapContent` | Return what a Component with a lazy script rendered inside the given `{ tag, attributes }` element, which core takes out of the HTML, or return it as it is when that element does not work around it, as for text: the server then warns that the lazy scripts need an element. Needed when Components return something other than markup strings. |
 | `documentShellProps`, `documentAttributes`, `documentContributions` | Add browser `pageProps`, attributes or markup to the document. |

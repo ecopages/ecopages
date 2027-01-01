@@ -394,6 +394,7 @@ export async function resolveQueuedForeignSubtreeTokens<TContext extends QueuedF
 						renderedChildren.html === undefined
 							? renderedChildren.children
 							: placeLazyTriggers(renderedChildren.html),
+					hydrates: true,
 					integrationContext: {
 						rendererCache: runtimeContext.rendererCache,
 						componentInstanceId: resolution.componentInstanceId,

@@ -49,6 +49,22 @@ sequenceDiagram
   B->>B: "hydrateRoot on each host"
 ```
 
+## What hydrates
+
+Core says for each render whether the browser hydrates what it renders, in `hydrates` of the `ComponentRenderInput`. React decides its Foreign Boundaries, declared Islands and `<body>` check from it; Solid decides whether a render is a root or static HTML. An Integration says that it hydrates its Pages with the `hydratesPages` hook.
+
+| Render | `hydrates` |
+| --- | --- |
+| A Page whose Integration sets `hydratesPages`, and its Layouts of that Integration | `true` |
+| A render core queues as a Foreign Child, a declared Island included | `true` |
+| A partial's root declared `island` | `true` |
+| The Html template, a Layout of another Integration, any other partial root | `false` |
+| A Page whose Integration does not hydrate, and its Layouts | `false` |
+
+`true` allows a root of its own and does not require one: React renders a Foreign Child with children as static HTML.
+
+A hook that only runs for a Page of its own Integration (`composePage`, `transformDocumentHtml`, `documentContributions`) gets no render input and reads the setting it passed as `hydratesPages`. The [page client plan](#declaring-and-planning) runs before any render, so it counts more Islands than may render.
+
 ## Declaring and planning
 
 `collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (not the Html shell or a Layout, which render as document parts and have no Island Host), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
@@ -180,7 +196,7 @@ Why some trees stay unwrapped:
 - **A tree that never hydrates** keeps the foreign element where the Component put it, so a `<tr>` or `<option>` stays in its table or select and child-combinator CSS sees no extra element.
 - **The Html template** never hydrates. React finds the Page's first boundary in `<body>` by tag alone, so one of the template would be taken for it.
 
-Whether a Page hydrates is decided once per route render, from the renderer's `hydratePages`. Outside a React Page render, such as in a view returned by `ctx.renderPartial()` or a React Layout around another Integration's Page, only Island roots hydrate. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
+React wraps Foreign Subtrees in a tree that [hydrates](#what-hydrates). In a view returned by `ctx.renderPartial()`, or a React Layout around another Integration's Page, only Island roots do. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
 
 ### In the build
 

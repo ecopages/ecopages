@@ -30,7 +30,6 @@ import { toRootRelativePath } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
 import { Page } from './fixture/test-page';
-import { renderedPage } from '../render/rendered-page.ts';
 
 const mockRouter = { viewTransitions: false };
 
@@ -704,9 +703,11 @@ describe('ReactRenderer', () => {
 				),
 			});
 
-			const result = await renderedPage.run({ hydrates: true, streams: false }, () =>
-				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
-			);
+			const result = await testRenderer.renderComponentWithForeignChildren({
+				component: Page,
+				props: {},
+				hydrates: true,
+			});
 
 			expect(result.html).toBe(
 				`<main>${renderForeignSubtreeBoundary(
@@ -748,9 +749,11 @@ describe('ReactRenderer', () => {
 					</table>
 				),
 			});
-			const result = await renderedPage.run({ hydrates: false, streams: false }, () =>
-				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
-			);
+			const result = await testRenderer.renderComponentWithForeignChildren({
+				component: Page,
+				props: {},
+				hydrates: false,
+			});
 
 			expect(result.html).toBe('<table><tbody><tr><td>Row</td></tr></tbody></table>');
 		});
@@ -785,9 +788,11 @@ describe('ReactRenderer', () => {
 					</main>
 				),
 			});
-			const result = await renderedPage.run({ hydrates: true, streams: false }, () =>
-				testRenderer.renderComponentWithForeignChildren({ component: Page, props: {} }),
-			);
+			const result = await testRenderer.renderComponentWithForeignChildren({
+				component: Page,
+				props: {},
+				hydrates: true,
+			});
 
 			expect(result.html).toBe(
 				`<main>${renderForeignSubtreeBoundary(getForeignSubtreeKey(LitRow, {}), '<tr><td>Row</td></tr>')}</main>`,

@@ -83,7 +83,13 @@ async function renderAround(
 		render: () => <main>{view()}</main>,
 	}) as unknown as EcoComponent;
 	const renderer = await createRenderer({ hydratePages });
-	const { html } = await renderer.renderComponentWithForeignChildren({ component, props: {}, documentPart: part });
+	const hydrates = hydratePages !== false && part !== 'html';
+	const { html } = await renderer.renderComponentWithForeignChildren({
+		component,
+		props: {},
+		documentPart: part,
+		hydrates,
+	});
 	return html;
 }
 
@@ -157,6 +163,7 @@ describe('eco.component({ island }) in Solid', () => {
 			component: Panel as unknown as EcoComponent,
 			props: {},
 			documentPart: 'page',
+			hydrates: true,
 		});
 		const partial = await renderer.renderExplicitPartial(Panel, {}, {});
 
@@ -296,6 +303,7 @@ describe('eco.component({ island }) in Solid', () => {
 			renderer.renderComponentWithForeignChildren({
 				component: Like as unknown as EcoComponent,
 				props: {},
+				hydrates: true,
 				integrationContext: { componentInstanceId: 'n_1' },
 			}),
 		).rejects.toThrow(/missing-island\.tsx.*browser module/i);

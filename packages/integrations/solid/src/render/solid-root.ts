@@ -119,8 +119,7 @@ function prepareIsland(
 }
 
 /**
- * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise. A partial's root that is
- * not declared `island` is HTML, module or not.
+ * Prepares a Component that hydrates: a root when the app has a browser module for it, and HTML otherwise.
  *
  * @remarks
  * A declared `island` component must have a built browser module in production instead of silently downgrading to
@@ -135,7 +134,6 @@ async function prepareComponent(
 	renderId: string,
 ): Promise<PreparedView> {
 	const { component } = input;
-	if (input.isPartialRoot && !component.config?.island) return prepareStatic(input);
 	const { children: _, ...props } = input.props;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl && component.config?.island) {
@@ -151,9 +149,8 @@ async function prepareComponent(
  * Prepares what one render of the document needs.
  *
  * @remarks
- * A Layout or Html template that is not in one render with the Page is static.
+ * What does not hydrate is static, as is a Layout that is not in one render with the Page.
  *
- * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
  * @param options.router - The options of the client router that runs the Page.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
@@ -162,17 +159,13 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{
-		composed,
-		hydratePages,
-		router,
-	}: { composed?: ComposedPageRoot; hydratePages: boolean; router?: ClientRouterOptions },
+	{ composed, router }: { composed?: ComposedPageRoot; router?: ClientRouterOptions },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
-	if (!identity) return prepareStatic(input);
+	if (!identity || !input.hydrates) return prepareStatic(input);
 	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
-	if (input.documentPart !== 'page' || !hydratePages) return prepareStatic(input);
+	if (input.documentPart !== 'page') return prepareStatic(input);
 	const { file, id: componentId } = identity;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);

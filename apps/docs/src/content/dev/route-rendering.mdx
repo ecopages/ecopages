@@ -125,7 +125,7 @@ An Integration streams through a `streamComponent` hook. Core calls it for the P
 
 Content outside every boundary has no fallback to show, so if it is still late at the time limit the render fails, in a request and in a build. An Integration without boundaries, such as Lit, treats its whole output this way through `waitForContent()`.
 
-`waitForContent()` reads `delivery.signal` only after one task, because reading it starts the time limit. A render that waits for nothing has no limit. Kita waits by its own rules instead.
+An Integration gets the signal of a render from `followRenderSignal()`: it follows the client from the start and reads `delivery.signal` only after one task, because reading it starts the time limit. A render that waits for nothing has no limit. The finished renders of Ecopages JSX and React, both renders of Solid and `waitForContent()`, which Kita and Lit use, take it. The streamed renders of Ecopages JSX and React read `delivery.signal` directly, since a streamed response starts the limit anyway, and so do Kita's pending boundaries, which have already waited. Every render, streamed or not, has the limit.
 
 ### Disconnects
 

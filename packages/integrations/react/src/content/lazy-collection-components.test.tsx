@@ -25,7 +25,7 @@ function loader(load: Load, collection = uniqueCollection()) {
 
 function render(node: ReactNode): Promise<string> {
 	return renderReactHtml(resolveReactRuntimeModules(undefined), node, {
-		timeoutMs: 1_000,
+		delivery: { signal: AbortSignal.timeout(1_000) },
 		label: 'collection entry',
 	});
 }

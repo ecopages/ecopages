@@ -937,7 +937,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 *
 	 * @remarks
 	 * It has no boundary, so content that is late fails the render, through the `delivery` of the input. A subclass
-	 * that waits by its own rules leaves the `delivery` out.
+	 * that does the waiting itself leaves the `delivery` out.
 	 */
 	protected async renderStringComponentWithSerializedChildren(
 		input: ComponentRenderInput,

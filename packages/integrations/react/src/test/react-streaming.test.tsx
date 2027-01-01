@@ -579,31 +579,23 @@ describe('the time limit of React children in a Foreign Component', () => {
 			),
 			{ stream, foreign: true },
 		);
-	it('is not renderTimeoutMs in a streamed Page', async () => {
-		const [outer, inner] = [slow(), slow()];
-		const pastTimeout = (open: () => void) => () => void setTimeout(open, 60);
-		const openInner = vi.fn(pastTimeout(inner.open));
-		const Content = () => {
-			if (openInner.mock.calls.length === 0) openInner();
-			return <inner.Slow>nested content</inner.Slow>;
+	it('ends with the time limit of core in a finished Page', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const waiting = Promise.withResolvers<void>();
+		const Waiting = () => {
+			waiting.resolve();
+			return <Never />;
 		};
-
-		const html = await read(
-			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(outer.Slow, <Content />, true)),
-			[['', pastTimeout(outer.open)]],
-		);
-
-		expect(html).toContain('nested content');
-	});
-
-	it('is what is left of renderTimeoutMs in a finished Page', async () => {
 		const Direct = ({ children }: { children?: ReactNode }) => children;
 
-		const html = await read(
-			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(Direct, <Never />, false)),
+		const reading = execute(await createRenderer(), pageAround(Direct, <Waiting />, false)).then((body) =>
+			read(body),
 		);
+		await waiting.promise;
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
 
-		expect(html).toContain('nested fallback');
+		expect(await reading).toContain('nested fallback');
 	});
 
 	it.each(['the shell', 'late content'])(
@@ -622,7 +614,7 @@ describe('the time limit of React children in a Foreign Component', () => {
 			};
 			let ended = false;
 			const reading = execute(
-				await createRenderer({ renderTimeoutMs: 60_000 }),
+				await createRenderer(),
 				pageAround(Outer as ComponentType<{ children?: ReactNode }>, <NeverReady />, true),
 			)
 				.then((body) => read(body, [['', open]]))
@@ -697,9 +689,7 @@ describe('the signal of a render', () => {
 			{ stream },
 		);
 
-		const reading = execute(await createRenderer({ renderTimeoutMs: RENDER_TIME_LIMIT_MS }), Page).then((body) =>
-			read(body),
-		);
+		const reading = execute(await createRenderer(), Page).then((body) => read(body));
 		await rendered.promise;
 		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS);
 		const html = await reading;
@@ -732,6 +722,69 @@ describe('the signal of a render', () => {
 });
 
 describe('finished React HTML', () => {
+	it('keeps the fallback of a boundary that waits past the time limit of core', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const waiting = Promise.withResolvers<void>();
+		const never = new Promise<void>(() => {});
+		const Never = () => {
+			waiting.resolve();
+			use(never);
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<p>rest of the page</p>
+					<Suspense fallback="waited">
+						<Never />
+					</Suspense>
+				</main>
+			),
+			{ stream: false },
+		);
+
+		const reading = execute(await createRenderer(), Page).then((body) => read(body));
+		await waiting.promise;
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+
+		const html = await reading;
+		expect(html).toContain('<p>rest of the page</p>');
+		expect(html).toContain('waited');
+	});
+
+	it('fails with the reason of core when content outside every boundary waits past the time limit', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const waiting = Promise.withResolvers<void>();
+		const never = new Promise<void>(() => {});
+		const Never = () => {
+			waiting.resolve();
+			use(never);
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<Never />
+				</main>
+			),
+			{ stream: false },
+		);
+
+		const rendered = execute(await createRenderer(), Page);
+		const failure = expect(rendered).rejects.toMatchObject({
+			cause: {
+				message: expect.stringMatching(/produced no HTML: .*failed with: .*suspended/),
+				cause: expect.objectContaining({ name: 'RenderTimeLimitError' }),
+			},
+		});
+		await waiting.promise;
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+
+		await failure;
+	});
+
 	it('stops waiting when the visitor leaves, and logs nothing', async () => {
 		const logs = (['warn', 'error'] as const).map((level) =>
 			vi.spyOn(appLogger, level).mockImplementation(() => appLogger),

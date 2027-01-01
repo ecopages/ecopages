@@ -18,7 +18,7 @@ import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
 import type React from 'react';
-import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MAX_MS } from './react.constants.ts';
+import { REACT_PLUGIN_NAME } from './react.constants.ts';
 import type { ReactMdxOptions, ReactPluginOptions } from './react.types.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactDevTransformContributor } from '../dev-transform/react-dev-transform-contributor.ts';
@@ -67,18 +67,6 @@ function assertValidHydration(options: ReactPluginOptions): void {
 	}
 }
 
-function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
-	if (
-		renderTimeoutMs === undefined ||
-		(Number.isInteger(renderTimeoutMs) && renderTimeoutMs > 0 && renderTimeoutMs <= REACT_SSR_RENDER_TIMEOUT_MAX_MS)
-	) {
-		return;
-	}
-	throw new RangeError(
-		`reactPlugin({ renderTimeoutMs }) must be a whole number of milliseconds from 1 to ${REACT_SSR_RENDER_TIMEOUT_MAX_MS}, got ${renderTimeoutMs}.`,
-	);
-}
-
 /**
  * Resolves user-facing React plugin options into the serve half's JSON options and the MDX compiler options.
  *
@@ -92,8 +80,7 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
 const resolveReactPluginOptions = (
 	options: ReactPluginOptions = {},
 ): { serve: ReactServeOptions; mdxCompilerOptions?: CompileOptions } => {
-	const { extensions: userExtensions, mdx, hydratePages = true, dependencies, renderTimeoutMs } = options;
-	assertValidRenderTimeout(renderTimeoutMs);
+	const { extensions: userExtensions, mdx, hydratePages = true, dependencies } = options;
 	assertValidHydration(options);
 	const { router: routerOption = hydratePages } = options;
 	const router = routerOption === true ? {} : routerOption || undefined;
@@ -105,7 +92,7 @@ const resolveReactPluginOptions = (
 	}
 
 	return {
-		serve: { extensions, mdxExtensions, router, hydratePages, renderTimeoutMs, dependencies },
+		serve: { extensions, mdxExtensions, router, hydratePages, dependencies },
 		mdxCompilerOptions: mdx === undefined ? undefined : resolveReactMdxCompilerOptions(mdx),
 	};
 };

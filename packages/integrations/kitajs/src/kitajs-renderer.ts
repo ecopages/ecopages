@@ -65,7 +65,8 @@ export const kitaRendererHooks: IntegrationRendererHooks = {
  * @remarks
  * Every render opens its own {@link KitaSuspenseScope}, so `AutoSuspense` works in a Page, a Layout, the Html
  * template and a Component. Finished renders are wrapped here and not in a `renderComponent` hook, which would
- * replace core's handling of `children`. The scope decides how long a render waits, so core's own limit is left out.
+ * replace core's handling of `children`. The scope does the waiting, so it can stop reading its request, and core
+ * is given no `delivery` to wait a second time.
  */
 export class KitaRenderer extends createIntegrationRenderer<EcoPagesElement>(KITAJS_PLUGIN_NAME, kitaRendererHooks) {
 	protected override async renderStringComponentWithSerializedChildren(
@@ -73,9 +74,9 @@ export class KitaRenderer extends createIntegrationRenderer<EcoPagesElement>(KIT
 		component: (props: Record<string, unknown>) => Promise<EcoPagesElement> | EcoPagesElement,
 	): Promise<ComponentRenderResult> {
 		const scope = new KitaSuspenseScope(input.delivery);
-		const withoutLimit = { ...input, delivery: undefined };
+		const withoutDelivery = { ...input, delivery: undefined };
 		const result = await scope.render(() =>
-			super.renderStringComponentWithSerializedChildren(withoutLimit, component),
+			super.renderStringComponentWithSerializedChildren(withoutDelivery, component),
 		);
 		return { ...result, html: await scope.finish(result.html) };
 	}

@@ -69,7 +69,7 @@ flowchart TD
 `streamComponent` renders with `renderToStream`, using the render id as `idPrefix`. Each chunk is one late frame: its HTML is `html`, and `renderReveal` with the nonce gives `before` and `after`. The custom-element render hook and Radiant's server scope are async-context state that the chunks keep, so late elements render for their own request.
 
 - Both hooks call the component inside the render, and report a failed boundary with `retriesInBrowser: false`.
-- Reading `delivery.signal` starts the time limit, and `@ecopages/jsx` rejects a render given an aborted one. A finished render therefore follows it through its own `AbortController`, only once it has waited a task. A streamed render that starts after the abort renders finished and yields no frames.
+- `@ecopages/jsx` rejects a render given an aborted signal, so a finished render gets the one of core's `followRenderSignal()`, which reads `delivery.signal` only once the render has waited a task. A streamed render that starts after the abort renders finished and yields no frames.
 
 ## Element ids
 

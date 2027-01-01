@@ -1,3 +1,5 @@
+import { getEventListeners } from 'node:events';
+import { setImmediate as nextTask } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eco, type EcoComponent, type EcoPageFile, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult, RenderDelivery } from '@ecopages/core/integration';
@@ -498,6 +500,24 @@ describe('Kita content outside every boundary that is not ready at the end of a 
 		expect(SuspenseRoot.requests.size).toBe(0);
 	});
 
+	it('fails a finished Page at the time limit while content outside every boundary waits', async () => {
+		vi.useFakeTimers();
+		spyOnLogger();
+		const content = gate();
+		const rendering = execute(
+			page(() => content.promise),
+			null,
+		);
+		const failure = expect(rendering).rejects.toMatchObject({ cause: expect.any(RenderTimeLimitError) });
+
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+		await failure;
+
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
 	it('loses only its boundary as a Foreign Child in late content', async () => {
 		vi.useFakeTimers();
 		spyOnLogger();
@@ -527,26 +547,23 @@ describe('Kita content outside every boundary that is not ready at the end of a 
 	const renderShell = (content: () => string | Promise<string>) => {
 		const controller = new AbortController();
 		const { signal } = controller;
-		const listeners = {
-			added: vi.spyOn(signal, 'addEventListener'),
-			removed: vi.spyOn(signal, 'removeEventListener'),
-		};
 		const onError = vi.fn();
 		const delivery: RenderDelivery = { renderId: 'eco-1', streams: true, signal, onError };
 		const rendering = kitaRendererHooks.streamComponent!({ component: content as never, props: {} }, delivery);
-		return { controller, rendering, listeners, onError };
+		return { controller, rendering, onError };
 	};
 
 	it('stops waiting when the render is aborted by a disconnect, and leaves no listener', async () => {
 		const content = gate();
-		const { controller, rendering, listeners } = renderShell(() => content.promise);
+		const { controller, rendering } = renderShell(() => content.promise);
 		const reason = new ClientDisconnectedError();
+		await nextTask();
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
 		controller.abort(reason);
 
 		await expect(rendering).rejects.toBe(reason);
 
-		expect(listeners.removed.mock.calls).toHaveLength(listeners.added.mock.calls.length);
-		expect(listeners.added).toHaveBeenCalled();
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
 		content.resolve('late');
 		await settle();
 		expect(SuspenseRoot.requests.size).toBe(0);

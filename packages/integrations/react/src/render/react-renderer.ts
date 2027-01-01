@@ -44,7 +44,7 @@ import {
 import type { ReactNode } from 'react';
 import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
-import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
+import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
@@ -65,12 +65,7 @@ import {
 	type ReactForeignSubtreeResolutionContext,
 } from './component-ssr.ts';
 import { BundleError, ReactRenderError } from './errors.ts';
-import {
-	renderReactHtml,
-	resolveReactRuntimeModules,
-	runWithRenderBudget,
-	type ReactRuntimeModules,
-} from './react-runtime.ts';
+import { renderReactHtml, resolveReactRuntimeModules, type ReactRuntimeModules } from './react-runtime.ts';
 import { streamReactHtml } from './react-stream.ts';
 import { assertDocumentIsRoot, assertNoSuspenseRoot } from './trigger-root-checks.ts';
 import { serializePageRootId } from '../hydration/page-root-id.ts';
@@ -98,7 +93,6 @@ type ReactRendererRuntimeState = {
 	mdxExtensions: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
 	hydratePages: boolean;
-	renderTimeoutMs: number;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
 	pagePayloadService: PagePayloadService;
@@ -292,9 +286,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
-	 * Renders a tree to finished HTML, within the time limit of core alone in a document that streams.
+	 * Renders a tree to finished HTML, within the time limit of core.
 	 *
-	 * @param tree - What the tree renders, named in the timeout warning.
+	 * @param tree - What the tree renders, named in its warnings and errors.
 	 * @param identifierPrefix - Starts the ids of `useId`. Left out for a finished Page alone, which the browser
 	 * hydrates without one.
 	 */
@@ -305,12 +299,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		identifierPrefix: string | undefined,
 	): Promise<string> {
 		return renderReactHtml(this.getReactRuntimeModules(), element, {
-			timeoutMs: this.getRuntimeState().renderTimeoutMs,
 			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
 			nonce: delivery?.nonce,
 			identifierPrefix,
-			signal: delivery?.streams ? delivery.signal : undefined,
-			clientSignal: delivery?.clientSignal,
+			delivery,
 		});
 	}
 
@@ -447,7 +439,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 *
 	 * @remarks
 	 * Only a Page hydrates, so only its failed boundaries are retried in the browser, and only its id prefix is sent.
-	 * React's render waits on the time limit of core, so `renderTimeoutMs` does not apply.
 	 */
 	private async streamComponentHook(
 		input: ComponentRenderInput,
@@ -886,7 +877,6 @@ function createReactRendererHookFactory(
 		const mdxExtensions = reactConfig?.mdxExtensions ?? ['.mdx'];
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
 		const hydratePages = reactConfig?.hydratePages ?? true;
-		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
@@ -906,7 +896,6 @@ function createReactRendererHookFactory(
 			mdxExtensions,
 			hmrPageMetadataCache,
 			hydratePages,
-			renderTimeoutMs,
 			pageModuleService,
 			hydrationAssetService,
 			pagePayloadService: new PagePayloadService(),
@@ -947,8 +936,6 @@ function createReactRendererHookFactory(
 			transformDocumentHtml: (html) => requireReactRendererHookTarget(hookTargets, 'transformDocumentHtml')(html),
 			documentAttributes: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentAttributes')(options),
-			renderRoute: (options, render) =>
-				runWithRenderBudget({ timeoutMs: renderTimeoutMs, label: options.file }, render),
 		} satisfies IntegrationRendererHooks;
 	};
 }

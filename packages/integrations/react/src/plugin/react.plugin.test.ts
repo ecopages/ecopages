@@ -90,11 +90,11 @@ describe('experimental.serverComponents', () => {
 	});
 
 	it('changes the serve module, and hands it the options of React and of the calls', () => {
-		const react = reactPlugin({ renderTimeoutMs: 1000, experimental: { serverComponents: { timeoutMs: 5000 } } });
+		const react = reactPlugin({ hydratePages: false, experimental: { serverComponents: { timeoutMs: 5000 } } });
 
 		expect(react.serve).toEqual({
 			module: '@ecopages/react/server/serve',
-			options: { react: expect.objectContaining({ renderTimeoutMs: 1000 }), functions: { timeoutMs: 5000 } },
+			options: { react: expect.objectContaining({ hydratePages: false }), functions: { timeoutMs: 5000 } },
 		});
 		expect(react.plugins({ integrations: [react] } as never).map(({ name }) => name)).toEqual([
 			'ecopages-react-server-environment',
@@ -168,23 +168,9 @@ describe('ReactPlugin', () => {
 		expect(plugin.bundlesPageDependencies).toBe(true);
 	});
 
-	it('passes a custom server render timeout to the renderer config', () => {
-		const plugin = reactPlugin({ renderTimeoutMs: 2_500 });
-
-		expect((plugin.serve.options as ReactServeOptions).renderTimeoutMs).toBe(2_500);
-	});
-
-	it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648])(
-		'rejects %s as the server render timeout',
-		(renderTimeoutMs) => {
-			expect(() => reactPlugin({ renderTimeoutMs })).toThrow(
-				`reactPlugin({ renderTimeoutMs }) must be a whole number of milliseconds from 1 to 2147483647, got ${renderTimeoutMs}.`,
-			);
-		},
-	);
-
-	it('accepts the longest server render timeout a Node timer allows', () => {
-		expect(() => reactPlugin({ renderTimeoutMs: 2_147_483_647 })).not.toThrow();
+	it('has no option for a render time limit of its own', () => {
+		// @ts-expect-error `renderTimeoutMs` was removed: the time limit of core applies.
+		reactPlugin({ renderTimeoutMs: 1000 });
 	});
 
 	it('supports direct construction with MDX public options', () => {

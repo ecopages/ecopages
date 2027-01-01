@@ -7,7 +7,7 @@ import { createServeIntegration, ReactRenderer, type ReactServeOptions } from '.
 describe('React serve entry', () => {
 	it('is the serve half the main entry composes, with JSON options and the same renderer class', async () => {
 		const router = { viewTransitions: false };
-		const plugin = reactPlugin({ router, mdx: {}, renderTimeoutMs: 5000 });
+		const plugin = reactPlugin({ router, mdx: {} });
 		const serve = createServeIntegration(plugin.serve.options as ReactServeOptions);
 
 		expect(plugin.serve.module).toBe('@ecopages/react/serve');
@@ -16,7 +16,6 @@ describe('React serve entry', () => {
 			mdxExtensions: ['.mdx'],
 			router,
 			hydratePages: true,
-			renderTimeoutMs: 5000,
 		});
 		expect(plugin).toMatchObject({ extensions: serve.extensions, bundlesPageDependencies: true });
 

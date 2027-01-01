@@ -34,8 +34,6 @@ export type ReactServeOptions = {
 	router?: ClientRouterOptions;
 	/** Whether the browser hydrates React Pages. @default true */
 	hydratePages?: boolean;
-	/** How long server rendering waits for Suspense, in milliseconds. */
-	renderTimeoutMs?: number;
 	dependencies?: AssetDefinition[];
 };
 
@@ -59,7 +57,6 @@ export function createServeIntegration(
 		mdxExtensions: options.mdxExtensions ?? ['.mdx'],
 		hmrPageMetadataCache: build?.hmrPageMetadataCache,
 		hydratePages: options.hydratePages,
-		renderTimeoutMs: options.renderTimeoutMs,
 		serverComponents,
 	};
 	return defineServeIntegration<React.ReactNode>({

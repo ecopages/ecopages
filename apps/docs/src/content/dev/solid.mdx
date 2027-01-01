@@ -197,7 +197,7 @@ Solid splices the tags of `useHead` into the `<head>` its own render writes, or 
 
 ## The time limit
 
-Reading `delivery.signal` starts the time limit, so `watchDelivery` reads it only when Solid has something to wait for.
+Both renders take their signal from core's `followRenderSignal()`, which reads `delivery.signal`, and so starts the time limit, only when Solid has something to wait for.
 
 ## See also
 

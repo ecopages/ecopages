@@ -6,8 +6,7 @@
  * Falls back to the integration's React when the app package cannot resolve them.
  */
 
-import { shouldLogPageFailure } from '@ecopages/core/integration';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { followRenderSignal, shouldLogPageFailure, type RenderDelivery } from '@ecopages/core/integration';
 import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
 import { text } from 'node:stream/consumers';
@@ -21,13 +20,9 @@ import { getThrownError } from './thrown-errors.ts';
 const appLogger = new Logger('[ReactSSR]');
 
 export type RenderReactHtmlOptions = {
-	/** Milliseconds to wait for Suspense when no route render budget is active. */
-	timeoutMs: number;
-	/** Ends the waiting instead of the budget and `timeoutMs`. Its owner reports when it aborts. */
-	signal?: AbortSignal;
-	/** Ends the waiting too, and fails the render with its reason, when the client leaves. */
-	clientSignal?: AbortSignal;
-	/** Identity of the tree being rendered, used in timeout messages. */
+	/** Ends the waiting ({@link followRenderSignal}). Missing outside a route render, which has no time limit. */
+	delivery?: Pick<RenderDelivery, 'signal' | 'clientSignal'>;
+	/** Identity of the tree being rendered, used in messages. */
 	label: string;
 	/** The CSP nonce for the form replay script. */
 	nonce?: string;
@@ -37,39 +32,6 @@ export type RenderReactHtmlOptions = {
 	 */
 	identifierPrefix?: string;
 };
-
-/**
- * One deadline shared by every React tree rendered for a route.
- *
- * @remarks
- * `warned` keeps the timeout warning to one per budget when several trees run past the deadline.
- */
-type RenderBudget = {
-	deadline: number;
-	timeoutMs: number;
-	label: string;
-	warned: boolean;
-};
-
-const renderBudgetStorage = new AsyncLocalStorage<RenderBudget>();
-
-/**
- * Runs `render` with one Suspense deadline shared by every {@link renderReactHtml} call inside it.
- *
- * @remarks
- * A route render makes several sequential React renders (the Page tree, queued children, each
- * component). Without a shared deadline each would wait the full limit, so a route could wait a
- * multiple of it.
- */
-export function runWithRenderBudget<T>(
-	options: Pick<RenderReactHtmlOptions, 'timeoutMs' | 'label'>,
-	render: () => Promise<T>,
-): Promise<T> {
-	return renderBudgetStorage.run(
-		{ deadline: Date.now() + options.timeoutMs, timeoutMs: options.timeoutMs, label: options.label, warned: false },
-		render,
-	);
-}
 
 export type ReactRuntimeModules = {
 	react: ReactRuntime;
@@ -161,11 +123,9 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  *   `precedence` stylesheet; that HTML fails the render.
  * - React prefixes an `<html>` root with a doctype; the document shell writes its own, so
  *   the prefix is dropped.
- * - Waiting is bounded by `signal` when it is given, else by the active {@link runWithRenderBudget}
- *   deadline, or by `timeoutMs` from now outside one. Past the deadline the tree still renders what needs no waiting. When the
- *   signal fires, unfinished boundaries stay in their fallback and the rest of the tree is served,
- *   the same outcome as a boundary that throws.
- * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing,
+ * - Waiting ends with the signal of {@link followRenderSignal}. When it aborts, unfinished boundaries stay in their
+ *   fallback and the rest of the tree is served, the same outcome as a boundary that throws.
+ * - When the client leaves, nobody waits for the HTML, so the render fails with its reason and logs nothing,
  *   also when it waited for nothing.
  * - A component reads the signal that ends the waiting with `getRenderSignal`, so work it started stops with the
  *   render. In the second render below it has aborted already, so nothing starts again.
@@ -186,16 +146,8 @@ export async function renderReactHtml(
 	element: ReactNode,
 	options: RenderReactHtmlOptions,
 ): Promise<string> {
-	const budget = renderBudgetStorage.getStore() ?? {
-		deadline: Date.now() + options.timeoutMs,
-		timeoutMs: options.timeoutMs,
-		label: options.label,
-		warned: false,
-	};
-	const { clientSignal } = options;
-	const { signal, stop } = options.signal
-		? { signal: options.signal, stop: () => {} }
-		: startWaiting(budget.deadline, clientSignal);
+	const { clientSignal } = options.delivery ?? {};
+	const { signal, stop } = followRenderSignal(options.delivery);
 	let stopListening = () => {};
 	const failures: unknown[] = [];
 
@@ -224,28 +176,14 @@ export async function renderReactHtml(
 		const html =
 			timedOut && prerendered === ''
 				? runWithRenderSignal(signal, () =>
-						renderFallbackHtml(
-							runtime,
-							element,
-							options.label,
-							options.signal
-								? 'time limit of the streamed Page'
-								: `${budget.timeoutMs}ms render time limit`,
-							options.identifierPrefix,
-						),
+						renderFallbackHtml(runtime, element, options.label, signal.reason, options.identifierPrefix),
 					)
 				: prerendered;
-		if (timedOut && !options.signal && !budget.warned) {
-			budget.warned = true;
-			appLogger.warn(
-				`React server rendering of ${budget.label} stopped after ${budget.timeoutMs}ms: a Suspense boundary did not settle in time.`,
-			);
-		}
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
 		logErrors(failures.filter(shouldLogPageFailure));
-		if (!failures.every(shouldLogPageFailure)) warnUnansweredThrow(budget.label);
+		if (!failures.every(shouldLogPageFailure)) warnUnansweredThrow(options.label);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} catch (error) {
 		const thrown = getThrownError(signal, error);
@@ -268,35 +206,19 @@ const logErrors = (errors: readonly unknown[]): void => {
 	for (const error of errors) console.error(error);
 };
 
-/** A signal that aborts at `deadline`, or with the reason of `clientSignal`, until `stop` is called. */
-function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: AbortSignal; stop: () => void } {
-	const controller = new AbortController();
-	const leave = () => controller.abort(clientSignal?.reason);
-	const timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()));
-	if (clientSignal?.aborted) leave();
-	else clientSignal?.addEventListener('abort', leave, { once: true });
-	return {
-		signal: controller.signal,
-		stop() {
-			clearTimeout(timer);
-			clientSignal?.removeEventListener('abort', leave);
-		},
-	};
-}
-
 function renderFallbackHtml(
 	runtime: ReactRuntimeModules,
 	element: ReactNode,
 	label: string,
-	limit: string,
+	reason: unknown,
 	identifierPrefix: string | undefined,
 ): string {
 	try {
 		return runtime.reactDomServer.renderToString(element, { identifierPrefix });
 	} catch (error) {
 		throw new ReactRenderError(
-			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,
-			{ cause: error },
+			`React server rendering of ${label} produced no HTML: its shell did not finish before the render ended. Rendering it for its fallback failed with: ${String(error)}`,
+			{ cause: reason },
 		);
 	}
 }

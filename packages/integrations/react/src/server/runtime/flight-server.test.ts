@@ -328,8 +328,7 @@ describe('a Component of another Integration', () => {
 
 describe('what a Page throws', () => {
 	const runtime = { react, reactDomServer, reactDomServerNode, reactDomStatic } as ReactRuntimeModules;
-	const renderFinished = (element: ReactNode) =>
-		renderReactHtml(runtime, element, { timeoutMs: 5000, label: 'Page' });
+	const renderFinished = (element: ReactNode) => renderReactHtml(runtime, element, { label: 'Page' });
 	const onError = vi.fn();
 	const renderStreamed = (element: ReactNode) =>
 		streamReactHtml(runtime, element, { renderId: 'eco-1', signal: new AbortController().signal, onError });

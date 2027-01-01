@@ -88,6 +88,10 @@ export {
 export { awaitForeignChildren } from './route-renderer/orchestration/foreign-child/await-foreign-children.ts';
 export { waitForContent } from './route-renderer/orchestration/streaming/wait-for-content.ts';
 export {
+	followRenderSignal,
+	type FollowedRenderSignal,
+} from './route-renderer/orchestration/streaming/follow-render-signal.ts';
+export {
 	type QueuedForeignSubtreeResolutionContext,
 	type ResolveForeignSubtreeTokens,
 } from './route-renderer/orchestration/foreign-child/foreign-subtree-execution.service.ts';

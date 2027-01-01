@@ -82,7 +82,7 @@ This is test infrastructure, not an application rendering default. Production ap
 Rows:
 
 - a component renders as structured output with the Integration's name
-- the foreign subtree payload of a plain component (no root attributes, `first-element` attachment)
+- the foreign subtree payload of a plain component (no root attributes)
 - island host attributes are stamped when the instance has client scripts and renders one root element
 - a foreign boundary resolves and leaves the script-less shell unstamped
 - a deferred foreign layout resolves, and the explicit view equals the filesystem page, head included

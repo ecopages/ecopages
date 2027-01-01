@@ -60,7 +60,8 @@ Options: `router` (a boolean or `ClientRouterOptions`), `hydratePages`, `experim
 Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 - Each tree waits with the signal of `followRenderSignal()`, so core's one [time limit](/dev/route-rendering#content-without-a-boundary) covers the whole Page render. A render outside a route has no delivery and no limit.
-- Unfinished boundaries keep their fallback for the browser to retry, and core's warning names the Page.
+- A boundary that fails, or is still pending at the time limit, keeps its fallback. Core's time-limit warning names the Page. `renderReactHtml` hands both to its `onError`, the unfinished boundaries of a tree as one failure, and the renderer reports them through `delivery.onError`.
+- `retriesInBrowser` is true for the tree the browser hydrates: that of a hydrating Page, or of an Island Host with a browser module. It is false for every other tree, React children of a Foreign Subtree included, so core [fails the render](/dev/route-rendering#the-document-stream) of HTML it would store.
 - When the visitor leaves, the wait ends and the render fails with the reason of `delivery.clientSignal`.
 
 `getRenderSignal()` (`render/render-signal.ts`) gives a server component the signal to stop its work with. It is the signal React renders the tree with, so it aborts at the time limit and when the visitor leaves, in finished and streamed renders.

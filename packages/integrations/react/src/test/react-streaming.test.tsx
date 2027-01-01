@@ -843,3 +843,79 @@ describe('finished React HTML', () => {
 		expect(html).toContain('<script nonce="abc123">addEventListener("submit"');
 	});
 });
+
+describe('a failed boundary of a finished React Page', () => {
+	const Failing = (): ReactNode => {
+		throw new Error('boom');
+	};
+	const Pending = (): ReactNode => use(new Promise<never>(() => {}));
+	const boundary = (Content: () => ReactNode) => (
+		<Suspense fallback={<i>loading</i>}>
+			<Content />
+		</Suspense>
+	);
+
+	async function build(render: () => ReactNode, { hydratePages = false, foreign = false } = {}) {
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const renderer = await createRenderer({ hydratePages });
+		requireAppRuntime(renderer.config).staticGenerationActive = true;
+		return execute(renderer, page(render, { stream: false, foreign })).then((body) => read(body));
+	}
+
+	it('fails the build of a Page the browser does not hydrate', async () => {
+		await expect(build(() => boundary(Failing))).rejects.toThrow(/report.*cannot be retried in the browser: boom/);
+	});
+
+	it('fails that build also when the boundary is still pending at the time limit', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const pending = Promise.withResolvers<void>();
+
+		const built = build(() => {
+			pending.resolve();
+			return boundary(Pending);
+		});
+		const rejected = expect(built).rejects.toThrow(/cannot be retried in the browser: .*did not finish/);
+		await pending.promise;
+		await new Promise((resolve) => setImmediate(resolve));
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+
+		await rejected;
+	});
+
+	it('builds a Page that hydrates with the fallback, and logs the failure once', async () => {
+		const logged = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+
+		expect(await build(() => boundary(Failing), { hydratePages: true })).toContain('<i>loading</i>');
+		expect(logged).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining('report'),
+			expect.stringContaining('boom'),
+		);
+		expect(console.error).not.toHaveBeenCalled();
+	});
+
+	it('fails the build of a Page that hydrates when the boundary is in the children of a Foreign Child', async () => {
+		const Page = () => <ForeignFrame label="frame">{boundary(Failing)}</ForeignFrame>;
+
+		await expect(build(Page, { hydratePages: true, foreign: true })).rejects.toThrow(
+			/cannot be retried in the browser: boom/,
+		);
+	});
+
+	it('logs the failure also when the render fails after the boundary did', async () => {
+		const logged = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const Page = () => (
+			<>
+				{boundary(Failing)}
+				<ForeignWidget label="failing" />
+			</>
+		);
+		const renderer = await createRenderer({ hydratePages: true });
+
+		await expect(execute(renderer, page(Page, { stream: false, foreign: true }))).rejects.toThrow('widget failed');
+		expect(logged).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining('report'),
+			expect.stringContaining('boom'),
+		);
+	});
+});

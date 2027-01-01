@@ -591,7 +591,8 @@ function validateDistManifest(distManifest: PackageManifest, distDir: string): v
 }
 
 /**
- * Fails the build when `pnpm pack` would leave out a file the build emitted.
+ * Fails the build when `pnpm pack` would leave out a file the build emitted, publish a TypeScript source, or publish a
+ * file that imports one missing from the tarball.
  *
  * @remarks
  * `pnpm pack` applies the repository's ignore rules to `dist`, so a source file whose name
@@ -610,6 +611,13 @@ function validatePackedFiles(distDir: string): void {
 	if (missing.length > 0) {
 		throw new Error(
 			`pnpm pack would omit ${missing.length} emitted file(s) from ${toPosix(path.relative(repoRoot, distDir))}: ${missing.join(', ')}. Check the ignore rules in .gitignore.`,
+		);
+	}
+
+	const rawTypeScript = findRawTypeScriptFiles(packed);
+	if (rawTypeScript.length > 0) {
+		throw new Error(
+			`${toPosix(path.relative(repoRoot, distDir))} would publish TypeScript sources: ${rawTypeScript.join(', ')}.`,
 		);
 	}
 
@@ -653,6 +661,17 @@ export function collectModuleSpecifiers(file: string, source: string): string[] 
 	};
 	collectSpecifiers(parsed.sourceFile);
 	return [...specifiers];
+}
+
+/**
+ * Lists the TypeScript sources among the files a package would publish: a `.d.ts`, `.d.mts` or `.d.cts` declaration is
+ * not one.
+ *
+ * @remarks
+ * A published package ships compiled JavaScript, since Node cannot run a `.ts` file from `node_modules`.
+ */
+export function findRawTypeScriptFiles(files: Iterable<string>): string[] {
+	return [...files].filter((file) => tsSourceExtensions.has(path.extname(file)) && !/\.d\.[cm]?ts$/.test(file)).sort();
 }
 
 export function findUnresolvedRelativeImports(file: string, source: string, packed: ReadonlySet<string>): string[] {

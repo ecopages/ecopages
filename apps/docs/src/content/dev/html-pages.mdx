@@ -78,16 +78,16 @@ The local files a Page or shell loads are its watch files. Editing a stylesheet 
 
 ### Module scripts
 
-Without HMR, one build covers the module scripts of every HTML file the app loads: the Pages, the shell and the imported views. A module that several scripts import is then one chunk with one URL. In production, and in development while the set of HTML files is stable, a script keeps its URL on every Page. The browser runs it once, also across [browser-router](/dev/browser-router) navigations. Separate builds would each make their own copy.
+`ecopages dev` always runs with HMR. Without HMR, in production and when the app runs inside another host process with no dev server, one build covers the module scripts of every HTML file the app loads: the Pages, the shell and the imported views. A module that several scripts import is then one chunk with one URL. In production, and in such a process while its set of HTML files is stable, a script keeps its URL on every Page. The browser runs it once, also across [browser-router](/dev/browser-router) navigations. Separate builds would each make their own copy.
 
 | When | What happens |
 | :-- | :-- |
 | Static export | The scripts are entries of the app-wide browser build. |
 | `ecopages start` | The renderer looks up the recorded URLs by source key. |
-| Development without HMR | The build is reused while the HTML files, the scripts and their local modules keep their contents. An edit inside a package is not detected. |
-| Development with HMR | Each script goes through `FileScriptProcessor` and the HMR manager. |
+| Another host process, no dev server | The build is reused while the HTML files, the scripts and their local modules keep their contents. An edit inside a package is not detected. |
+| `ecopages dev` (always HMR) | Each script goes through `FileScriptProcessor` and the HMR manager. |
 
-`listHtmlFiles()` names those files, of those `html-pages` owns: the shell, the pages directory and the views. A production build takes the views from its server modules, which are all the files production can load, and fails when there are none to read. Development takes the files this process compiled. It compiles a view when it is first loaded, so a new view builds again, which can change the URLs of shared chunks, and a view stays listed until the process ends, also after its import is removed. A file reached by two paths, as through a link, is listed once, by its source key.
+`listHtmlFiles()` names those files, of those `html-pages` owns: the shell, the pages directory and the views. A production build takes the views from its server modules, which are all the files production can load, and fails when there are none to read. Without HMR outside production, core takes the files this process compiled. It compiles a view when it is first loaded, so a new view builds again, which can change the URLs of shared chunks, and a view stays listed until the process ends, also after its import is removed. A file reached by two paths, as through a link, is listed once, by its source key.
 
 An HTML file that does not compile is left out, so only its own render fails. A script that does not build fails every HTML Page with a module script, until a later render builds again.
 

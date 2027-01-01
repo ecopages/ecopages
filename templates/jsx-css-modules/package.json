@@ -15,10 +15,10 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/image-processor": "workspace:*",
-		"@ecopages/jsx": "^0.17.0",
+		"@ecopages/jsx": "^0.17.2",
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
-		"@ecopages/radiant": "^0.17.0",
+		"@ecopages/radiant": "^0.17.2",
 		"@types/node": "^24.19.5",
 		"ecopages": "workspace:*",
 		"typescript": "^7.1.2"

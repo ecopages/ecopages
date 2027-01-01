@@ -953,36 +953,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Renders a string-first component, then completes it with its queued Foreign Subtrees.
+	 * Renders a string-first component, then resolves any queued foreign
+	 * boundaries before returning final component HTML.
 	 */
 	protected async renderStringComponentWithQueuedForeignSubtrees(
 		input: ComponentRenderInput,
 		component: (props: Record<string, unknown>) => Promise<EcoPagesElement> | EcoPagesElement,
 	): Promise<ComponentRenderResult> {
 		const componentRender = await this.renderStringComponentWithSerializedChildren(input, component);
-		return this.completeComponentRender(input, componentRender);
-	}
-
-	/**
-	 * Places the queued Foreign Subtrees of `render`, puts the lazy trigger on the markup of a component that did not do
-	 * so while it rendered, and stamps the root as an Island Host when the component itself ships a client script.
-	 *
-	 * @remarks
-	 * The stamp reads only the component's own declarations, excluding Foreign Children, so a component without scripts
-	 * that wraps an island is not an island itself. Core never stamps a component without `dependencies`. It puts no
-	 * lazy trigger on a composed Page, whose Page and Layouts each hold their own.
-	 */
-	private async completeComponentRender(
-		input: InternalComponentRenderInput,
-		render: ComponentRenderResult,
-	): Promise<ComponentRenderResult> {
-		const placed = await this.resolveQueuedForeignChildren(input, render);
-		const shipsScript =
-			input.component.config?.dependencies !== undefined &&
-			this.dependencyResolverService.componentShipsScript(input.component, this.name);
-		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
-		const html = holdsTrigger ? placed.html : finalizeComponentMarkup(input.component, placed.html);
-		return stampIslandHost(input, { ...placed, html }, shipsScript);
+		const resolvedRender = await this.resolveQueuedForeignChildren(input, componentRender);
+		return this.finalizeIslandComponentRender(input, resolvedRender);
 	}
 
 	private async resolveQueuedForeignChildren(
@@ -1858,6 +1838,25 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
+	 * Stamps `result` as an Island Host when the component itself ships a client script, and puts the lazy trigger on
+	 * the markup of a component that did not do so while it rendered.
+	 *
+	 * @remarks The Page and Layouts of a composed Page each hold their own trigger. Reads the component's own declarations, excluding Foreign Children: a component without
+	 * scripts that wraps an island is not an island itself. Components without `dependencies` are never stamped.
+	 */
+	protected finalizeIslandComponentRender(
+		input: InternalComponentRenderInput,
+		result: ComponentRenderResult,
+	): ComponentRenderResult {
+		const shipsScript =
+			input.component.config?.dependencies !== undefined &&
+			this.dependencyResolverService.componentShipsScript(input.component, this.name);
+		const holdsTrigger = input.composes !== undefined || isFactoryComponent(input.component);
+		const html = holdsTrigger ? result.html : finalizeComponentMarkup(input.component, result.html);
+		return stampIslandHost(input, { ...result, html }, shipsScript);
+	}
+
+	/**
 	 * @remarks
 	 * The active plan is the page owner's, but it answers for any renderer: a nested renderer of
 	 * another Integration asks it about its own Integration, so a React leaf under a Kita page has no
@@ -2018,7 +2017,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const renderHook = this.integrationHooks.renderComponent;
 		if (renderHook) {
-			return this.completeComponentRender(input, await renderHook(input));
+			const resolvedRender = await this.resolveQueuedForeignChildren(input, await renderHook(input));
+			return this.finalizeIslandComponentRender(input, resolvedRender);
 		}
 
 		if (typeof input.component !== 'function') {
@@ -2045,7 +2045,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	): Promise<ComponentRenderResult & { lateStream: LateStream }> {
 		const inRenderContext = AsyncLocalStorage.snapshot();
 		const { shell, frames, ...result } = await streamHook(input, delivery);
-		const render = await this.completeComponentRender(input, { ...result, html: shell });
+		const render = await this.resolveQueuedForeignChildren(input, { ...result, html: shell });
 		const lateStream = routeDelivery.addLateStream(
 			{
 				[Symbol.asyncIterator]() {
@@ -2063,7 +2063,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					return renderCustomElementsWith(routeDelivery.customElementRenderers, resolved.html);
 				}),
 		);
-		return { ...render, lateStream };
+		return { ...this.finalizeIslandComponentRender(input, render), lateStream };
 	}
 
 	/**

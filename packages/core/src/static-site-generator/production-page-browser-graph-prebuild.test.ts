@@ -16,6 +16,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { getServerBundleOutputPaths } from '../build/server-bundle-deploy-manifest.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
+import { useEmptyServerModules } from '../__fixtures__/runtime/empty-server-modules.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import type { PlannedRouteInstance } from '../route-renderer/orchestration/integration-renderer.ts';
 import type { AssetDefinition, ProcessedAsset } from '../assets/asset-processing-service/assets.types.ts';
@@ -26,8 +27,10 @@ import {
 	writeProductionAssetLedger,
 	type ProductionAssetLedgerFile,
 } from '../build/production-asset-ledger.ts';
-import { setPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-scripts.ts';
-import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
+import {
+	getPrebuiltHtmlPageModuleScriptUrls,
+	restorePrebuiltHtmlPageModuleScriptUrls,
+} from '../html-pages/html-page-module-script-state.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { resolveIntegrationDependencies } from '../build/app-build-manifest-runtime.ts';
 import {
@@ -57,7 +60,9 @@ afterEach(() => {
 async function createAppConfig(rootDir?: string): Promise<EcoPagesAppConfig> {
 	const appRoot = rootDir ?? path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'eco-production-prebuild-')));
 	if (!rootDir) temporaryRoots.push(appRoot);
-	return await finalizeEcoPagesConfig({ rootDir: appRoot }, { globalScriptResolution: 'browser-build' });
+	return useEmptyServerModules(
+		await finalizeEcoPagesConfig({ rootDir: appRoot }, { globalScriptResolution: 'browser-build' }),
+	);
 }
 
 function writeFile(filePath: string, content = ''): void {
@@ -149,7 +154,7 @@ test('prebuildProductionPageBrowserGraphs deduplicates, sorts, and groups route 
 		routeRendererFactory,
 	);
 
-	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [reactPlan, litPlan]]]);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [reactPlan, litPlan], []]]);
 	assert.deepEqual(reactRenderer.planProductionRoutes.mock.calls[0]?.[0], [
 		{ routeFile: reactRouteFile, params: reactRouteParams },
 	]);
@@ -204,7 +209,7 @@ test('prebuildProductionPageBrowserGraphs records the browser build when no rout
 	});
 
 	assert.equal(renderer.planProductionRoutes.mock.calls.length, 1);
-	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, []]]);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [], []]]);
 	assert.equal(existsSync(ledgerPath(appConfig)), true);
 	assert.deepEqual(events, ['resolve']);
 });
@@ -262,7 +267,7 @@ test('prebuildProductionPageBrowserGraphs filters, deduplicates, and routes part
 	assert.deepEqual(reactRenderer.planProductionPartials.mock.calls, [[[reactIsland, plainComponent]]]);
 	assert.deepEqual(solidRenderer.planProductionPartials.mock.calls, [[[solidIsland]]]);
 	assert.equal(fallbackRenderer.planProductionPartials.mock.calls.length, 0);
-	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [reactPlan, solidPlan]]]);
+	assert.deepEqual(buildAppBrowserClientMock.mock.calls, [[appConfig, [reactPlan, solidPlan], []]]);
 	assert.deepEqual(events, ['build', 'prepare react', 'prepare solid']);
 });
 
@@ -300,7 +305,7 @@ test('restoreProductionBrowserBuild restores and seals the asset ledger and HTML
 	writeFile(htmlScriptFile, 'export const documentScript = true;');
 	writeFile(path.join(appConfig.absolutePaths.distDir, 'assets/document.js'));
 	recordBuiltScript(appConfig, island, islandAsset);
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
+	restorePrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 
@@ -532,7 +537,7 @@ test('restoreProductionBrowserBuild reuses outputs after HTML sources change', a
 	writeFile(htmlPageFile, '<script type="module" src="../document.ts"></script>');
 	writeFile(htmlScriptFile, 'export const documentScript = true;');
 	writeFile(path.join(appConfig.absolutePaths.distDir, 'assets/document.js'));
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
+	restorePrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/document.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	writeFile(htmlScriptFile, 'export const documentScript = false;');
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
@@ -542,7 +547,7 @@ test('restoreProductionBrowserBuild reuses outputs after HTML sources change', a
 
 test('restoreProductionBrowserBuild rejects a missing HTML module-script output', async () => {
 	const appConfig = await createAppConfig();
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/missing.js']]));
+	restorePrebuiltHtmlPageModuleScriptUrls(appConfig, new Map([['src/document.ts', '/assets/missing.js']]));
 	writeProductionAssetLedger(appConfig, await getPrebuiltHtmlPageModuleScriptUrls(appConfig));
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 

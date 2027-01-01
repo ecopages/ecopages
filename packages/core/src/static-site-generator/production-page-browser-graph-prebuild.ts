@@ -14,6 +14,7 @@ import type {
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import { createPageDependencyInstanceKey } from '../route-renderer/orchestration/page-browser-graph/route-instance-key.ts';
 import { buildAppBrowserClient } from '../assets/app-browser-client-build.ts';
+import { getServerModuleHtmlFiles } from '../build/server/server-modules-manifest.ts';
 import { clearProductionAssetLedger, writeProductionAssetLedger } from '../build/production-asset-ledger.ts';
 import { prepareAssetDependencies } from '../assets/asset-processing-service/asset-resolver.ts';
 import { getPrebuiltHtmlPageModuleScriptUrls } from '../html-pages/html-page-module-script-state.ts';
@@ -149,10 +150,11 @@ export async function prebuildProductionPageBrowserGraphs(
 		}
 	}
 	const preparations = new Map<string, PlannedRoutePreparation>();
-	await buildAppBrowserClient(appConfig, [
-		...routePlans.map(({ plan }) => plan),
-		...collectIntegrationScriptPlans(appConfig),
-	]);
+	await buildAppBrowserClient(
+		appConfig,
+		[...routePlans.map(({ plan }) => plan), ...collectIntegrationScriptPlans(appConfig)],
+		getServerModuleHtmlFiles(appConfig),
+	);
 	await resolveIntegrationDependencies({ appConfig });
 	for (const { prepare } of routePlans) {
 		await prepare();

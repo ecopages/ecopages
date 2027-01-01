@@ -551,6 +551,26 @@ describe('createServerGraphPlugins', () => {
 		);
 	});
 
+	it('fails the build for an HTML view of a linked package the server entry imports', async () => {
+		const workspace = createRoot();
+		const root = path.join(workspace, 'app');
+		write(workspace, 'packages/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
+		write(workspace, 'packages/ui/card.html', '<h1>card</h1>\n');
+		mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+		symlinkSync(path.join(workspace, 'packages/ui'), path.join(root, 'node_modules/@acme/ui'), 'dir');
+		write(root, 'app.ts', "import Card from '@acme/ui/card.html';\nexport default Card;\n");
+
+		await expect(
+			buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts') },
+				graphOptions(root, {
+					integrations: [{ name: 'html-pages', extensions: ['.html'], compilesPageModules: true }],
+				}),
+			),
+		).rejects.toThrow(/app\.ts imports .*packages\/ui\/card\.html, a \.html view of a package/su);
+	});
+
 	it.each([
 		['an HTML', 'page.html', 'html-pages', true],
 		['an MDX', 'page.mdx', 'mdx', false],

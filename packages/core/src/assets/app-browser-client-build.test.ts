@@ -156,7 +156,7 @@ function preparedRouteScript(
 
 function assertHtmlModuleScriptUrls(): void {
 	const buildCall = required(setPrebuiltUrls.mock.calls[0]);
-	const urls = buildCall[1] as Map<string, string> | undefined;
+	const urls = buildCall[2] as Map<string, string> | undefined;
 	const htmlUrl = required(urls?.get('src/shell.ts'));
 	assert.equal(htmlUrl, `/assets/html-${contentHash('src/shell.ts', 16)}-hash.js`);
 }
@@ -228,7 +228,7 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 		createPlan(appConfig, 'lit', [{ script: routeScript, pageClientEntries: [] }]),
 	];
 
-	await buildAppBrowserClient(appConfig, plans);
+	await buildAppBrowserClient(appConfig, plans, []);
 
 	assert.equal(bundleGroupedEntries.mock.calls.length, 1);
 	assert.equal(required(bundleGroupedEntries.mock.calls[0])[0].length, 5);
@@ -255,7 +255,7 @@ test('buildAppBrowserClient builds a file once, whatever its declarations differ
 	const appConfig = createTestAppConfig(rootDir);
 	const plan = createPlan(appConfig, 'react', [{ pageClientEntries: [...declarations, linked] }]);
 
-	await buildAppBrowserClient(appConfig, [plan]);
+	await buildAppBrowserClient(appConfig, [plan], []);
 
 	const [entries] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.deepEqual(
@@ -267,7 +267,7 @@ test('buildAppBrowserClient builds a file once, whatever its declarations differ
 	assert.ok(first?.srcUrl);
 	assert.equal(first.srcUrl, second?.srcUrl);
 	assert.deepEqual([first.excludeFromHtml, second?.excludeFromHtml], [true, false]);
-	const htmlUrls = required(setPrebuiltUrls.mock.calls[0])[1] as Map<string, string>;
+	const htmlUrls = required(setPrebuiltUrls.mock.calls[0])[2] as Map<string, string>;
 	assert.equal(htmlUrls.get('src/shell.ts'), required(ledger.lookup(linked.dependency)).srcUrl);
 });
 
@@ -300,7 +300,7 @@ for (const form of ['node-module', 'file'] as const) {
 		];
 
 		await assert.rejects(
-			() => buildAppBrowserClient(appConfig, plans),
+			() => buildAppBrowserClient(appConfig, plans, []),
 			/Two installed copies of "dup-lib@1\.0\.0" were found at .*node_modules.*other.*node_modules/su,
 		);
 		assert.equal(bundleGroupedEntries.mock.calls.length, 0);
@@ -311,7 +311,7 @@ test('buildAppBrowserClient tells each Integration once which browser files were
 	const appConfig = createTestAppConfig(rootDir);
 	const browserBuilt = vi.spyOn(required(appConfig.integrations[0]), 'browserBuilt');
 
-	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]);
+	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])], []);
 
 	assert.equal(browserBuilt.mock.calls.length, 1);
 	const outputs = required(browserBuilt.mock.calls[0])[0].map((file) => path.basename(file));
@@ -327,7 +327,7 @@ test('buildAppBrowserClient fails when an Integration cannot finish what it does
 	});
 
 	await assert.rejects(
-		buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]),
+		buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])], []),
 		/no list written/,
 	);
 });
@@ -341,7 +341,7 @@ test('buildAppBrowserClient passes the stylesheets every planned Page delivers t
 		{ ...createPlan(appConfig, 'lit', [{}]), deliveredStylesheets: [button, card] },
 	];
 
-	await buildAppBrowserClient(appConfig, plans);
+	await buildAppBrowserClient(appConfig, plans, []);
 
 	const [, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.deepEqual([...(options.deliveredStylesheets ?? [])].sort(), [button, card].sort());
@@ -360,10 +360,10 @@ test('buildAppBrowserClient fails on CSS the server graph imports that no planne
 	const plans = [{ ...createPlan(appConfig, 'lit', [{}]), deliveredStylesheets: [listed] }];
 
 	record(listed);
-	await buildAppBrowserClient(appConfig, plans);
+	await buildAppBrowserClient(appConfig, plans, []);
 	record(lost);
 
-	await assert.rejects(buildAppBrowserClient(appConfig, plans), /lost lost\.css/u);
+	await assert.rejects(buildAppBrowserClient(appConfig, plans, []), /lost lost\.css/u);
 });
 
 test('buildAppBrowserClient passes each script the stylesheets that every plan bundling it delivers', async () => {
@@ -387,7 +387,7 @@ test('buildAppBrowserClient passes each script the stylesheets that every plan b
 		{ ...first, deliveredStylesheets: [], deliveredStylesheetsByScript: new Map([[key, []]]) },
 	];
 
-	await buildAppBrowserClient(appConfig, plans);
+	await buildAppBrowserClient(appConfig, plans, []);
 
 	const [entries, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.deepEqual(options.deliveredStylesheetsByEntry, { [required(entries[0]).entrypoint]: [] });
@@ -404,21 +404,25 @@ test('buildAppBrowserClient records a shared script once however many routes dec
 	const recordFor = async (routeCount: number) => {
 		bundleGroupedEntries.mockClear();
 		const appConfig = createTestAppConfig(rootDir);
-		await buildAppBrowserClient(appConfig, [
-			createPlan(
-				appConfig,
-				'ecopages-jsx',
-				Array.from({ length: routeCount }, () => ({
-					script: routeScript,
-					pageClientEntries: [createIslandEntry(rootDir, 'shared-island')],
-				})),
-				Array.from({ length: routeCount }, () => ({
-					kind: 'script' as const,
-					source: 'file' as const,
-					filepath: path.join(rootDir, 'src', 'counter.script.ts'),
-				})),
-			),
-		]);
+		await buildAppBrowserClient(
+			appConfig,
+			[
+				createPlan(
+					appConfig,
+					'ecopages-jsx',
+					Array.from({ length: routeCount }, () => ({
+						script: routeScript,
+						pageClientEntries: [createIslandEntry(rootDir, 'shared-island')],
+					})),
+					Array.from({ length: routeCount }, () => ({
+						kind: 'script' as const,
+						source: 'file' as const,
+						filepath: path.join(rootDir, 'src', 'counter.script.ts'),
+					})),
+				),
+			],
+			[],
+		);
 		return ledgerOf(appConfig).serialize();
 	};
 
@@ -437,14 +441,18 @@ test('buildAppBrowserClient records outputs that a build moved to another folder
 		position: 'head',
 	});
 	const appConfig = createTestAppConfig(rootDir);
-	await buildAppBrowserClient(appConfig, [
-		{
-			integrationName: 'lit',
-			bundledScripts: [componentScript(rootDir)],
-			pageClientEntries: [],
-			deliveredStylesheets: [],
-		},
-	]);
+	await buildAppBrowserClient(
+		appConfig,
+		[
+			{
+				integrationName: 'lit',
+				bundledScripts: [componentScript(rootDir)],
+				pageClientEntries: [],
+				deliveredStylesheets: [],
+			},
+		],
+		[],
+	);
 	const built = required(ledgerOf(appConfig).lookup(componentScript(rootDir)));
 
 	const movedRoot = path.join(rootDir, 'moved');
@@ -475,7 +483,7 @@ test('buildAppBrowserClient exposes imports and records the public URL of each a
 		};
 	});
 
-	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'lit', [{ script: undefined }])]);
+	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'lit', [{ script: undefined }])], []);
 
 	assert.equal(required(bundleGroupedEntries.mock.calls[0])[1].exposedImports, true);
 	assert.deepEqual(ledgerOf(appConfig).lookupBrowserImport('src/page.tsx?import=./panel.tsx'), {
@@ -499,7 +507,7 @@ test('identifies the app-wide browser build by all of its output names, independ
 				outputGraph: {},
 			} satisfies BuildSuccess;
 		});
-		await buildAppBrowserClient(appConfig, []);
+		await buildAppBrowserClient(appConfig, [], []);
 		return ledgerOf(appConfig).serialize().browserBuildId;
 	};
 
@@ -531,7 +539,7 @@ test.each<[string, NonNullable<ScriptAsset['bundleOptions']>]>([
 	const plan = createPlan(appConfig, 'ecopages-jsx', [{ pageClientEntries: [entry] }]);
 
 	await assert.rejects(
-		() => buildAppBrowserClient(appConfig, [plan]),
+		() => buildAppBrowserClient(appConfig, [plan], []),
 		(error: Error) => {
 			assert.match(error.message, /special-island\.tsx/u);
 			assert.ok(error.message.includes(option));
@@ -581,7 +589,7 @@ test('buildAppBrowserClient builds entries with different bundle profiles togeth
 		{ pageClientEntries: [secondIsland] },
 	]);
 
-	await buildAppBrowserClient(appConfig, [plan]);
+	await buildAppBrowserClient(appConfig, [plan], []);
 
 	assert.equal(bundleGroupedEntries.mock.calls.length, 1);
 	const [entries, options] = required(bundleGroupedEntries.mock.calls[0]);

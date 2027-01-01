@@ -19,6 +19,8 @@ import {
 import { BrowserBundleService } from '../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { isPrivatePath } from '../utils/file-roles.ts';
+import { findIntegrationForFile } from '../plugins/find-integration-for-file.ts';
+import { HTML_PAGES_INTEGRATION_NAME } from './html-page-module.ts';
 import { isProductionRuntime } from '../utils/runtime.ts';
 import { compileHtmlPage, compileHtmlShell, type HtmlAssetDeclaration } from './html-page-template.ts';
 import {
@@ -36,8 +38,8 @@ export type HtmlPageModuleScriptBuildInputs = {
 };
 
 /**
- * Returns the Site Path of the output of every `<script type="module">` of every HTML Page and the Html shell, by
- * the source key of the script file. The renderer adds the Base Path as it emits one.
+ * Returns the Site Path of the output of every `<script type="module">` of every HTML file the app loads
+ * ({@link listHtmlFiles}), by the source key of the script file. The renderer adds the Base Path as it emits one.
  *
  * @remarks
  * All of them are built in one multi-entry build with code splitting, as Vite and Astro build the
@@ -62,7 +64,7 @@ export function getHtmlPageModuleScriptUrls(appConfig: EcoPagesAppConfig): Promi
 		return previous.urls;
 	}
 
-	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig, state.compiledFiles);
 	if (previous && previous.fingerprint === inputs.fingerprint) {
 		return previous.urls;
 	}
@@ -79,13 +81,21 @@ export function getHtmlPageModuleScriptUrls(appConfig: EcoPagesAppConfig): Promi
 	return build.urls;
 }
 
-/** Collects the HTML module-script files for the production app browser build. */
-export function collectHtmlPageModuleScriptBuildInputs(appConfig: EcoPagesAppConfig): HtmlPageModuleScriptBuildInputs {
-	const htmlFiles = listHtmlFiles(appConfig);
+/**
+ * Collects the module scripts one build covers, and the files whose contents decide whether it is still current.
+ *
+ * @param appFiles - The HTML files the app loads besides the shell and the Pages: the server modules of a production
+ * build, or the files development has compiled.
+ */
+export function collectHtmlPageModuleScriptBuildInputs(
+	appConfig: EcoPagesAppConfig,
+	appFiles: Iterable<string>,
+): HtmlPageModuleScriptBuildInputs {
+	const htmlFiles = listHtmlFiles(appConfig, appFiles);
 	const moduleScripts = htmlFiles.flatMap((file) =>
 		collectFileAssets(appConfig, file).flatMap((asset) => (asset.kind === 'module-script' ? [asset.filepath] : [])),
 	);
-	const scans = [...new Set(moduleScripts)].map((script) => ({
+	const scans = dedupeBySourceKey(appConfig, moduleScripts).map((script) => ({
 		script,
 		...scanModuleScript(appConfig, script),
 	}));
@@ -98,12 +108,12 @@ export function collectHtmlPageModuleScriptBuildInputs(appConfig: EcoPagesAppCon
 	};
 }
 
-/** Reuses URLs, by source key, emitted by the app-wide production browser build. */
+/** Reuses URLs, by source key, emitted by the app-wide production browser build from `inputs`. */
 export function setPrebuiltHtmlPageModuleScriptUrls(
 	appConfig: EcoPagesAppConfig,
+	inputs: HtmlPageModuleScriptBuildInputs,
 	urlsByKey: ReadonlyMap<string, string>,
 ): void {
-	const inputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
 	installPrebuiltUrls(appConfig, { fingerprint: inputs.fingerprint, files: inputs.files }, urlsByKey);
 }
 
@@ -280,7 +290,28 @@ export function scanModuleScript(
 	return scan;
 }
 
-function listHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
+/** The first path of each file: a file reached by two paths, as through a link, has one source key. */
+function dedupeBySourceKey(appConfig: EcoPagesAppConfig, files: readonly string[]): string[] {
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const byKey = new Map<string, string>();
+	for (const file of files) {
+		const key = sourceKeys.find(file) ?? file;
+		if (!byKey.has(key)) byKey.set(key, file);
+	}
+	return [...byKey.values()];
+}
+
+/**
+ * The HTML files HTML Pages owns that the app loads: the Html shell, the Pages and `appFiles`, which holds the
+ * `.html` views.
+ *
+ * @remarks
+ * The pages directory is listed too, so in development a Page keeps its script URLs before its first request.
+ * Another Integration may own `.html` files, which are left to it. The shell comes first, then the pages directory,
+ * so a file keeps the path it is routed by, and each group is sorted, so the order does not depend on which file was
+ * requested first.
+ */
+function listHtmlFiles(appConfig: EcoPagesAppConfig, appFiles: Iterable<string>): string[] {
 	const { pagesDir, htmlTemplatePath } = appConfig.absolutePaths;
 	const pages = fileSystem.exists(pagesDir)
 		? fileSystem
@@ -288,11 +319,14 @@ function listHtmlFiles(appConfig: EcoPagesAppConfig): string[] {
 				.map((entry) => entry.name)
 				.filter((name) => name.endsWith('.html') && !isPrivatePath(name))
 				.map((name) => path.join(pagesDir, name))
-				.sort()
 		: [];
-	return htmlTemplatePath?.endsWith('.html') && fileSystem.exists(htmlTemplatePath)
-		? [htmlTemplatePath, ...pages]
-		: pages;
+	const shell = htmlTemplatePath?.endsWith('.html') ? [htmlTemplatePath] : [];
+	const owned = [...shell, ...pages.sort(), ...[...appFiles].sort()].filter(
+		(file) =>
+			findIntegrationForFile(appConfig.integrations, file)?.name === HTML_PAGES_INTEGRATION_NAME &&
+			fileSystem.exists(file),
+	);
+	return dedupeBySourceKey(appConfig, owned);
 }
 
 function fingerprint(files: string[], rootDir: string): string {
@@ -320,14 +354,15 @@ function collectFileAssets(appConfig: EcoPagesAppConfig, file: string): HtmlAsse
 }
 
 /**
- * Returns the HTML files, Pages and the `html.html` shell, whose stylesheet or script tags load
+ * Returns the HTML files the app loads ({@link listHtmlFiles}) whose stylesheet or script tags load
  * `filepath`, other than `exclude`.
  *
  * @remarks
  * Compiles every HTML file, so the renderer calls it only to word a development warning.
  */
 export function findHtmlFilesLoading(appConfig: EcoPagesAppConfig, filepath: string, exclude: string): string[] {
-	return listHtmlFiles(appConfig).filter(
+	const { compiledFiles } = requireAppRuntime(appConfig).htmlPageModuleScripts;
+	return listHtmlFiles(appConfig, compiledFiles).filter(
 		(file) =>
 			file !== exclude &&
 			collectFileAssets(appConfig, file).some(

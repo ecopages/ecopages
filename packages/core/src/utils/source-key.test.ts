@@ -91,6 +91,59 @@ describe('toSourceKey', () => {
 	});
 });
 
+describe('SourceKeys.toRootSpelledPath', () => {
+	/** A workspace with a link to the app root beside it, and one to a folder of the root below it. */
+	function linkedWorkspace() {
+		const { base, rootDir } = workspace();
+		write(path.join(rootDir, 'src/views/post.html'));
+		const linkedRoot = path.join(base, 'linked-site');
+		symlinkSync(rootDir, linkedRoot);
+		symlinkSync(path.join(rootDir, 'src/views'), path.join(rootDir, 'src/alias'));
+		return { base, rootDir, linkedRoot };
+	}
+	type Paths = ReturnType<typeof linkedWorkspace>;
+
+	it.each([
+		{
+			name: 'respells the real path of a linked root',
+			root: ({ linkedRoot }: Paths) => linkedRoot,
+			file: ({ rootDir }: Paths) => path.join(rootDir, 'src/views/post.html'),
+			expected: ({ linkedRoot }: Paths) => path.join(linkedRoot, 'src/views/post.html'),
+		},
+		{
+			name: 'keeps a path under a root that is no link',
+			root: ({ rootDir }: Paths) => rootDir,
+			file: ({ rootDir }: Paths) => path.join(rootDir, 'src/views/post.html'),
+			expected: ({ rootDir }: Paths) => path.join(rootDir, 'src/views/post.html'),
+		},
+		{
+			name: 'keeps a path outside the real root',
+			root: ({ linkedRoot }: Paths) => linkedRoot,
+			file: ({ base }: Paths) => path.join(base, 'shared/post.html'),
+			expected: ({ base }: Paths) => path.join(base, 'shared/post.html'),
+		},
+		{
+			name: 'keeps a link below the root, under the respelled root',
+			root: ({ linkedRoot }: Paths) => linkedRoot,
+			file: ({ rootDir }: Paths) => path.join(rootDir, 'src/alias/post.html'),
+			expected: ({ linkedRoot }: Paths) => path.join(linkedRoot, 'src/alias/post.html'),
+		},
+	])('$name', ({ root, file, expected }) => {
+		const paths = linkedWorkspace();
+
+		expect(new SourceKeys(root(paths)).toRootSpelledPath(file(paths))).toBe(expected(paths));
+	});
+
+	it('respells nothing once sealed', () => {
+		const { rootDir, linkedRoot } = linkedWorkspace();
+		const keys = new SourceKeys(linkedRoot);
+		keys.seal({ declared: {}, paths: {} });
+		const file = path.join(rootDir, 'src/views/post.html');
+
+		expect(keys.toRootSpelledPath(file)).toBe(file);
+	});
+});
+
 /** Writes a package `name@version` with `src/card.tsx` in `dir`. */
 function writePackage(dir: string, name: string, version: string): string {
 	write(path.join(dir, 'package.json'), JSON.stringify({ name, version }));

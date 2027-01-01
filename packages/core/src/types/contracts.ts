@@ -1444,10 +1444,15 @@ export type IntegrationRendererRenderOptions<C = EcoPagesElement> = RouteRendere
 	cacheStrategy?: CacheStrategy;
 };
 
+export type InternalRouteRendererOptions = RouteRendererOptions &
+	Pick<InternalIntegrationRendererRenderOptions, 'partial'>;
+
 export type InternalIntegrationRendererRenderOptions<C = EcoPagesElement> = IntegrationRendererRenderOptions<C> & {
 	sourceDependencyPaths?: readonly string[];
 	pageClientPlan?: PageClientPlan;
 	preparedGraphComponents?: ReadonlyMap<string, boolean>;
+	/** Renders the view's own fragment: no Layouts, Html template, Page Browser Graph or document finalization. */
+	partial?: true;
 };
 
 /**

@@ -58,9 +58,11 @@ const sources: Record<string, string> = {
 		"import { createApp } from '@ecopages/core/create-app';",
 		"import { ReactAppCounter } from './src/components/react-app-counter.react.tsx';",
 		"import { SolidAppCounter } from './src/components/solid-app-counter.solid.tsx';",
+		"import { LazyNote } from './src/components/lazy-note.eco.tsx';",
 		"import { ReactStaticNote } from './src/components/react-static-note.react.tsx';",
 		"import ReactPanelView from './src/views/react-panel.react.tsx';",
 		'const app = await createApp();',
+		"app.get('/partial/lazy-script', (ctx) => ctx.renderPartial(LazyNote, {}));",
 		"app.get('/partial/react-app', (ctx) => ctx.renderPartial(ReactAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/solid-app', (ctx) => ctx.renderPartial(SolidAppCounter, { label: 'from-app' }));",
 		"app.get('/partial/react-static', (ctx) => ctx.renderPartial(ReactStaticNote, { text: 'plain-react' }));",
@@ -80,6 +82,15 @@ const sources: Record<string, string> = {
 		'/** @jsxImportSource @ecopages/jsx */',
 		"import { eco } from '@ecopages/core';",
 		'export default eco.page({ render: () => <main>home</main> });',
+	].join('\n'),
+	'src/components/lazy-note.script.ts': "document.documentElement.dataset.lazyNote = 'loaded';\n",
+	'src/components/lazy-note.eco.tsx': [
+		'/** @jsxImportSource @ecopages/jsx */',
+		"import { eco } from '@ecopages/core';",
+		'export const LazyNote = eco.component({',
+		"\tdependencies: { scripts: [{ src: './lazy-note.script.ts', lazy: { 'on:visible': true } }] },",
+		'\trender: () => <p>lazy note</p>,',
+		'});',
 	].join('\n'),
 	'src/components/react-app-counter.css': '.react-app-counter { color: navy; }\n',
 	'src/components/react-app-counter.react.tsx': [
@@ -213,6 +224,7 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 			modules: Record<string, string>;
 		};
 		expect(Object.keys(manifest.partials ?? {})).toEqual([
+			'src/components/lazy-note.eco.tsx',
 			'src/components/react-app-counter.react.tsx',
 			'src/components/react-lazy-counter.react.tsx',
 			'src/components/react-static-note.react.tsx',
@@ -315,6 +327,13 @@ describe('declared island partials reachable from app.ts or Endpoints in product
 				expect(solidLazyModule).toMatch(/^\/assets\/.+\.js$/);
 				expect(solidLazyHtml).toContain('data-eco-late-root-trigger="{&quot;on:idle&quot;:true}"');
 				expect(fileSystem.exists(path.join(distDir, 'client', solidLazyModule!))).toBe(true);
+
+				const lazyScriptHtml = await (await fetch(`${origin}/partial/lazy-script`)).text();
+				expect(lazyScriptHtml).toMatch(/<p data-eco-trigger="eco-trigger-[^"]+">lazy note<\/p>/);
+				expect(lazyScriptHtml).toContain('type="ecopages/global-injector-map"');
+				expect(lazyScriptHtml).toContain('on:visible');
+				const lazyScriptUrl = lazyScriptHtml.match(/"scripts":\["([^"]+)"\]/)?.[1];
+				expect(fileSystem.exists(path.join(distDir, 'client', lazyScriptUrl!))).toBe(true);
 
 				const reactStaticResponse = await fetch(`${origin}/partial/react-static`);
 				expect(reactStaticResponse.status).toBe(200);

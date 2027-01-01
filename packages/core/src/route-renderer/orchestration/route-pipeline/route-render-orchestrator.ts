@@ -6,6 +6,8 @@ import type {
 	EcoPageFile,
 	HtmlTemplateProps,
 	InternalIntegrationRendererRenderOptions,
+	InternalRouteRendererOptions,
+	PageClientPlan,
 	PageBrowserGraphContribution,
 	PageBrowserGraphContributionContext,
 	PageMetadataProps,
@@ -27,7 +29,7 @@ import type { HtmlDocumentContribution } from '../../../html/html-transformer.se
 import {
 	createPreparedComponentGraphBuilder,
 	type PreparedComponentGraphNode,
-	type DeclaredOwnershipRoot,
+	type ComponentGraphRoot,
 	type PreparedComponentGraph,
 } from '../ownership-graph/component-graph.ts';
 import {
@@ -55,7 +57,7 @@ import type { RequestPipelineMetricsState } from '../../../diagnostics/request-p
 export type RouteRenderOrchestratorResolvedInputs = {
 	Page: EcoPageFile['default'] | EcoPageComponent<any>;
 	pageModule: EcoPageFile;
-	HtmlTemplate: EcoComponent<HtmlTemplateProps>;
+	HtmlTemplate?: EcoComponent<HtmlTemplateProps>;
 	Layouts: EcoComponent[];
 	Layout?: EcoComponent;
 	layoutEntries?: EcoPageLayoutEntry[];
@@ -134,6 +136,13 @@ export type PlannedRoutePreparation = {
 	graphContext: PreparedRouteGraphContext;
 };
 
+/** A partial has no Page tree that hydrates its declared Islands, so each one gets a root of its own. */
+export function collectRouteClientPlan(graph: PreparedComponentGraph, partial: true | undefined): PageClientPlan {
+	const plan = collectPageClientPlanFromGraph(graph);
+	if (partial) for (const entry of plan.islandEntries) delete entry.declared;
+	return plan;
+}
+
 type PreparedRouteShellGraph = {
 	graphBuilder: ReturnType<typeof createPreparedComponentGraphBuilder>;
 	shellGraph: PreparedComponentGraph;
@@ -191,7 +200,7 @@ export class RouteRenderOrchestrator {
 	 * @internal
 	 */
 	async prepareRouteGraphContext<C>(input: {
-		routeOptions: RouteRendererOptions;
+		routeOptions: InternalRouteRendererOptions;
 		resolvedInputs: RouteRenderOrchestratorResolvedInputs;
 		props: Record<string, unknown>;
 		renderer: RouteRenderHost<C>;
@@ -217,6 +226,7 @@ export class RouteRenderOrchestrator {
 			graphContext,
 			graphBuilder: shell.graphBuilder,
 			planning: input.planning,
+			partial: routeOptions.partial,
 		});
 
 		return {
@@ -231,17 +241,15 @@ export class RouteRenderOrchestrator {
 	}
 
 	private async prepareRouteShellGraph<C>(
-		routeOptions: RouteRendererOptions,
+		routeOptions: InternalRouteRendererOptions,
 		resolvedInputs: RouteRenderOrchestratorResolvedInputs,
 		renderer: RouteRenderHost<C>,
 	): Promise<PreparedRouteShellGraph> {
-		const shellRoots: DeclaredOwnershipRoot[] = [
-			{ component: resolvedInputs.HtmlTemplate as EcoComponent, source: 'html-template' },
-			...resolvedInputs.Layouts.map((layout) => ({
-				component: layout as EcoComponent,
-				source: 'layout' as const,
-			})),
-			{ component: resolvedInputs.Page as EcoComponent, source: 'page' },
+		const { HtmlTemplate, Layouts, Page } = resolvedInputs;
+		const shellRoots: ComponentGraphRoot[] = [
+			...(HtmlTemplate ? [{ component: HtmlTemplate as EcoComponent, source: 'html-template' as const }] : []),
+			...Layouts.map((layout) => ({ component: layout as EcoComponent, source: 'layout' as const })),
+			{ component: Page as EcoComponent, source: routeOptions.partial ? 'dependency' : 'page' },
 		];
 		const graphBuilder = createPreparedComponentGraphBuilder(renderer.name);
 		graphBuilder.addRoots(shellRoots);
@@ -269,9 +277,12 @@ export class RouteRenderOrchestrator {
 		graphContext: PageBrowserGraphContributionContext;
 		graphBuilder: ReturnType<typeof createPreparedComponentGraphBuilder>;
 		planning?: true;
+		partial?: true;
 	}): Promise<Pick<PreparedRouteGraphContext, 'resolvedPageDependencies' | 'pageDependencyNodes' | 'graph'>> {
 		const { renderer, graphContext, graphBuilder } = input;
-		const resolvedPageDependencies = await renderer.resolvePageDependenciesForRoute(graphContext);
+		const resolvedPageDependencies = input.partial
+			? undefined
+			: await renderer.resolvePageDependenciesForRoute(graphContext);
 		const pageDependencyNodes = this.collectPageDependencyNodes(
 			graphBuilder,
 			resolvedPageDependencies?.components ?? [],
@@ -351,9 +362,12 @@ export class RouteRenderOrchestrator {
 	 * The global scripts of every Integration the page uses come first, in config order, the owner's included, before
 	 * any component script. A global script such as Lit's hydration support must run before any component script
 	 * defines a custom element, and the order must not depend on which Integration owns the page.
+	 *
+	 * A request for a partial without lazy scripts leaves its client assets to the partial render, which builds them
+	 * after it, so an Island without a browser module fails with its renderer's error.
 	 */
 	async prepareRenderOptions<C = unknown>(
-		routeOptions: RouteRendererOptions,
+		routeOptions: InternalRouteRendererOptions,
 		renderer: RouteRenderHost<C>,
 		planned?: PlannedRoutePreparation,
 	): Promise<InternalIntegrationRendererRenderOptions<C>> {
@@ -390,27 +404,32 @@ export class RouteRenderOrchestrator {
 			'resolve-dependencies',
 			() => this.resolveShellDependencies(renderer, finalResolvedInputs, shellDependencyComponents),
 		);
-		const pageBrowserGraph = await measureRouteRenderPhase(this.requestPipelineMetrics, 'page-browser-graph', () =>
-			this.pageBrowserGraphService.resolvePageBrowserGraph({
-				routeFile: routeOptions.file,
-				dependencyInstanceKey,
-				integrationName: renderer.name,
-				cacheable: !routeOptions.pageModule && !routeOptions.props && !routeOptions.skipPropsHook,
-				collectContribution: async () =>
-					mergePageBrowserGraphContributions(
-						await renderer.collectPageBrowserGraphContribution(contributionContext),
-						resolvedPageDependencies?.contribution,
-					),
-			}),
-		);
+		const pageBrowserGraph = routeOptions.partial
+			? undefined
+			: await measureRouteRenderPhase(this.requestPipelineMetrics, 'page-browser-graph', () =>
+					this.pageBrowserGraphService.resolvePageBrowserGraph({
+						routeFile: routeOptions.file,
+						dependencyInstanceKey,
+						integrationName: renderer.name,
+						cacheable: !routeOptions.pageModule && !routeOptions.props && !routeOptions.skipPropsHook,
+						collectContribution: async () =>
+							mergePageBrowserGraphContributions(
+								await renderer.collectPageBrowserGraphContribution(contributionContext),
+								resolvedPageDependencies?.contribution,
+							),
+					}),
+				);
 		const graphDependencyPaths = this.pageBrowserGraphService.getDependencyPathsForRoute({
 			integrationName: renderer.name,
 			routeFile: routeOptions.file,
 			dependencyInstanceKey,
 		});
 		const pageDependencyComponents = resolvedPageDependencies?.components ?? [];
-		const clientPlan = collectPageClientPlanFromGraph(preparedGraph);
-		const clientBrowserAssets = await renderer.buildPageClientBrowserAssets(clientPlan);
+		const clientPlan = collectRouteClientPlan(preparedGraph, routeOptions.partial);
+		const clientBrowserAssets =
+			routeOptions.partial && !planned && clientPlan.lazyConfigs.length === 0
+				? { processedAssets: [], lazyTriggers: [] }
+				: await renderer.buildPageClientBrowserAssets(clientPlan);
 		if (clientBrowserAssets.lazyTriggers.length > 0) {
 			clientPlan.lazyTriggers = clientBrowserAssets.lazyTriggers;
 		}
@@ -484,7 +503,7 @@ export class RouteRenderOrchestrator {
 	): Promise<ProcessedAsset[]> {
 		const pageIdentity = getComponentIdentity(resolvedInputs.Page);
 		const key =
-			this.recordsShellDependencies() && pageIdentity
+			this.recordsShellDependencies() && pageIdentity && resolvedInputs.HtmlTemplate
 				? `${this.describeIdentity(pageIdentity)}|${this.describeIdentity(getComponentIdentity(resolvedInputs.HtmlTemplate))}`
 				: undefined;
 		const ledger = requireAppRuntime(this.appConfig).processedAssets;
@@ -542,7 +561,8 @@ export class RouteRenderOrchestrator {
 	 * Executes the route-render finalization path for already prepared render options.
 	 *
 	 * @remarks
-	 * When a render left late content, the body is a stream that sends the finished shell first.
+	 * When a render left late content, the body is a stream that sends the finished shell first. The body of a partial
+	 * is its fragment as rendered, which the caller packages with the asset plan.
 	 */
 	async executePrepared<C = unknown>(
 		renderOptions: InternalIntegrationRendererRenderOptions<C>,
@@ -551,6 +571,7 @@ export class RouteRenderOrchestrator {
 		const renderedHtml = await measureRouteRenderPhase(this.requestPipelineMetrics, 'render-body', () =>
 			this.captureHtmlRender(async () => renderer.renderRouteBody(renderOptions)),
 		);
+		if (renderOptions.partial) return { body: renderedHtml };
 		const sourceDependencyPaths = this.withHtmlTemplateClosure(renderOptions.sourceDependencyPaths);
 		const htmlFinalization = renderer.getRouteHtmlFinalization(renderOptions);
 		const finalHtml = htmlFinalization.finalizeHtml ? htmlFinalization.finalizeHtml(renderedHtml) : renderedHtml;

@@ -7,6 +7,7 @@ import type {
 	HtmlTemplateProps,
 } from '../../../types/contracts.ts';
 import { runWithComponentRenderContext } from '../../../eco/component-render-context.ts';
+import { createTriggerRoot, wrapMarkup } from '../../../eco/lazy-trigger-root.ts';
 import { IntegrationRenderer } from '../integration-renderer.ts';
 import { StringMarkupRenderer } from '../string-markup-renderer.ts';
 import {
@@ -18,6 +19,50 @@ import {
 } from '../integration-renderer.test-fixtures.ts';
 
 describe('renderer foreign-child delegation', () => {
+	it.each([
+		['its Foreign Child', (html: string) => html],
+		[
+			'its Foreign Child inside a lazy trigger wrapper',
+			(html: string) => wrapMarkup(html, createTriggerRoot('eco-trigger-1', '/app/components/nested.tsx')),
+		],
+	])('does not stamp a scripted Component that renders only %s as an Island Host', async (_name, around) => {
+		const islandAttributes = { 'data-eco-component-id': 'counter-1', 'data-eco-island-integration': 'lit' };
+		const owner = {
+			name: 'lit',
+			renderComponentWithForeignChildren: async () => ({
+				html: '<button></button>',
+				integrationName: 'lit',
+				rootAttributes: islandAttributes,
+			}),
+		} as unknown as IntegrationRenderer;
+		const renderer = new TestIntegrationRenderer({
+			appConfig: createMockAppConfig({
+				integrations: [createMockIntegrationPlugin({ name: 'lit', getRenderer: () => owner })],
+			}),
+			assetResolver: testAssetService,
+		});
+		const identity = (id: string) => ({ id, file: `/app/components/${id}.tsx`, integration: 'test-renderer' });
+		const Counter = eco.component<{}, string>({
+			identity: identity('counter'),
+			integration: 'lit',
+			render: () => '<button></button>',
+		});
+		const Wrapper = eco.component<{}, string>({
+			identity: identity('wrapper'),
+			dependencies: { components: [Counter], scripts: ['./wrapper.script.ts'] },
+			render: () => around(Counter({})),
+		});
+
+		const result = await renderer.renderComponentWithForeignChildren({
+			component: Wrapper as EcoComponent<Record<string, unknown>>,
+			props: {},
+			integrationContext: { componentInstanceId: 'host_n_1' },
+		});
+
+		expect(result.html).toContain('data-eco-component-id="counter-1" data-eco-island-integration="lit"></button>');
+		expect(result.rootAttributes).toBeUndefined();
+	});
+
 	it('returns the owning renderer component result directly', async () => {
 		const renderer = new TestIntegrationRenderer({
 			appConfig: testAppConfig,

@@ -53,6 +53,20 @@ const TableLayout = eco.layout<ReactNode>({
 	),
 });
 
+const Counter = eco.component<object, ReactNode>({
+	identity: identity('counter', 'react'),
+	integration: 'react',
+	dependencies: { scripts: ['./counter.script.ts'] },
+	render: () => <button>0</button>,
+});
+
+const KitaWrapper = eco.component<object, string>({
+	identity: identity('wrapper.kita', 'kitajs'),
+	integration: 'kitajs',
+	dependencies: { components: [Counter], scripts: ['./wrapper.script.ts'] },
+	render: () => (Counter as unknown as (props: object) => string)({}),
+});
+
 class TestKitaRenderer extends KitaRenderer {
 	protected override async getHtmlTemplate() {
 		return (({ children }: HtmlTemplateProps<string>) =>
@@ -111,5 +125,27 @@ describe('a React tree that no React root hydrates', () => {
 
 		expect(body).toContain('<table><tbody><tr><td>Row</td></tr></tbody></table>');
 		expect(body).not.toContain('eco-foreign-subtree');
+	});
+
+	it('A React Island keeps its Island Host under a scripted Kita Component with no element of its own', async () => {
+		const Wrapper = KitaWrapper as unknown as ComponentType;
+		const View = eco.component<object, ReactNode>({
+			identity: identity('wrapper-view', 'react'),
+			integration: 'react',
+			dependencies: { components: [KitaWrapper] },
+			render: () => (
+				<main>
+					<Wrapper />
+				</main>
+			),
+		});
+		const renderer = new ReactRenderer(await createOptions());
+
+		const response = await renderer.renderExplicitView(View, {}, { partial: true });
+		const body = await response.text();
+
+		expect(body).toContain('data-eco-island-integration="react"');
+		expect(body).toMatch(/data-eco-component-id="[^"]+_n_1_n_1"/);
+		expect(body).not.toContain('data-eco-island-integration="kitajs"');
 	});
 });

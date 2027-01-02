@@ -56,6 +56,9 @@ jobs:
               env:
                   ECOPAGES_LOGGER_DEBUG: false
 
+            - name: Check peer ranges on Radiant packages
+              run: pnpm run check:peers
+
             - name: Configure npm for OIDC trusted publishing
               run: npm config delete //registry.npmjs.org/:_authToken --location=user || true
 

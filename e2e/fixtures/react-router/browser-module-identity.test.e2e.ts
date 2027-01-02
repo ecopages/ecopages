@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
+import { pageRequest } from '../../base-test';
+import { BROWSER_BUILD_META } from '../../../packages/core/src/client/navigation-attributes';
+import { DEV_BUILD_VERSION_URL } from '../../../packages/core/src/hmr/dev-recovery-events';
 import { waitForReactHydration } from '../../utils/react-hydration';
 
 /**
@@ -34,8 +37,13 @@ test('a cold first visit builds the page packages before its HTML, loads without
 	await waitForReactHydration(counter);
 	await counter.click();
 	await expect(counter).toHaveText('1');
-	/** A reload the server broadcast after a vendor rebuild would arrive within this window. */
-	await page.waitForTimeout(1500);
+	/**
+	 * The server reloads open pages when a vendor rebuild moves the graph to a new version, and a request that needs a
+	 * rebuild is answered after it. Once the page's requests are answered, the version it holds shows whether one did.
+	 */
+	await page.waitForLoadState('networkidle');
+	const heldVersion = await page.locator(`meta[name="${BROWSER_BUILD_META}"]`).getAttribute('content');
+	expect(await (await pageRequest(page).get(DEV_BUILD_VERSION_URL)).text()).toBe(heldVersion);
 
 	expect(navigations).toBe(1);
 	await expect.poll(() => reactCopies.size).toBe(1);

@@ -1,4 +1,5 @@
 import { expect, test } from '../../../e2e/app-fixture.ts';
+import { waitForSentRequests } from '../../../e2e/utils/sent-requests.ts';
 import { connectionOf, hydrate, pathOf, watch } from './helpers';
 
 const left = (text: string | null) => Number(text);
@@ -140,7 +141,7 @@ test('a part with new props asks the server once and keeps the page', async ({ p
 	expect(calls).toEqual([]);
 	await page.getByRole('button', { name: 'Product 2' }).click();
 	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
-	await page.waitForTimeout(500);
+	await waitForSentRequests(page);
 	expect(calls).toEqual(['{"productId":"2"}']);
 	await expect(page.getByTestId('counter')).not.toHaveText('Clicked 0 times');
 	expect(problems).toEqual([]);
@@ -163,7 +164,7 @@ test('a slow refresh does not take back the product chosen after it', async ({ p
 	await (await refreshed).finished();
 	await expect(page.getByTestId('refresh')).toHaveText('Refresh');
 	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
-	await page.waitForTimeout(300);
+	await waitForSentRequests(page);
 	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
 });
 
@@ -195,12 +196,13 @@ test('trying again after a failed request for new props sends a new one', async 
 	await page.getByRole('button', { name: 'Product 2' }).click();
 	const problem = page.getByTestId('part-problem');
 	await expect(problem).toContainText('LiveStock: Busy 1');
-	await page.waitForTimeout(300);
+	await waitForSentRequests(page);
 	expect(failures).toBe(1);
 	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect.poll(() => failures).toBe(2);
 	await expect(problem).toContainText('LiveStock: Busy 2');
-	await page.waitForTimeout(300);
+	await waitForSentRequests(page);
+	expect(failures).toBe(2);
 	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
 	await expect(problem).toHaveCount(0);

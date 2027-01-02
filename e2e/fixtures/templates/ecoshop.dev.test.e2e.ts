@@ -3,6 +3,7 @@ import { connect, type AddressInfo } from 'node:net';
 import { expect, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { test } from '../../app-fixture.ts';
+import { waitForSentRequests } from '../../utils/sent-requests.ts';
 
 type ToolResult = { isError?: boolean; content: Array<{ text: string }>; structuredContent: Record<string, unknown> };
 
@@ -690,6 +691,9 @@ test('checking out right after a change keeps the new quantity', async ({ page }
 	await expect(quantity).toHaveValue('2');
 });
 
+/** As long as `cart-editor` lets a quantity rest before it saves it. */
+const SAVE_REST_MS = 400;
+
 const isSave = (request: Request) => request.method() === 'POST' && request.url().endsWith('/api/cart');
 
 /** Opens the cart with wraps, a tote and a shirt, and returns the line of each. */
@@ -761,7 +765,7 @@ test('leaving the cart sends the lines not saved yet in one request, which repla
 
 	await increment(shirt);
 	await expect(page.locator('cart-editor')).toHaveAttribute('aria-busy', 'true');
-	await page.waitForTimeout(200);
+	await waitForSentRequests(page);
 	expect(held).toHaveLength(2);
 	await held[1].fulfill({ response: await fetchRoute(held[1]) });
 	await expect.poll(() => held.length).toBe(3);
@@ -781,11 +785,14 @@ test('a change made after leaving twice during one slow answer is sent once both
 	await expect(page.locator('cart-editor')).toHaveAttribute('aria-busy', 'true');
 	await leave();
 	await expect.poll(() => held.length).toBe(2);
+	await page.clock.install();
 	await increment(tote);
-	await page.waitForTimeout(600);
+	await page.clock.runFor(SAVE_REST_MS);
 
+	const firstRead = page.waitForEvent('requestfinished', (request) => request === held[0].request());
 	await answer(held[0]);
-	await page.waitForTimeout(200);
+	await firstRead;
+	await waitForSentRequests(page);
 	expect(held).toHaveLength(2);
 	await answer(held[1]);
 
@@ -811,7 +818,7 @@ test('a save the browser cancels as the next page starts to load is sent again o
 	const failed = page.waitForEvent('requestfailed', isSave);
 	await held[0].abort();
 	await failed;
-	await page.waitForTimeout(200);
+	await waitForSentRequests(page);
 	await expect.soft(page.getByText('Your quantities were not saved.')).toHaveCount(0);
 	await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
 
@@ -905,9 +912,11 @@ test('a change made after leaving the cart and returning during a save waits for
 		const editor = document.querySelector('cart-editor')!;
 		editor.replaceWith(editor.cloneNode(true));
 	});
+	await page.clock.install();
 	await increment(shirt);
+	await page.clock.runFor(SAVE_REST_MS);
 	await expect(page.locator('cart-editor')).toHaveAttribute('aria-busy', 'true');
-	await page.waitForTimeout(500);
+	await waitForSentRequests(page);
 	expect(saves).toHaveLength(1);
 
 	await expect(async () => {
@@ -916,7 +925,7 @@ test('a change made after leaving the cart and returning during a save waits for
 	}).toPass();
 	expect(await (await pageRequest(page).get('/api/cart')).json()).toMatchObject({ totalQuantity: 5 });
 	await expect.poll(() => refreshes.length).toBeGreaterThan(0);
-	await page.waitForTimeout(500);
+	await waitForSentRequests(page);
 	expect(refreshes).toHaveLength(1);
 });
 
@@ -996,10 +1005,12 @@ test('the stock message stays when another line changes while it is on its way',
 	await quantityOf(tote).fill('10');
 	await quantityOf(tote).press('Tab');
 	await sent;
+	const shirtTotal = shirt.locator('.cart-line__total');
+	const oneShirt = await shirtTotal.textContent();
 	await increment(shirt);
 
 	await expect(page.getByText('only 3 in stock')).toBeVisible();
-	await page.waitForTimeout(1_000);
+	await expect(shirtTotal, 'the page that holds the second change arrived').not.toHaveText(oneShirt!);
 	await expect(page.getByText('only 3 in stock')).toBeVisible();
 	await expect(quantityOf(shirt)).toHaveValue('2');
 });

@@ -24,7 +24,7 @@ let rootDir: string;
 /** The source key of a file of the test app, as the asset processing service sets it before a Processor runs. */
 const keyOf = (file: string) => path.relative(rootDir, file);
 
-function createConfig(basePath = ''): EcoPagesAppConfig {
+function createConfig(basePath = '', inlineStylesheets = 'auto'): EcoPagesAppConfig {
 	return {
 		rootDir,
 		basePath,
@@ -36,6 +36,7 @@ function createConfig(basePath = ''): EcoPagesAppConfig {
 		},
 		processors: new Map(),
 		loaders: new Map(),
+		build: { inlineStylesheets },
 		appRuntime: createSourceKeysRuntime(rootDir),
 	} as unknown as EcoPagesAppConfig;
 }
@@ -514,6 +515,60 @@ test('rebases inlined references with the tokenizer', () => {
 			entry,
 		),
 	).toBe('url("../../node_modules/some-lib/files/a(1).woff2") format("woff2"), url(data:x), local("url(x.png)")');
+});
+
+describe('inlineStylesheets', () => {
+	const small = '.a { background: url(hero.png); }';
+	const large = `.a { color: red; }\n`.repeat(300);
+
+	const processSite = async (
+		css: string,
+		options: { mode?: string; inline?: boolean; attributes?: Record<string, string> } = {},
+	) => {
+		writeAppFile('src/hero.png', 'png');
+		const stylesheet = writeAppFile('src/site.css', css);
+		const appConfig = createConfig('/base', options.mode);
+		return new FileStylesheetProcessor({ appConfig }).process({
+			kind: 'stylesheet',
+			source: 'file',
+			filepath: stylesheet,
+			sourceKey: keyOf(stylesheet),
+			inline: options.inline,
+			attributes: options.attributes ?? { rel: 'stylesheet' },
+		});
+	};
+
+	test('inlines a stylesheet under 4096 bytes with root-relative references, and keeps its linked file', async () => {
+		const processed = await processSite(small);
+
+		expect(processed.inline).toBe(true);
+		expect(processed.content).toMatch(/url\("?\/base\/assets\/[a-f0-9]+\.png"?\)/);
+		expect(readFileSync(processed.filepath!, 'utf-8')).not.toContain('/base/assets/');
+	});
+
+	test.each([
+		['a stylesheet of 4096 bytes or more', large, {}],
+		["inlineStylesheets: 'never'", small, { mode: 'never' }],
+		['a declaration with inline: false', small, { inline: false }],
+		['an attribute only a link has', small, { attributes: { rel: 'stylesheet', integrity: 'sha256-x' } }],
+		['a relative reference left as written', '.a { background: url(missing.png); }', {}],
+	])('links %s', async (_name, css, options) => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const processed = await processSite(css, options);
+
+		expect(processed.inline).toBeFalsy();
+		expect(processed.content).toBeUndefined();
+	});
+
+	test("inlines a large stylesheet with 'always'", async () => {
+		expect((await processSite(large, { mode: 'always' })).inline).toBe(true);
+	});
+
+	test('links every stylesheet outside a production build', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+
+		expect((await processSite(small)).inline).toBeFalsy();
+	});
 });
 
 class FailingStylesheetProcessor extends Processor {

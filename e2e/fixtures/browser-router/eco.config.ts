@@ -5,6 +5,7 @@ import { mdxPlugin } from '@ecopages/mdx';
 
 export default defineConfig({
 	rootDir: import.meta.dirname,
+	build: { inlineStylesheets: 'never' },
 	baseUrl: process.env.ECOPAGES_BASE_URL,
 	devToolbar: devToolbar(),
 	integrations: [

@@ -156,6 +156,16 @@ Ecopages finds the document shell and the error pages by name and Integration ex
 	[Static-only builds](/docs/reference/deployment#static-only-builds).
 </ApiField>
 
+<ApiField name="build.inlineStylesheets" type="'auto' | 'always' | 'never'" defaultValue="'auto'">
+	Which stylesheets a production build writes in a `<style>` element instead of linking. `'auto'` inlines each
+	stylesheet under 4096 bytes, `'always'` every one and `'never'` none. An inlined stylesheet saves a request, and the
+	round trip before the first render, on a cold load. A linked one is cached once and reused by every page, while an
+	inlined one is sent again with each document. The default inlines below 4 KB, where the repeated bytes cost less than
+	the extra request, as Astro does. Development always links. Set `'never'` if a Content Security Policy forbids inline
+	styles and your pages carry no nonce. A stylesheet also stays linked when it keeps a relative `url()` or `@import`,
+	which would resolve against the page, and a `<link>` written in an HTML Page is left as written.
+</ApiField>
+
 <ApiField
 	name="robotsTxt"
 	type="{ preferences: RobotsPreference }"

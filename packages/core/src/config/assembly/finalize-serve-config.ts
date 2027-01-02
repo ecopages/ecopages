@@ -318,6 +318,17 @@ function resolveBuildOutput(
 	return output;
 }
 
+/** @throws When `mode` is none of `'auto'`, `'always'` and `'never'`. */
+function resolveInlineStylesheets(
+	mode: NonNullable<EcoPagesUserConfig['build']>['inlineStylesheets'],
+): EcoPagesAppConfig['build']['inlineStylesheets'] {
+	if (mode === undefined) return 'auto';
+	if (mode !== 'auto' && mode !== 'always' && mode !== 'never') {
+		throw new Error(`build.inlineStylesheets must be 'auto', 'always' or 'never', got ${JSON.stringify(mode)}.`);
+	}
+	return mode;
+}
+
 /** The options of {@link resolveServeConfig}. */
 type ResolveServeConfigOptions = FinalizeEcoPagesConfigOptions & {
 	/**
@@ -403,6 +414,7 @@ export function resolveServeConfig(
 		build: {
 			standalone: resolveStandalone(userConfig.build?.standalone),
 			output: resolveBuildOutput(userConfig.build?.output),
+			inlineStylesheets: resolveInlineStylesheets(userConfig.build?.inlineStylesheets),
 		},
 	};
 	return {

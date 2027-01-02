@@ -1,3 +1,6 @@
+/** Which stylesheets a production build writes in a `<style>` element instead of linking (`build.inlineStylesheets`). */
+export type InlineStylesheetsMode = 'auto' | 'always' | 'never';
+
 export type AssetSource = 'content' | 'file' | 'node-module';
 export type AssetKind = 'script' | 'stylesheet';
 export type AssetPosition = 'head' | 'body';

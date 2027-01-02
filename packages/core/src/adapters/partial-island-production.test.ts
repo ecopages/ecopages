@@ -46,7 +46,7 @@ const sources: Record<string, string> = {
 		"import { solidPlugin } from '@ecopages/solid';",
 		'export default defineConfig(() => ({',
 		'\trootDir: import.meta.dirname,',
-		'\tbuild: { standalone: false },',
+		"\tbuild: { standalone: false, inlineStylesheets: 'never' },",
 		'\tintegrations: [',
 		"\t\tecopagesJsxPlugin({ extensions: ['.eco.tsx'] }),",
 		"\t\treactPlugin({ extensions: ['.react.tsx'], hydratePages: true }),",

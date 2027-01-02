@@ -270,8 +270,8 @@ describe('explicit views rendered through real renderers', () => {
 				fifth = await (await handler.render(view, {})).text();
 			}
 
-			expect(first).toMatch(/<link rel="stylesheet" href="[^"]+\.css"/);
-			expect(fifth).toMatch(/<link rel="stylesheet" href="[^"]+\.css"/);
+			expect(first).toContain('<style>.view { color: red; }</style>');
+			expect(fifth).toContain('<style>.view { color: red; }</style>');
 		});
 	});
 

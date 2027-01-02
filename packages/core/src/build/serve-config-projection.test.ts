@@ -23,7 +23,7 @@ function appConfigWith(options: unknown, fields: Partial<EcoPagesAppConfig> = {}
 		rootDir: '/app',
 		integrations: [{ name: 'probe', serve: { module: '@ecopages/probe/serve', options } }],
 		processors: new Map(),
-		build: { standalone: {}, output: 'auto' },
+		build: { standalone: {}, output: 'auto', inlineStylesheets: 'auto' },
 		...fields,
 	} as unknown as EcoPagesAppConfig;
 }

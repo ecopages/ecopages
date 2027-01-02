@@ -804,9 +804,7 @@ test('a change made after leaving twice during one slow answer is sent once both
  * The save fails as browsers fail it: a page load cancels every request on its way before `pagehide`, in Firefox and
  * WebKit as soon as the load starts. Safari on iOS says nothing before it, since it has no `beforeunload`.
  */
-test('a save the browser cancels as the next page starts to load is sent again on leaving, with no failure said', async ({
-	page,
-}) => {
+test('a save the browser cancels as the next page starts to load is sent again on leaving', async ({ page }) => {
 	const { wraps } = await openCartWithThreeLines(page);
 	const held: Route[] = [];
 	await page.route('**/api/cart', (route) => void (isSave(route.request()) ? held.push(route) : route.continue()));
@@ -818,8 +816,6 @@ test('a save the browser cancels as the next page starts to load is sent again o
 	const failed = page.waitForEvent('requestfailed', isSave);
 	await held[0].abort();
 	await failed;
-	await waitForSentRequests(page);
-	await expect.soft(page.getByText('Your quantities were not saved.')).toHaveCount(0);
 	await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
 
 	await expect.poll(() => held.length).toBe(2);

@@ -384,6 +384,49 @@ test('runs transforms in plugin order', async () => {
 	assert.match(chunk.code, /\["first", "second"\]/);
 });
 
+test('calls a transform only for a module whose source holds its code filter', async () => {
+	const seen: string[] = [];
+	await bundle(
+		{
+			'entry.ts': "import './marked.ts';\nimport './plain.ts';\n",
+			'marked.ts': 'export const lazyValue = 1;\n',
+			'plain.ts': 'export const value = 2;\n',
+		},
+		[
+			{
+				name: 'lazy-only',
+				setup: (build) =>
+					build.transform({ filter: /\.ts$/, code: 'lazy' }, (code, id) => {
+						seen.push(path.basename(id));
+						return undefined;
+					}),
+			},
+		],
+	);
+
+	assert.deepEqual(seen, ['marked.ts']);
+});
+
+test('keeps a code-filtered transform out of virtual modules whose source holds the text', async () => {
+	const seen: string[] = [];
+	await bundle({ 'entry.ts': "import value from 'app:lazy';\nconsole.log(value);\n" }, [
+		{
+			name: 'app:lazy',
+			setup: (build) => build.module('app:lazy', () => ({ contents: 'export default "lazy";' })),
+		},
+		{
+			name: 'lazy-only',
+			setup: (build) =>
+				build.transform({ filter: /.*/, code: 'lazy' }, (_code, id) => {
+					seen.push(id);
+					return undefined;
+				}),
+		},
+	]);
+
+	assert.deepEqual(seen, [path.join(root, 'entry.ts')]);
+});
+
 test('forwards a transform source map', async () => {
 	const map = { version: 3, file: 'page.ts', sources: ['/app/page.ts'], names: [], mappings: ';AAAA' };
 	const plugin = await bridgeOne({

@@ -88,7 +88,7 @@ export function createLazyModuleIdPlugin(
 		name: 'ecopages-solid-lazy-module-ids',
 		environments: ['server'],
 		setup(build) {
-			build.transform({ filter, exclude: /^\0/ }, (code, id) => {
+			build.transform({ filter, exclude: /^\0/, code: 'lazy' }, (code, id) => {
 				const file = sourceFile(id);
 				return addLazyModuleIds(file, code, (specifier, line) =>
 					specifier === undefined
@@ -107,7 +107,7 @@ export function createLazyImportPlugin(mdxExtensions?: readonly string[]): EcoBu
 		name: 'ecopages-solid-lazy-imports',
 		environments: ['browser'],
 		setup(build) {
-			build.transform({ filter, exclude: /^\0/ }, async (code, id) => {
+			build.transform({ filter, exclude: /^\0/, code: 'lazy' }, async (code, id) => {
 				for (const { specifier } of findLazyCalls(sourceFile(id), code)) {
 					if (specifier !== undefined) await build.exposeImport(specifier);
 				}

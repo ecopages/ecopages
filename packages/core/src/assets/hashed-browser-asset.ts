@@ -30,6 +30,18 @@ export function recordHashedBrowserAsset(filePath: string): void {
 	}
 }
 
+/**
+ * Deletes every index {@link recordHashedBrowserAsset} wrote below `directory`, for an output no later process of
+ * Ecopages needs to read.
+ *
+ * @remarks
+ * The paths recorded in memory stay, so a preview served by the process that built them keeps their cache headers.
+ */
+export async function removeHashedBrowserAssetIndexes(directory: string): Promise<void> {
+	const indexes = await fileSystem.glob([`**/${HASHED_BROWSER_ASSET_INDEX_FILENAME}`], { cwd: directory });
+	for (const index of indexes) fileSystem.remove(path.join(directory, index));
+}
+
 /** Returns whether the build pipeline recorded this path as content-addressed. */
 export function isHashedBrowserAsset(filePath: string): boolean {
 	const resolvedPath = path.resolve(filePath);

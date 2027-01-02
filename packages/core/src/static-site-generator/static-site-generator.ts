@@ -79,11 +79,13 @@ export class StaticSiteGenerator {
 	 *
 	 * @remarks
 	 * The build calls it after {@link run} and the Generated Files, so each default yields to any authored file at its
-	 * path, whatever wrote it.
+	 * path, whatever wrote it. With `build.output: 'static'` only the 404 page is written: a static host answers no
+	 * other status, and an error page the app authors is already in the export.
 	 */
 	writeDefaults(): void {
 		const errorPageRenderer = new ErrorPageRenderer({ appConfig: this.appConfig });
-		for (const status of HTTP_ERROR_PAGE_STATUSES) {
+		const statuses = this.appConfig.build.output === 'static' ? [404 as const] : HTTP_ERROR_PAGE_STATUSES;
+		for (const status of statuses) {
 			this.writer.writeDefault(`${status}.html`, errorPageRenderer.renderBuiltIn({ status }).body);
 		}
 		this.writer.writeDefaultRobotsTxt();

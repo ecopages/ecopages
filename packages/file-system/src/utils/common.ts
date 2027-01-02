@@ -36,6 +36,9 @@ import {
 	type ReaddirOptions,
 } from '../types.ts';
 
+/** Below this size the gzip header outweighs what compression saves, and a response fits one packet either way. */
+const GZIP_MIN_BYTES = 1024;
+
 function toFileStats(stats: Stats): FileStats {
 	return {
 		isFile: stats.isFile(),
@@ -286,13 +289,18 @@ export abstract class BaseFileSystem {
 	}
 
 	/**
-	 * Gzip a single file.
+	 * Writes the gzip copy of a file to `<filePath>.gz`, only when the copy pays: the file has at least
+	 * {@link GZIP_MIN_BYTES} bytes and the copy is smaller. Otherwise it removes a `.gz` left at that path.
 	 */
 	gzipFile(filePath: string): void {
-		const data = this.readFileAsBuffer(filePath);
-		const compressedData = zlib.gzipSync(Buffer.from(data));
-		const gzipFile = `${filePath}.gz`;
-		writeFileSync(gzipFile, compressedData);
+		const data = Buffer.from(this.readFileAsBuffer(filePath));
+		const gzipPath = `${filePath}.gz`;
+		const compressed = data.length >= GZIP_MIN_BYTES ? zlib.gzipSync(data) : undefined;
+		if (compressed !== undefined && compressed.length < data.length) {
+			writeFileSync(gzipPath, compressed);
+		} else {
+			rmSync(gzipPath, { force: true });
+		}
 	}
 
 	/**

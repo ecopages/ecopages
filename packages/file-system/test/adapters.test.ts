@@ -4,6 +4,7 @@
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import os from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { path } from '../src/path.ts';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync, rmSync, statSync } from 'node:fs';
 import { NodeFileSystem } from '../src/adapters/node';
@@ -39,6 +40,26 @@ for (const [name, fs] of adapters) {
 
 			test('returns false for non-existing file', () => {
 				expect(fs.exists(path.join(testDir, 'nonexistent.txt'))).toBe(false);
+			});
+		});
+
+		describe('gzipFile', () => {
+			const gzipped = (name: string, contents: string | Buffer): boolean => {
+				const file = path.join(testDir, name);
+				writeFileSync(file, contents);
+				fs.gzipFile(file);
+				return fs.exists(`${file}.gz`);
+			};
+
+			test('writes a copy only when it is smaller than a file worth compressing', () => {
+				expect(gzipped('large.css', 'a { color: red; }\n'.repeat(100))).toBe(true);
+				expect(gzipped('small.js', 'a'.repeat(1023))).toBe(false);
+				expect(gzipped('random.js', randomBytes(4096))).toBe(false);
+			});
+
+			test('removes the copy an earlier, larger content of the file left', () => {
+				expect(gzipped('app.js', 'let a = 1;\n'.repeat(200))).toBe(true);
+				expect(gzipped('app.js', 'let a = 1;')).toBe(false);
 			});
 		});
 

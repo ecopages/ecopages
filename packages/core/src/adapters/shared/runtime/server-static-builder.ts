@@ -1,3 +1,4 @@
+import { removeHashedBrowserAssetIndexes } from '../../../assets/hashed-browser-asset.ts';
 import { writeStandaloneServer } from '../../../build/standalone/write-standalone-server.ts';
 import { path } from '@ecopages/file-system/path';
 import { isEcopagesEnvEnabled } from '../../../environment.ts';
@@ -437,6 +438,9 @@ export class ServerStaticBuilder {
 		await this.writeAssetLedger(buildsServerBundle);
 		if (buildsServerBundle) await this.writeServerGraphDeployManifest(preview);
 		else if (!runsFromServerGraph) this.discardServerGraph();
+		if (this.appConfig.build.output === 'static') {
+			await removeHashedBrowserAssetIndexes(this.appConfig.absolutePaths.distDir);
+		}
 
 		if (isEcopagesEnvEnabled('ECOPAGES_BENCH') && !isEcopagesEnvEnabled('ECOPAGES_BENCH_VERBOSE')) {
 			this.logger.debug('Build completed');

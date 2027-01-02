@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
@@ -7,6 +10,12 @@ import type { ServerRequirement } from '../../../build/server-requirements.ts';
 import { ServerStaticBuilder } from './server-static-builder.ts';
 
 const events: string[] = [];
+
+let distDir = '';
+
+beforeEach(() => {
+	distDir = mkdtempSync(path.join(tmpdir(), 'ecopages-export-'));
+});
 
 vi.mock('../../../build/cache/pages-unified-graph-build.ts', () => ({
 	shouldBuildPagesUnifiedGraph: () => true,
@@ -48,6 +57,7 @@ function createBuilder(
 		distDir: 'dist',
 		integrations: [{ name: 'orders', listServerRequirements: () => declared }],
 		build: { standalone: false, output },
+		absolutePaths: { distDir },
 	} as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
 		run: vi.fn(async () => {
@@ -113,6 +123,24 @@ async function buildWith(
 
 afterEach(() => {
 	events.length = 0;
+	rmSync(distDir, { recursive: true, force: true });
+});
+
+describe('ServerStaticBuilder hashed asset indexes', () => {
+	it.each([
+		['static', false],
+		['auto', true],
+	] as const)("keeps them out of the export only with build.output: 'static' (%s)", async (output, kept) => {
+		mkdirSync(path.join(distDir, 'assets', 'styles'), { recursive: true });
+		const indexes = ['assets', 'assets/styles'].map((folder) =>
+			path.join(distDir, folder, '.ecopages-hashed-assets'),
+		);
+		for (const index of indexes) writeFileSync(index, '[]');
+
+		await build(createBuilder([], output), () => Object.assign(() => '', { cache: 'static' }));
+
+		expect(indexes.map((index) => existsSync(index))).toEqual([kept, kept]);
+	});
 });
 
 describe('ServerStaticBuilder with a Page that needs a server', () => {

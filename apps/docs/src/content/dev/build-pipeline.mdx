@@ -368,7 +368,7 @@ Three paths into browser code are no import the guard judges, so each checks on 
 - **Defines.** `NODE_ENV`, so React picks its production build. The app's Base Path. And `location.origin` as the Base URL, because one set of bundles may serve another origin than the build's.
 - **Build identity.** A digest of all emitted file names, recorded as `browserBuildId` and rendered as `<meta name="eco-browser-build">`. A navigation into another build then loads a new document ([Navigation](/dev/navigation#browser-build-identity)).
 
-Files go to `dist/client/assets`, with a `.gz` beside each `.js` and `.css` file.
+Files go to `dist/client/assets`, with a `.gz` beside each `.js` and `.css` file that compression makes smaller and that has at least 1024 bytes (`FileSystem.gzipFile()`).
 
 ## Static HTML
 
@@ -415,10 +415,12 @@ Authored output beats a framework default, and two authored sources for one file
 | Authored | Framework default |
 | --- | --- |
 | A Page, an `app.static()` route, a registered error page, a Generated File | The `robots.txt` of an app without `robotsTxt` |
-| A file in `public/` | The built-in error pages |
+| A file in `public/` | The built-in error pages: all of them, or only `404.html` with `build.output: 'static'` |
 | `robots.txt` with `robotsTxt` set, and the enabled sitemap | |
 
-The defaults come last: after `StaticSiteGenerator.run()` and the Generated Files, `writeDefaults()` writes the built-in error pages and the default `robots.txt`. It skips each file the output already has (`StaticOutputWriter.writeDefault()`), so a default yields to any authored source, whatever wrote it. A `public/404.html` or a `404.html.file.ts` also answers in development and at a start, so all commands agree ([Error pages](/dev/route-rendering#error-pages)).
+The defaults come last: after `StaticSiteGenerator.run()` and the Generated Files, `writeDefaults()` writes the built-in error pages (only 404 with `build.output: 'static'`, whose host answers no other status) and the default `robots.txt`. It skips each file the output already has (`StaticOutputWriter.writeDefault()`), so a default yields to any authored source, whatever wrote it. A `public/404.html` or a `404.html.file.ts` also answers in development and at a start, so all commands agree ([Error pages](/dev/route-rendering#error-pages)).
+
+With `build.output: 'static'` the build then deletes the `.ecopages-hashed-assets` indexes from `dist/client/` (`removeHashedBrowserAssetIndexes()`). Only `ecopages` processes read them, to send `immutable` cache headers. A preview that builds keeps the paths in memory; `ecopages preview --serve-only` of such an export revalidates those files instead.
 
 ### Serving the export
 

@@ -317,7 +317,8 @@ export interface FileSystem {
 	hash(path: string): string;
 
 	/**
-	 * Gzip a single file.
+	 * Writes the gzip copy of a file to `<path>.gz` when it is worth serving: the file has at least 1024 bytes and the
+	 * copy is smaller. Otherwise it removes a `.gz` left at that path.
 	 * @param path - Path to the file
 	 */
 	gzipFile(path: string): void;

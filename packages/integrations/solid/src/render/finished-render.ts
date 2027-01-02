@@ -1,8 +1,7 @@
-import { PARTIAL_HYDRATION_ATTRIBUTE, type RenderDelivery } from '@ecopages/core/integration';
+import { followRenderSignal, PARTIAL_HYDRATION_ATTRIBUTE, type RenderDelivery } from '@ecopages/core/integration';
 import { renderToStream, renderToString } from '@solidjs/web';
 import type { LazyModules } from './lazy-modules.ts';
 import { guardView } from './guard-view.ts';
-import { watchDelivery } from './watch-delivery.ts';
 
 export type SolidRenderInput = {
 	view: () => unknown;
@@ -64,16 +63,13 @@ export function renderFallbacks(
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
 	const { view, renderId, hydrates, lazy, delivery } = input;
 	delivery?.clientSignal?.throwIfAborted();
-	const { signal, abort, stop } = watchDelivery(delivery);
+	const { signal, abort, stop } = followRenderSignal(delivery);
 	let failure: { error: unknown } | undefined;
 	const onError = ((error: unknown, { handling }: { handling: string }) => {
 		if (handling === 'failed' || !delivery) failure ??= { error };
 		else delivery.onError(error, { retriesInBrowser: false });
 	}) as SolidOnError;
-	const guarded = guardView(view, (error) => {
-		failure ??= { error };
-		abort(error);
-	});
+	const guarded = guardView(view, (error) => (failure ??= { error }), abort);
 	try {
 		const html = await renderToStream(guarded, {
 			renderId,

@@ -20,6 +20,7 @@ import {
 	type ReactNode,
 } from 'react';
 import type {} from 'react-dom';
+import { GLOBAL_INJECTOR_MAP_TYPE } from '@ecopages/core/internal/client';
 
 const TRIGGER_ATTRIBUTE = 'data-eco-trigger';
 /** The elements that core's `isHiddenTag` names. */
@@ -47,7 +48,7 @@ const reported = new Set<string>();
  */
 function assertListed(triggerId: string, element: Element): void {
 	if (reported.has(triggerId)) return;
-	const maps = document.querySelectorAll('script[type="ecopages/global-injector-map"]');
+	const maps = document.querySelectorAll(`script[type="${GLOBAL_INJECTOR_MAP_TYPE}"]`);
 	if ([...maps].some((map) => map.textContent?.includes(triggerId))) return;
 	reported.add(triggerId);
 	console.warn(

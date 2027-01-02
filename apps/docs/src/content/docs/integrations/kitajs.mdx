@@ -126,7 +126,7 @@ With `stream: true` the fallback is sent first. Every other render waits and put
 Limits:
 
 - On a Page rendered per request, a boundary that rejects without `catch` keeps its fallback and the error is logged. On a static or cached Page it fails the build or the render.
-- A boundary that is not ready at the 10-second time limit keeps its fallback, even with `catch`.
+- A boundary that is not ready at the 10-second time limit keeps its fallback, even with `catch`. Content outside every boundary that is not ready then fails the render, also in `ecopages build`, so put `AutoSuspense` around content that can be slow.
 - Do not put a boundary between table rows or in the Html template's `<head>`: Kita wraps the fallback in a `<div>`, which the browser moves out of a table and which closes the head. Wrap the whole table.
 - The page waits for an async component passed as `children` to a component of another Integration. To show a fallback in the meantime, put `AutoSuspense` around either one.
 - A boundary passed to a component of another Integration in a prop other than `children` is not revealed.

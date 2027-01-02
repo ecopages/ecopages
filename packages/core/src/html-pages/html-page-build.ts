@@ -102,7 +102,8 @@ function keyHtmlTemplateAssets(keys: SourceKeys, template: HtmlTemplate): HtmlTe
  * exist is left to the render, which names it as missing.
  */
 export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: string): EcoPageFile {
-	const file = path.resolve(filePath);
+	const { sourceKeys } = requireAppRuntime(appConfig);
+	const file = sourceKeys.toRootSpelledPath(filePath);
 	const source = fileSystem.readFileSync(file);
 	const sourceHash = BigInt(`0x${contentHash(source, 16)}`).toString(36);
 	const warningState = requireAppRuntime(appConfig).htmlPageWarnings;
@@ -116,7 +117,6 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 	};
 	warningState.warnedSourceHashes.set(file, sourceHash);
 	const isShell = file === appConfig.absolutePaths.htmlTemplatePath;
-	const { sourceKeys } = requireAppRuntime(appConfig);
 	const template = keyHtmlTemplateAssets(
 		sourceKeys,
 		isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options),
@@ -135,6 +135,7 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 		file: key,
 		integration: HTML_PAGES_INTEGRATION_NAME,
 	};
+	requireAppRuntime(appConfig).htmlPageModuleScripts.compiledFiles.add(file);
 	return assembleHtmlPageFile(template, identity);
 }
 

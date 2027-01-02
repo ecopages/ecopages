@@ -5,7 +5,6 @@ import { eco, type ComponentIsland, type EcoComponent } from '@ecopages/core';
 import { createTestAppConfig } from '@ecopages/testing';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { renderedPage } from '../render/rendered-page.ts';
 import { ReactRenderer } from '../render/react-renderer.ts';
 
 const distDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'declared-island-')));
@@ -50,9 +49,7 @@ async function renderAround(node: () => ReactNode, components: EcoComponent[], h
 		render: () => <main>{node()}</main>,
 	});
 	const renderer = createRenderer(hydrates);
-	const { html } = await renderedPage.run({ hydrates, streams: false }, () =>
-		renderer.renderComponentWithForeignChildren({ component, props: {} }),
-	);
+	const { html } = await renderer.renderComponentWithForeignChildren({ component, props: {}, hydrates });
 	return html;
 }
 
@@ -65,6 +62,16 @@ describe('eco.component({ island })', () => {
 		expect(html).toMatch(/^<main><eco-island[^>]* data-eco-island=""[^>]*><button>like<\/button><\/eco-island>/);
 		expect(html).toContain('data-eco-island-module="/island.js"');
 		expect(html).toContain('data-eco-component-ref="like"');
+	});
+
+	it.each(['development', 'production'])('keeps a non-island partial root static in %s', async (environment) => {
+		vi.stubEnv('NODE_ENV', environment);
+		onTestFinished(() => void vi.unstubAllEnvs());
+		const Note = eco.component<object, ReactNode>({ identity: identity('note'), render: () => <p>note</p> });
+
+		const { html } = await createRenderer().renderExplicitPartial(Note as EcoComponent<object>, {}, {});
+
+		expect(html).toBe('<p>note</p>');
 	});
 
 	it('names the module of one with a trigger where nothing loads it', async () => {
@@ -84,7 +91,7 @@ describe('eco.component({ island })', () => {
 		expect(await renderAround(() => <Like />, [Like], false)).toContain('data-eco-island-module="/island.js"');
 	});
 
-	it('is a host of its own in a Layout of a Page of another Integration, also in an app whose React Pages hydrate', async () => {
+	it('is a host of its own in a Layout of a Page of another Integration, whose render does not hydrate', async () => {
 		const Like = createIsland(true);
 		const Layout = eco.component<{ children?: ReactNode }, ReactNode>({
 			identity: identity('layout'),
@@ -97,7 +104,7 @@ describe('eco.component({ island })', () => {
 			),
 		});
 
-		const { html } = await createRenderer(true).renderComponentWithForeignChildren({
+		const { html } = await createRenderer().renderComponentWithForeignChildren({
 			component: Layout,
 			props: {},
 			children: '<p>kita</p>',
@@ -107,7 +114,7 @@ describe('eco.component({ island })', () => {
 		expect(html).toContain('data-eco-island-module="/island.js"');
 	});
 
-	it('is a host of its own in the Html template, around a Page that hydrates too', async () => {
+	it('is a host of its own in the Html template, whose render does not hydrate', async () => {
 		const Like = createIsland(true);
 		const Html = eco.component<{ children?: ReactNode }, ReactNode>({
 			identity: identity('html'),
@@ -119,13 +126,11 @@ describe('eco.component({ island })', () => {
 			),
 		});
 
-		const { html } = await renderedPage.run({ hydrates: true, streams: false }, () =>
-			createRenderer(true).renderComponentWithForeignChildren({
-				component: Html,
-				props: {},
-				documentPart: 'html',
-			}),
-		);
+		const { html } = await createRenderer().renderComponentWithForeignChildren({
+			component: Html,
+			props: {},
+			documentPart: 'html',
+		});
 
 		expect(html).toContain('data-eco-island-module="/island.js"');
 		expect(html).not.toContain('eco-foreign-subtree');
@@ -147,7 +152,7 @@ describe('eco.component({ island })', () => {
 			});
 
 			await expect(
-				createRenderer(true).renderComponentWithForeignChildren({
+				createRenderer().renderComponentWithForeignChildren({
 					component: Card,
 					props: {},
 					integrationContext: { componentInstanceId: 'n_1' },
@@ -199,6 +204,21 @@ describe('eco.component({ island })', () => {
 		));
 
 		await expect(renderAround(() => <Like />, [Like])).rejects.toThrow(/does not render one root element/);
+	});
+
+	it('A declared island with an inline script keeps its host', async () => {
+		const Like = createIsland(true, 'like', () => (
+			<div>
+				<script dangerouslySetInnerHTML={{ __html: 'const s = "</div>"' }} />
+				<span>x</span>
+			</div>
+		));
+
+		const html = await renderAround(() => <Like />, [Like]);
+
+		expect(html).toMatch(
+			/<eco-island[^>]* data-eco-island=""[^>]*><div><script>const s = "<\/div>"<\/script><span>x<\/span><\/div><\/eco-island>/,
+		);
 	});
 
 	it('says in development, once, that a trigger does nothing where the tree hydrates', async () => {

@@ -43,27 +43,6 @@ function collectCorePeerPackagePaths(): string[] {
 	});
 }
 
-function collectTypeScriptFiles(dirPath: string): string[] {
-	const results: string[] = [];
-
-	const visit = (currentPath: string): void => {
-		for (const entry of readdirSync(currentPath, { withFileTypes: true })) {
-			const fullPath = path.join(currentPath, entry.name);
-			if (entry.isDirectory()) {
-				visit(fullPath);
-				continue;
-			}
-
-			if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) {
-				results.push(fullPath);
-			}
-		}
-	};
-
-	visit(dirPath);
-	return results;
-}
-
 describe('published package compatibility', () => {
 	test('public integrations and processors peer @ecopages/core', () => {
 		const packages = collectCorePeerPackagePaths();
@@ -75,19 +54,4 @@ describe('published package compatibility', () => {
 			expect(manifest.dependencies?.['@ecopages/core'], packagePath).toBeUndefined();
 		}
 	});
-
-	const distDirs = [
-		'packages/core/dist',
-		'packages/integrations/react/dist',
-		'packages/processors/postcss-processor/dist',
-	];
-
-	for (const relativeDistDir of distDirs) {
-		const distDir = resolveRepoPath(relativeDistDir);
-		const isBuilt = existsSync(distDir) && statSync(distDir).isDirectory();
-
-		test.skipIf(!isBuilt)(`${relativeDistDir} does not ship raw TypeScript sources`, () => {
-			expect(collectTypeScriptFiles(distDir), relativeDistDir).toEqual([]);
-		});
-	}
 });

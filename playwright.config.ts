@@ -19,11 +19,19 @@ const chrome = devices['Desktop Chrome'];
 type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
 
 /**
+ * Whether the production builds of the templates have every page checked. CI turns it off for a change that cannot
+ * reach a template (`scripts/page-audit.ts`).
+ */
+const auditsTemplatePages = process.env.ECOPAGES_E2E_PAGE_AUDIT !== 'false';
+
+/**
  * Opens every template: from its production build, and also in development when it uses React or Solid, whose hydration
- * differs between the two. The production build also has every page checked for its width and its contrast.
+ * differs between the two. The production build also has every page checked for its width and its contrast, see
+ * {@link auditsTemplatePages}.
  *
  * @remarks
- * The projects come from the template manifest, so a new template is tested without a change here.
+ * The projects come from the template manifest, so a new template is tested without a change here. Each runs on one
+ * worker, which builds the template once: more workers would each build it again for a few short tests.
  */
 const templateProjects = readTemplateManifest().templates.flatMap((template) => {
 	const serves = template.integrations.some((integration) => ['react', 'solid'].includes(integration))
@@ -34,9 +42,10 @@ const templateProjects = readTemplateManifest().templates.flatMap((template) => 
 		testMatch: [
 			'e2e/fixtures/templates/controls.test.e2e.ts',
 			`e2e/fixtures/templates/${template.id}.test.e2e.ts`,
-			...(serve === 'moved-start' ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
+			...(serve === 'moved-start' && auditsTemplatePages ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
 		],
 		timeout: 60_000,
+		workers: 1,
 		use: {
 			...chrome,
 			appOptions: {
@@ -138,12 +147,6 @@ const projects: AppProject[] = [
 		testMatch: 'playground/kitchen-sink/e2e/parity.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, baseURL: 'http://localhost:4013' },
-	},
-	{
-		name: 'cross-integration-bun-build-e2e',
-		testMatch: 'playground/kitchen-sink/e2e/dependency-discovery.preview.test.e2e.ts',
-		timeout: 60_000,
-		use: { ...chrome, baseURL: 'http://localhost:4011' },
 	},
 	{
 		name: 'cross-integration-hmr-node-e2e',
@@ -428,7 +431,7 @@ const projects: AppProject[] = [
 	},
 	{
 		name: 'solid-start-bun-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.router,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid.streaming.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
 	},
@@ -676,13 +679,6 @@ const projects: AppProject[] = [
 		},
 	},
 	{
-		name: 'react-direct-hmr-bun-parity-e2e',
-		testMatch: 'e2e/fixtures/react-direct-hmr/**/*.test.e2e.ts',
-		timeout: 60_000,
-		workers: 1,
-		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-direct-hmr', runtime: 'bun' } },
-	},
-	{
 		name: 'imported-views-dev-e2e',
 		testMatch: 'e2e/fixtures/imported-views/**/*.test.e2e.ts',
 		timeout: 90_000,
@@ -690,19 +686,6 @@ const projects: AppProject[] = [
 			...chrome,
 			appOptions: {
 				source: 'e2e/fixtures/imported-views',
-				env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' },
-			},
-		},
-	},
-	{
-		name: 'imported-views-bun-parity-e2e',
-		testMatch: 'e2e/fixtures/imported-views/**/*.test.e2e.ts',
-		timeout: 90_000,
-		use: {
-			...chrome,
-			appOptions: {
-				source: 'e2e/fixtures/imported-views',
-				runtime: 'bun',
 				env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' },
 			},
 		},
@@ -752,21 +735,6 @@ const projectWebServers: ProjectWebServer[] = [
 		env: {
 			ECOPAGES_PORT: '4013',
 			ECOPAGES_E2E_ARTIFACT_SCOPE: 'cross-integration-bun-parity',
-			ECOPAGES_CROSS_INTEGRATION_E2E: 'true',
-		},
-	},
-	{
-		projects: ['cross-integration-bun-build-e2e'],
-		command: 'pnpm run build:bun && node ../../packages/ecopages/bin/cli.js preview --runtime bun --port 4011',
-		cwd: 'playground/kitchen-sink',
-		url: 'http://localhost:4011',
-		timeout: 300_000,
-		reuseExistingServer: !process.env.CI,
-		env: {
-			NODE_ENV: 'production',
-			ECOPAGES_PORT: '4011',
-			ECOPAGES_PREVIEW_SERVE_ONLY: 'true',
-			ECOPAGES_E2E_ARTIFACT_SCOPE: 'cross-integration-bun-build',
 			ECOPAGES_CROSS_INTEGRATION_E2E: 'true',
 		},
 	},

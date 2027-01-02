@@ -44,7 +44,7 @@ The model has four parts:
 | Global dependencies | none of its own; `dependencies` adds the app's |
 | HMR | `ReactHmrStrategy` plus `ReactDevTransformContributor` |
 
-Options: `router` (a boolean or `ClientRouterOptions`), `hydratePages`, `experimental.serverComponents` ([React server components](/dev/react-server)), `mdx`, `dependencies` and `renderTimeoutMs` (whole milliseconds, validated at construction).
+Options: `router` (a boolean or `ClientRouterOptions`), `hydratePages`, `experimental.serverComponents` ([React server components](/dev/react-server)), `mdx` and `dependencies`.
 
 ## Server rendering
 
@@ -59,9 +59,10 @@ Options: `router` (a boolean or `ClientRouterOptions`), `hydratePages`, `experim
 
 Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
-- One deadline (`REACT_SSR_RENDER_TIMEOUT_MS`, 10 s, or `renderTimeoutMs`) covers the whole Page render (`runWithRenderBudget`).
-- Unfinished boundaries keep their fallback for the browser to retry, and a warning names the Page.
-- When the visitor leaves, core's `delivery.clientSignal` ends the wait and the render fails with its reason.
+- Each tree waits with the signal of `followRenderSignal()`, so core's one [time limit](/dev/route-rendering#content-without-a-boundary) covers the whole Page render. A render outside a route has no delivery and no limit.
+- A boundary that fails, or is still pending at the time limit, keeps its fallback. Core's time-limit warning names the Page. `renderReactHtml` hands both to its `onError`, the unfinished boundaries of a tree as one failure, and the renderer reports them through `delivery.onError`.
+- `retriesInBrowser` is true for the tree the browser hydrates: that of a hydrating Page, or of an Island Host with a browser module. It is false for every other tree, React children of a Foreign Subtree included, so core [fails the render](/dev/route-rendering#the-document-stream) of HTML it would store.
+- When the visitor leaves, the wait ends and the render fails with the reason of `delivery.clientSignal`.
 
 `getRenderSignal()` (`render/render-signal.ts`) gives a server component the signal to stop its work with. It is the signal React renders the tree with, so it aborts at the time limit and when the visitor leaves, in finished and streamed renders.
 
@@ -74,7 +75,7 @@ Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 - **End of the shell.** A random mark: a wrapper element around a Page or Layout, a `bootstrapScriptContent` script in a document.
 - **Frames.** What follows is cut after each inline script that reveals one of the render's boundaries: the markup is a frame's `html`, the script its `after`.
-- **Foreign Subtrees.** Their React children render finished, and end their waiting with core's `delivery.signal`.
+- **Foreign Subtrees.** Their React children render finished, and follow core's signal as finished documents do.
 - **Dropped frames.** `LostContent` holds back every instruction that needs an element in one. That boundary keeps its fallback, and React renders it in the browser when the Page hydrates (from React 19.1).
 - **React updates.** An unknown script that names a boundary is an error with the React version, so an update cannot corrupt a Page silently.
 - **Hydration.** The first frame of a hydrating Page carries the prefix in `__ECO_REACT_ROOT__`, which `mount()` passes to `hydrateRoot`. The bootstrap is deferred, so it hydrates after the last frame.
@@ -82,7 +83,7 @@ Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 ## Which trees hydrate
 
-A Page hydrates unless `hydratePages` is `false`. `reactPlugin()` throws for `false` with `router` on, whose code runs in the hydration bootstrap, and for the removed `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
+A Page hydrates unless `hydratePages` is `false`, which the renderer passes to core as `hydratesPages`; each render then says whether it [hydrates](/dev/islands-hydration#what-hydrates). `reactPlugin()` throws for `false` with `router` on, whose code runs in the hydration bootstrap, and for the removed `explicitGraph`. A config that still sets `dependencies.modules` fails when core resolves its declarations.
 
 Islands are the other way in: core decides which Components are Island Hosts and stamps `data-eco-island*` ([Islands and hydration](/dev/islands-hydration)).
 

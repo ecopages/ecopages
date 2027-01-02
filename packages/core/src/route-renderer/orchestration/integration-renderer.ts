@@ -1,5 +1,4 @@
 import type { PartialData } from '../../types/partial.ts';
-import { collectPageIntegrationDependencies } from './ownership-graph/component-graph-collectors.ts';
 /**
  * This module contains the abstract class for the Integration Renderer
  * Every integration renderer should extend this class
@@ -19,8 +18,10 @@ import type {
 	EcoPagesElement,
 	BaseIntegrationContext,
 	HtmlTemplateProps,
+	DocumentRenderOptions,
 	IntegrationRendererRenderOptions,
 	InternalIntegrationRendererRenderOptions,
+	InternalRouteRendererOptions,
 	PageBrowserGraphContribution,
 	PageBrowserGraphContributionContext,
 	PageBrowserGraphDeclaration,
@@ -47,7 +48,7 @@ import {
 	getAssetDependencyKey,
 	getDeclaredDependencyKey,
 } from '../../assets/asset-processing-service/asset-dependency-keys.ts';
-import { applyAttributesToFirstElement, HtmlTransformerService } from '../../html/html-transformer.service.ts';
+import { applyAttributesToRootElement, HtmlTransformerService } from '../../html/html-transformer.service.ts';
 import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
@@ -64,12 +65,8 @@ import { getPageCacheHeaders } from '../../page-cache/page-cache-service.ts';
 import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
-import { OwnershipValidationService, throwIfOwnershipInvalid } from './ownership-graph/ownership-validation.service.ts';
-import {
-	createPreparedComponentGraphBuilder,
-	type PreparedComponentGraph,
-	type PreparedComponentGraphNode,
-} from './ownership-graph/component-graph.ts';
+import { OwnershipValidationService } from './ownership-graph/ownership-validation.service.ts';
+import { type PreparedComponentGraph, type PreparedComponentGraphNode } from './ownership-graph/component-graph.ts';
 import { collectComponentGraphWatchPaths } from './ownership-graph/component-graph-collectors.ts';
 import { assertComponentInPreparedGraph } from './ownership-graph/prepared-graph-membership.ts';
 import {
@@ -104,6 +101,7 @@ import {
 	type RouteHtmlFinalization,
 	type RouteRenderOrchestratorResolvedInputs,
 } from './route-pipeline/route-render-orchestrator.ts';
+import type { PreparedRenderOptions } from './route-pipeline/route-prepared-options.builder.ts';
 import { buildRouteHtmlFinalization } from './route-pipeline/route-html-finalization.service.ts';
 import {
 	resolvePageDependenciesFromContext,
@@ -239,6 +237,8 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
+	/** Whether the browser hydrates the Pages of this Integration, and with them its Layouts of those Pages. */
+	hydratesPages?: boolean;
 	/**
 	 * Returns `content`, what a Component of this Integration rendered, inside the element `element` describes.
 	 *
@@ -587,30 +587,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		return {
 			plan: this.assembleGroupedGraphPlan(plannedRoutes),
-			prepare: async () => {
-				for (const { routeOptions, preparation } of plannedRoutes) {
-					await this.runInRenderSession(() =>
-						this.routeRenderOrchestrator.prepareRenderOptions(routeOptions, this, preparation),
-					);
-				}
-			},
+			prepare: () => this.preparePlannedRoutes(plannedRoutes),
 			preparations: plannedRoutes.map(({ instance, preparation }) => ({ instance, preparation })),
 		};
-	}
-
-	private preparePartialGraph(component: EcoComponent) {
-		this.assertIslandSupport(component);
-		const graphBuilder = createPreparedComponentGraphBuilder(this.name);
-		graphBuilder.addRoots([{ component, source: 'dependency' }]);
-		const graph = graphBuilder.getGraph();
-		throwIfOwnershipInvalid(new OwnershipValidationService(this.appConfig).validateGraph(graph));
-		this.prepareGraphLazyClientDependencies(graph);
-		const clientPlan = collectPageClientPlanFromGraph(graph);
-		for (const entry of clientPlan.islandEntries) delete entry.declared;
-		const dependencyComponents = graph.nodes
-			.filter((node) => node.dependencyCollectionVisible)
-			.map((node) => node.component);
-		return { clientPlan, dependencyComponents };
 	}
 
 	/** Plans assets for Components reachable from the server entry and Endpoints without a Page around them. */
@@ -622,35 +601,39 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		await this.ensureIntegrationRuntimeActivated();
 
 		const planned = await Promise.all(
-			uniqueComponents.map(async (component) => {
-				const { clientPlan, dependencyComponents } = this.preparePartialGraph(component);
-				const pageClientEntries = await this.collectAppBrowserClientBuildEntries(clientPlan);
-				const deliveredStylesheets = this.dependencyResolverService.collectDeliveredStylesheets(
-					dependencyComponents,
-					this.name,
-					true,
-				);
-				const bundledScripts = this.dependencyResolverService.collectBundleableScripts(
-					dependencyComponents,
-					this.name,
-					true,
-				);
-				return { clientPlan, pageClientEntries, dependencyComponents, deliveredStylesheets, bundledScripts };
-			}),
+			uniqueComponents.map((component) => this.planRoute(this.createPartialRouteOptions(component, {}))),
 		);
 
 		return {
 			plan: this.assembleGroupedGraphPlan(planned),
-			prepare: async () => {
-				for (const { dependencyComponents, clientPlan } of planned) {
-					await this.runInRenderSession(async () => {
-						await this.resolveDependencies(dependencyComponents, { preparedGraph: true });
-						await this.buildPageClientBrowserAssets(clientPlan);
-					});
-				}
-			},
+			prepare: () => this.preparePlannedRoutes(planned),
 			preparations: [],
 		};
+	}
+
+	private createPartialRouteOptions<P>(
+		view: EcoComponent<P>,
+		ctx: Omit<ExplicitViewRenderContext, 'partial'>,
+	): InternalRouteRendererOptions {
+		this.assertIslandSupport(view as EcoComponent);
+		return {
+			file: this.resolveExplicitViewFile(view, ctx),
+			pageModule: { default: view },
+			nonce: ctx.nonce,
+			signal: ctx.request?.signal,
+			skipPropsHook: true,
+			partial: true,
+		};
+	}
+
+	private async preparePlannedRoutes(
+		routes: ReadonlyArray<Pick<PlannedRoute, 'routeOptions' | 'preparation'>>,
+	): Promise<void> {
+		for (const { routeOptions, preparation } of routes) {
+			await this.runInRenderSession(() =>
+				this.routeRenderOrchestrator.prepareRenderOptions(routeOptions, this, preparation),
+			);
+		}
 	}
 
 	/**
@@ -675,9 +658,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			query: routeInstance.query,
 			skipPropsHook,
 		};
-		const resolvedInputs = await this.resolveRouteRenderInputs(routeOptions, {
-			skipMetadata: routeInstance.isRouteTemplate || skipPropsHook,
-		});
+		return {
+			instance: routeInstance,
+			...(await this.planRoute(routeOptions, {
+				skipMetadata: routeInstance.isRouteTemplate || skipPropsHook,
+			})),
+		};
+	}
+
+	/** Plans a route or a partial view: its graphs and the scripts its render would bundle. */
+	private async planRoute(
+		routeOptions: InternalRouteRendererOptions,
+		options?: { skipMetadata?: boolean },
+	): Promise<Omit<PlannedRoute, 'instance'>> {
+		const resolvedInputs = await this.resolveRouteRenderInputs(routeOptions, options);
 		const graphContext = await this.routeRenderOrchestrator.prepareRouteGraphContext({
 			routeOptions,
 			resolvedInputs,
@@ -687,11 +681,11 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		});
 		this.prepareGraphLazyClientDependencies(graphContext.graph);
 		const pageClientEntries = await this.collectAppBrowserClientBuildEntries(
-			collectPageClientPlanFromGraph(graphContext.graph),
+			collectPageClientPlanFromGraph(graphContext.graph, routeOptions.partial),
 		);
-		const contribution = await this.integrationHooks.collectPageBrowserGraphContribution?.(
-			graphContext.graphContext,
-		);
+		const contribution = routeOptions.partial
+			? undefined
+			: await this.integrationHooks.collectPageBrowserGraphContribution?.(graphContext.graphContext);
 		const integration = this.getAssetProcessingIntegration();
 		const deliveredStylesheets = [
 			...this.dependencyResolverService.collectDeliveredStylesheets(
@@ -733,7 +727,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			).filter(isBundleableScript),
 		];
 		return {
-			instance: routeInstance,
 			routeOptions,
 			preparation: { resolvedInputs, graphContext },
 			bundledScripts,
@@ -879,7 +872,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return renderPageDocumentShell(
 			{
 				renderComponentWithForeignChildren: (renderInput) =>
-					this.renderComponentWithForeignChildren(renderInput),
+					this.renderComponentWithForeignChildren({
+						...renderInput,
+						hydrates:
+							this.integrationHooks.hydratesPages === true &&
+							renderInput.documentPart !== 'html' &&
+							getComponentOwner(renderInput.component, this.name) === this.name,
+					}),
 				onLayoutChildrenNotRendered: this.onLayoutChildrenNotRendered,
 			},
 			{ ...input, layouts, composedPage },
@@ -934,7 +933,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 *
 	 * @remarks
 	 * It has no boundary, so content that is late fails the render, through the `delivery` of the input. A subclass
-	 * that waits by its own rules leaves the `delivery` out.
+	 * that does the waiting itself leaves the `delivery` out.
 	 */
 	protected async renderStringComponentWithSerializedChildren(
 		input: ComponentRenderInput,
@@ -949,7 +948,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		return {
 			html: content as string,
-			canAttachAttributes: true,
 			integrationName: this.name,
 		};
 	}
@@ -1251,7 +1249,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.dependencyResolverService.processComponentDependencies(components, this.name);
 	}
 
-	getRouteHtmlFinalization(renderOptions: InternalIntegrationRendererRenderOptions<C>): RouteHtmlFinalization {
+	getRouteHtmlFinalization(renderOptions: DocumentRenderOptions<C>): RouteHtmlFinalization {
 		const hmrManager = this.getActiveHmrManager();
 		return buildRouteHtmlFinalization({
 			devToolbarContribution: hmrManager && ((input) => hmrManager.getDevToolbarContribution(input)),
@@ -1266,7 +1264,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	async transformRouteHtml(
 		html: string,
 		htmlContributions: HtmlDocumentContribution[] | undefined,
-		renderOptions: InternalIntegrationRendererRenderOptions<C>,
+		renderOptions: DocumentRenderOptions<C>,
 	): Promise<RouteRendererBody> {
 		const body = this.htmlTransformer.transform(html, {
 			contributions: htmlContributions,
@@ -1299,19 +1297,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			importPageFileFn: (targetFile) => this.importRouteModule(targetFile),
 		});
 		const { Page, integrationSpecificProps, module: pageModule } = resolvedPageModule;
-		const HtmlTemplate = await this.getHtmlTemplate();
-		const Layouts = resolvePageLayoutComponents(Page.config?.layouts);
+		const { partial } = routeOptions as InternalRouteRendererOptions;
+		const HtmlTemplate = partial ? undefined : await this.getHtmlTemplate();
+		const Layouts = partial ? [] : resolvePageLayoutComponents(Page.config?.layouts);
 		const Layout = resolveInnermostPageLayout(Layouts);
 		const { props, metadata } = await this.pageModuleLoaderService.resolvePageData({
 			pageModule: resolvedPageModule,
 			routeOptions,
-			skipMetadata: options?.skipMetadata,
+			skipMetadata: partial || options?.skipMetadata,
 		});
 
 		return {
 			Page,
 			pageModule,
-			HtmlTemplate: HtmlTemplate as EcoComponent<HtmlTemplateProps>,
+			HtmlTemplate: HtmlTemplate as EcoComponent<HtmlTemplateProps> | undefined,
 			Layouts,
 			Layout,
 			layoutEntries: Page.config?.layoutEntries,
@@ -1349,11 +1348,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	/**
 	 * Resolves a route's component assets.
 	 *
-	 * @remarks `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell.
+	 * @remarks
+	 * `declarationOrder` returns them in the order the asset ledger records them, for a recorded shell. The assets of
+	 * a `partial` are also its asset manifest, so a renderer adds the ones a document would get from its markup.
 	 */
 	async resolveRouteDependencies(input: {
 		components: (EcoComponent | Partial<EcoComponent>)[];
 		declarationOrder?: boolean;
+		partial?: true;
 	}): Promise<{ resolvedDependencies: ProcessedAsset[] }> {
 		return {
 			resolvedDependencies: input.declarationOrder
@@ -1378,7 +1380,33 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	async renderRouteBody(renderOptions: InternalIntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {
-		return this.render(renderOptions);
+		return renderOptions.partial ? this.renderPartialBody(renderOptions) : this.render(renderOptions);
+	}
+
+	/**
+	 * @remarks
+	 * No document hooks and no Page render error: the caller wraps a failure as a partial's.
+	 */
+	private async renderPartialBody(options: InternalIntegrationRendererRenderOptions<C>): Promise<string> {
+		const view = options.Page as EcoComponent;
+		const session = getComponentRenderContext<RouteRenderContextState>()!.renderState!.session!;
+		const assigned = await this.preloadPageSsrScripts(options);
+		session.delivery!.customElementRenderers = assigned;
+		const rendered = await this.renderComponentWithForeignChildren({
+			component: view,
+			props: options.props ?? {},
+			hydrates: Boolean(view.config?.island),
+			integrationContext: {
+				rendererCache: session.rendererCache as BaseIntegrationContext['rendererCache'],
+				componentInstanceId: view.config?.island ? `${session.delivery!.createRenderId()}_n_1` : undefined,
+			},
+		});
+		return renderCustomElementsWith(
+			assigned,
+			rendered.rootAttributes
+				? applyAttributesToRootElement(rendered.html, rendered.rootAttributes)
+				: rendered.html,
+		);
 	}
 
 	/**
@@ -1392,10 +1420,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	protected async prepareRenderOptions(
 		options: RouteRendererOptions,
 		planned?: PlannedRoutePreparation,
-	): Promise<InternalIntegrationRendererRenderOptions<C>> {
-		const renderOptions = await this.routeRenderOrchestrator.prepareRenderOptions(options, this, planned);
-		invariant(renderOptions.pagePackage !== undefined, 'Expected render preparation to produce a page package');
-		return renderOptions;
+	): Promise<PreparedRenderOptions<C>> {
+		return this.routeRenderOrchestrator.prepareRenderOptions(options, this, planned);
 	}
 
 	/**
@@ -1429,6 +1455,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			return remoteResult;
 		}
 
+		return (await this.renderPreparedRoute(options, planned, explicitView)).result;
+	}
+
+	private async renderPreparedRoute(
+		options: InternalRouteRendererOptions,
+		planned?: PlannedRoutePreparation,
+		explicitView?: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'>,
+	): Promise<{ result: RouteRenderResult; renderOptions: PreparedRenderOptions<C> }> {
 		return this.runInRenderSession(async (session) => {
 			const renderOptions = await this.prepareRenderOptions(options, planned);
 			const renderState = getComponentRenderContext<RouteRenderContextState>()?.renderState;
@@ -1444,7 +1478,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				delivery.assertNoFailedBoundaries();
 				if (!result.streamed) delivery.finish();
 				if (session.staticRenders) this.recordStaticComponentRenders(options.file, session.staticRenders);
-				return result;
+				return { result, renderOptions };
 			} catch (error) {
 				delivery.abandon(error);
 				throw error;
@@ -1463,7 +1497,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @throws When a Page whose HTML is stored is given a nonce, or the nonce is not valid.
 	 */
 	private createRouteDelivery(
-		options: RouteRendererOptions,
+		options: InternalRouteRendererOptions,
 		renderOptions: InternalIntegrationRendererRenderOptions<C>,
 		explicitView: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'> | undefined,
 	): RouteDelivery {
@@ -1536,64 +1570,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		ctx: ExplicitViewRenderContext,
 	): Promise<PartialData> {
 		await this.ensureIntegrationRuntimeActivated();
-		const session = createRenderSession(this.recordsStaticRenders());
-		const delivery = new RouteDelivery({
-			pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
-			documentId: randomUUID().slice(0, 8),
-			streams: false,
-			rejectsFailedBoundaries: false,
-			nonce: ctx.nonce,
-			clientSignal: ctx.request?.signal,
-		});
-		session.delivery = delivery;
-		const { dependencyComponents, clientPlan: plan } = this.preparePartialGraph(view);
-		const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
-		const { value } = await runWithComponentRenderContext(
-			{
-				currentIntegration: this.name,
-				wrapContent: this.integrationHooks.wrapContent,
-				renderState: { pageClientPlan: plan, session },
-			},
-			async () => {
-				const dependencies = await this.resolveDependencies(dependencyComponents, { preparedGraph: true });
-				const lazyAssets =
-					plan.lazyConfigs.length > 0 ? await this.buildPageClientBrowserAssets(plan) : undefined;
-				const componentInstanceId = view.config?.island ? `${delivery.createRenderId()}_n_1` : undefined;
-				const assigned = await this.preloadPageSsrScripts({ pageDependencyComponents: dependencyComponents });
-				delivery.customElementRenderers = assigned;
-				const rendered = await this.renderComponentWithForeignChildren({
-					component: view as EcoComponent,
-					props: (props ?? {}) as Record<string, unknown>,
-					integrationContext: {
-						rendererCache,
-						...(componentInstanceId ? { componentInstanceId } : {}),
-					},
-				});
-				delivery.assertNotAbandoned();
-				if (session.staticRenders) {
-					this.recordStaticComponentRenders(this.resolveExplicitViewFile(view, ctx), session.staticRenders);
-				}
-				const stamped =
-					rendered.canAttachAttributes && rendered.rootAttributes
-						? applyAttributesToFirstElement(rendered.html, rendered.rootAttributes)
-						: rendered.html;
-				const html = await renderCustomElementsWith(assigned, stamped);
-				const hasRuntime = plan.islandEntries.length > 0 || plan.lazyClientEntries.length > 0;
-				const browser = lazyAssets ?? (hasRuntime ? await this.buildPageClientBrowserAssets(plan) : undefined);
-				const integrationNames = [...plan.integrationNames, ...assigned.map(({ name }) => name)];
-				const globalAssets = collectPageIntegrationDependencies(this.appConfig, integrationNames, this.name);
-				return this.htmlTransformer.buildPartialData(
-					html,
-					[...globalAssets, ...dependencies, ...(browser?.processedAssets ?? [])],
-					ctx.nonce,
-				);
-			},
-		).catch((error: unknown) => {
-			delivery.abandon(error);
-			throw error;
-		});
-		delivery.finish();
-		return value;
+		const { result, renderOptions } = await this.renderPreparedRoute(
+			{ ...this.createPartialRouteOptions(view, ctx), props: (props ?? {}) as Record<string, unknown> },
+			undefined,
+			{},
+		);
+		return this.htmlTransformer.buildPartialData(
+			await this.routeRenderOrchestrator.captureHtmlRender(async () => result.body),
+			renderOptions.pagePackage.htmlAssets,
+			ctx.nonce,
+		);
 	}
 
 	/** Renders a full document, or a partial with an inert asset manifest. */
@@ -1735,7 +1721,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * so its errors still go through core's wrap.
 	 */
 	protected async renderRouteDocument(options: IntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {
-		const internalOptions = options as InternalIntegrationRendererRenderOptions<C>;
+		const internalOptions = options as DocumentRenderOptions<C>;
 		await this.beforeRender(options);
 		const documentShellProps = this.integrationHooks.documentShellProps?.(options);
 		return await this.renderPageWithDocumentShell({
@@ -2183,7 +2169,8 @@ function withOwnTrigger(component: EcoComponent): EcoComponent {
  * stored takes no part of a query. A fragment has no route of its own: the
  * browser can add the same one several times, so it gets a random id instead.
  */
-function createDocumentId(pageName: string, options: RouteRendererOptions, isExplicitView: boolean): string {
+function createDocumentId(pageName: string, options: InternalRouteRendererOptions, isExplicitView: boolean): string {
+	if (options.partial) return randomUUID().slice(0, 8);
 	const url = options.request && new URL(options.request.url);
 	const pathname = isExplicitView && url ? url.pathname : '';
 	return contentHash(JSON.stringify([pageName, options.params ?? {}, pathname, url?.search ?? '']), 8);

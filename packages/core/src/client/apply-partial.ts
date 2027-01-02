@@ -1,7 +1,10 @@
 import {
+	GLOBAL_INJECTOR_MAP_TYPE,
 	PARTIAL_ASSETS_ATTRIBUTE,
 	PARTIAL_DEPENDENCIES_ATTRIBUTE,
 	PARTIAL_HYDRATION_ATTRIBUTE,
+	PARTIAL_MAP_ATTRIBUTE,
+	PARTIAL_MAP_EVENT,
 	type PartialAssets,
 	type PartialData,
 } from '../types/partial.ts';
@@ -13,6 +16,20 @@ import { loadDocumentScripts } from './navigation-scripts/global-scripts.ts';
 import { readPolicyNonces } from '../utils/csp-nonce.ts';
 
 export type ApplyPartialOptions = { swap?: 'inner' | 'outer' | 'append' | 'prepend' };
+
+/** Why {@link applyPartial} rejects a response without a 2xx status, so the caller can decide what to show. */
+export class PartialResponseError extends Error {
+	override name = 'PartialResponseError';
+	readonly status: number;
+	/** The parsed body of an HTML response, such as an error fragment; `undefined` for any other content type. */
+	readonly fragment: DocumentFragment | undefined;
+
+	constructor(status: number, fragment: DocumentFragment | undefined) {
+		super(`[ecopages] Partial request failed with status ${status}.`);
+		this.status = status;
+		this.fragment = fragment;
+	}
+}
 
 const pendingStylesheets = new WeakMap<HTMLLinkElement, Promise<void>>();
 const pendingSwaps = new WeakMap<Element, Promise<void>>();
@@ -117,12 +134,24 @@ function partialPolicy(input: Response | PartialData | string) {
 	return { accepts, prepare };
 }
 
+function parseFragment(html: string): DocumentFragment {
+	const template = document.createElement('template');
+	if (typeof template.setHTMLUnsafe === 'function') template.setHTMLUnsafe(html);
+	else template.innerHTML = html;
+	return template.content;
+}
+
+async function responseError(response: Response, type: string | undefined): Promise<PartialResponseError> {
+	const fragment = type === 'text/html' ? parseFragment(await response.text()) : undefined;
+	return new PartialResponseError(response.status, fragment);
+}
+
 async function unpack(input: Response | PartialData | string) {
 	if (typeof input === 'string') return readPartial(input, document.baseURI);
 	if (!(input instanceof Response)) return readPartial(input.html, document.baseURI, readAssets(input.assets));
-	if (!input.ok) throw new Error(`[ecopages] Partial request failed with status ${input.status}.`);
-	const base = input.url || document.baseURI;
 	const type = input.headers.get('content-type')?.split(';', 1)[0]?.trim();
+	if (!input.ok) throw await responseError(input, type);
+	const base = input.url || document.baseURI;
 	if (type === 'application/json' || type?.endsWith('+json')) {
 		const data: unknown = await input.json();
 		if (
@@ -181,6 +210,18 @@ function installInlineStyles(styles: HTMLStyleElement[]): void {
 	}
 }
 
+/** Keeps the fragment's lazy-trigger map in the head and has the injector read it. */
+function installTriggerMaps(scripts: HTMLScriptElement[]): void {
+	const installed = [...document.querySelectorAll(`script[type="${GLOBAL_INJECTOR_MAP_TYPE}"]`)];
+	for (const map of scripts) {
+		if (map.type !== GLOBAL_INJECTOR_MAP_TYPE) continue;
+		if (installed.some((other) => other.textContent === map.textContent)) continue;
+		map.setAttribute(PARTIAL_MAP_ATTRIBUTE, '');
+		document.head.append(map);
+		document.dispatchEvent(new Event(PARTIAL_MAP_EVENT));
+	}
+}
+
 /** Activates the inline classic scripts that supplied state to the server-rendered roots. */
 function activateInlineScripts(roots: Element[], policy: ReturnType<typeof partialPolicy>): void {
 	for (const root of roots) {
@@ -218,11 +259,9 @@ async function apply(
 	if (!(await loadDocumentScripts(permittedScripts, policy.prepare)))
 		throw new Error('[ecopages] Failed to load a partial script.');
 	if (!target.isConnected) throw new Error('[ecopages] The partial swap target left the document.');
+	installTriggerMaps(permittedScripts);
 
-	const template = document.createElement('template');
-	if (typeof template.setHTMLUnsafe === 'function') template.setHTMLUnsafe(html);
-	else template.innerHTML = html;
-	const fragment = template.content;
+	const fragment = parseFragment(html);
 	const roots = [...fragment.children];
 	const resume = deferAutomaticIslandMounts();
 	try {
@@ -254,7 +293,8 @@ async function apply(
  *
  * @remarks
  * Accepts the HTML or JSON response of an Ecopages Endpoint, its body as a string, or the `PartialData` returned by
- * `ctx.renderPartialData()`. The default swap replaces the target's children.
+ * `ctx.renderPartialData()`. The default swap replaces the target's children. A `Response` without a 2xx status rejects
+ * with a {@link PartialResponseError} and leaves the target as it was.
  */
 export function applyPartial(
 	target: Element,

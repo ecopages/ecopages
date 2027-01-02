@@ -4,6 +4,7 @@ import {
 	getComponentRenderContext,
 	type LateFrame,
 	type RenderDelivery,
+	waitForContent,
 } from '@ecopages/core/integration';
 import {
 	abortSuspenseRequest,
@@ -82,14 +83,17 @@ export class KitaSuspenseScope {
 	 * Runs the render that creates the boundaries. A throw releases the request.
 	 *
 	 * @remarks
-	 * In a document that streams, the render also ends with the signal. A finished render waits for its content
-	 * until the client leaves, without a time limit. Content that is still running after a throw, outside every
-	 * boundary, can create one in a released request. Kita gives it a new state with no error listener, as
-	 * `renderToStream` does, so its rejection is unhandled.
+	 * Content outside every boundary is waited for as {@link waitForContent} does. Content that is still running after
+	 * a throw, outside every boundary, can create one in a released request. Kita gives it a new state with no error
+	 * listener, as `renderToStream` does, so its rejection is unhandled.
 	 */
 	async render<T>(content: () => T | Promise<T>): Promise<T> {
 		try {
-			const result = await this.untilAbort(runWithAutoSuspense(this.data.rid, content));
+			const rendering = runWithAutoSuspense(this.data.rid, content);
+			const result = await waitForContent(rendering, this.delivery).catch((error: unknown) => {
+				this.abandon(rendering);
+				throw error;
+			});
 			this.keepForQueuedChildren();
 			this.data.pendingRoot = false;
 			if (this.data.running === 0) {
@@ -106,36 +110,7 @@ export class KitaSuspenseScope {
 	}
 
 	/**
-	 * Waits for content outside every boundary, no longer than the signal of a document that streams allows, or than
-	 * the client of a finished one stays.
-	 *
-	 * @remarks
-	 * A render that starts after the abort, such as the Html template around a Page that used up the time, still returns
-	 * what needs no waiting, so the abort comes after the pending microtasks.
-	 *
-	 * @throws The reason of the abort.
-	 */
-	private async untilAbort<T>(rendering: T | Promise<T>): Promise<T> {
-		const signal = this.delivery?.streams ? this.delivery.signal : this.delivery?.clientSignal;
-		if (!signal) return rendering;
-
-		const aborted = Promise.withResolvers<never>();
-		const abort = () => {
-			this.abandon(rendering);
-			aborted.reject(signal.reason);
-		};
-		const immediate = signal.aborted ? setImmediate(abort) : undefined;
-		signal.addEventListener('abort', abort, { once: true });
-		try {
-			return await Promise.race([rendering, aborted.promise]);
-		} finally {
-			clearImmediate(immediate);
-			signal.removeEventListener('abort', abort);
-		}
-	}
-
-	/**
-	 * Stops reading the request while its content still runs, outside every boundary.
+	 * Stops reading the request of a render that failed, whose content outside every boundary can still be running.
 	 *
 	 * @remarks
 	 * The state stays registered with its root pending until the content settles, so a boundary created until then finds

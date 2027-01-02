@@ -366,14 +366,17 @@ function assertServerStylesheetsDelivered(appConfig: EcoPagesAppConfig, delivere
  * Every script the plans declare and every HTML module script share one module graph. Each entry's output is
  * recorded in `AppRuntime.processedAssets` along with every emitted file and their shared build identity.
  * HTML module-script URLs go to the HTML Page state.
+ *
+ * @param htmlFiles - The HTML files the build's server modules hold; the shell and the Pages are added to them.
  */
 export async function buildAppBrowserClient(
 	appConfig: EcoPagesAppConfig,
 	plans: readonly GroupedGraphBuildPlan[],
+	htmlFiles: readonly string[],
 ): Promise<void> {
 	const entries = new BuildEntries(appConfig);
 	for (const plan of plans) addPlanEntries(plan, entries);
-	const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
+	const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig, htmlFiles);
 	const htmlEntryNames = new Map<string, string>();
 	for (const script of htmlInputs.scripts) {
 		if (fileSystem.exists(script)) htmlEntryNames.set(script, entries.addHtmlScript(script).entryName);
@@ -394,5 +397,5 @@ export async function buildAppBrowserClient(
 			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
 	for (const integration of appConfig.integrations) await integration.browserBuilt(build.outputPaths);
-	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
+	setPrebuiltHtmlPageModuleScriptUrls(appConfig, htmlInputs, build.htmlScriptUrls);
 }

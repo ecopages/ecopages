@@ -7,9 +7,12 @@ on:
         branches:
             - next
             - main
+    # Nightly end-to-end run of `next`, with the page audit of every template.
+    schedule:
+        - cron: '30 2 * * *'
 
 concurrency:
-    group: ci-${{ github.workflow }}-${{ github.ref }}
+    group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' }}
     cancel-in-progress: true
 
 jobs:
@@ -113,7 +116,11 @@ jobs:
               run: pnpm exec playwright install-deps chromium
 
             - name: Vitest projects
-              run: pnpm run test:vitest
+              run: >-
+                  pnpm run test:vitest
+                  --reporter=default
+                  --reporter=github-actions
+                  --reporter=./scripts/vitest-file-durations-reporter.ts
 
             - name: Build every template
               run: pnpm run smoke:templates
@@ -279,6 +286,7 @@ jobs:
                   " || { cat server.log; exit 1; }
 
     e2e-shard:
+        needs: changes
         strategy:
             fail-fast: false
             matrix:
@@ -289,6 +297,8 @@ jobs:
         steps:
             - name: Checkout Repo
               uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
 
             - name: Setup pnpm
               uses: pnpm/action-setup@v6
@@ -340,8 +350,13 @@ jobs:
             - name: E2E shard
               run: pnpm test:e2e --shard=${{ matrix.shard }}/4
               env:
+                  # Playwright cuts the projects, in config order, into shards of equal test counts. These weights give a
+                  # shard of slow tests fewer of them. Tune them when the shard times drift apart. Playwright reads this
+                  # variable but does not document it: after an upgrade, check the shards are still weighted.
+                  PWTEST_SHARD_WEIGHTS: '21:27:31:21'
                   ECOPAGES_LOGGER_DEBUG: false
                   ECOPAGES_E2E_TIMING: true
+                  ECOPAGES_E2E_PAGE_AUDIT: ${{ needs.changes.outputs.page-audit }}
 
             - name: Upload Playwright traces
               if: always()
@@ -363,17 +378,40 @@ jobs:
               if: needs.e2e-shard.result != 'success'
               run: exit 1
 
-    docs-changes:
+    changes:
         runs-on: ubuntu-latest
         permissions:
             contents: read
         outputs:
             docs: ${{ steps.filter.outputs.docs }}
+            page-audit: ${{ steps.page-audit.outputs.page-audit }}
         steps:
             - name: Checkout Repo
               uses: actions/checkout@v6
               with:
                   fetch-depth: 0
+                  ref: ${{ github.event_name == 'schedule' && 'next' || '' }}
+
+            - name: Setup Node
+              uses: actions/setup-node@v6
+              with:
+                  node-version: '24.22'
+
+            - name: Decide on the template page audit
+              id: page-audit
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+                  HEAD_SHA: ${{ github.sha }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+              shell: bash
+              run: |
+                  if [ "$EVENT_NAME" = workflow_dispatch ] || [ "$EVENT_NAME" = schedule ] || [ "$TARGET_BRANCH" = main ]; then
+                      echo "page-audit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      audit="$(node scripts/page-audit-cli.ts "$BASE_SHA" "$HEAD_SHA")"
+                      echo "page-audit=$audit" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Detect docs inputs
               id: filter
@@ -395,8 +433,8 @@ jobs:
                   fi
 
     docs:
-        needs: docs-changes
-        if: needs.docs-changes.outputs.docs == 'true'
+        needs: changes
+        if: needs.changes.outputs.docs == 'true'
         runs-on: ubuntu-latest
         permissions:
             contents: read

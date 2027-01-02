@@ -10,6 +10,7 @@ import { DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
+import { useEmptyServerModules } from '../../../__fixtures__/runtime/empty-server-modules.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { DEV_CHANGE_META } from '../../../client/navigation-attributes.ts';
@@ -574,7 +575,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 		const ledger = app.appConfig.appRuntime!.processedAssets;
 		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
 		await prebuildProductionPageBrowserGraphs(
-			app.appConfig,
+			useEmptyServerModules(app.appConfig),
 			['dynamic', '404', 'broken'].map((file) => ({
 				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
 			})),
@@ -1301,14 +1302,18 @@ describe('ServerRequestPipeline endpoint files', () => {
 			assert.deepEqual(await response.json(), { error: 'No report', status: 404 });
 		});
 
-		test('answers a failed partial with a plain 500, no document', async () => {
+		test('answers a failed partial with a 500 error fragment, no document', async () => {
+			vi.stubEnv('NODE_ENV', 'production');
 			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 			const app = await createApp(new Error(secret));
 
 			const response = await app.fetch('/part');
+			const body = await response.text();
 
 			assert.equal(response.status, 500);
-			assert.equal(await response.text(), 'Internal Server Error');
+			assert.match(response.headers.get('Content-Type') ?? '', /^text\/html/u);
+			expect(body).toContain('role="alert"');
+			expect(body).not.toMatch(/<html|SECRET/);
 		});
 	});
 

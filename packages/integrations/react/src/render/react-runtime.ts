@@ -6,8 +6,7 @@
  * Falls back to the integration's React when the app package cannot resolve them.
  */
 
-import { shouldLogPageFailure } from '@ecopages/core/integration';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { followRenderSignal, shouldLogPageFailure, type RenderDelivery } from '@ecopages/core/integration';
 import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
 import { text } from 'node:stream/consumers';
@@ -21,13 +20,9 @@ import { getThrownError } from './thrown-errors.ts';
 const appLogger = new Logger('[ReactSSR]');
 
 export type RenderReactHtmlOptions = {
-	/** Milliseconds to wait for Suspense when no route render budget is active. */
-	timeoutMs: number;
-	/** Ends the waiting instead of the budget and `timeoutMs`. Its owner reports when it aborts. */
-	signal?: AbortSignal;
-	/** Ends the waiting too, and fails the render with its reason, when the client leaves. */
-	clientSignal?: AbortSignal;
-	/** Identity of the tree being rendered, used in timeout messages. */
+	/** Ends the waiting ({@link followRenderSignal}). Missing outside a route render, which has no time limit. */
+	delivery?: Pick<RenderDelivery, 'signal' | 'clientSignal'>;
+	/** Identity of the tree being rendered, used in messages. */
 	label: string;
 	/** The CSP nonce for the form replay script. */
 	nonce?: string;
@@ -36,40 +31,14 @@ export type RenderReactHtmlOptions = {
 	 * same prefix.
 	 */
 	identifierPrefix?: string;
+	/**
+	 * Receives the error of each boundary that shows its fallback. Missing when there is no delivery to report to, and
+	 * the render logs them itself.
+	 *
+	 * @param isLogged - Whether a server component threw it, whose own render logged it.
+	 */
+	onError?: (error: unknown, isLogged: boolean) => void;
 };
-
-/**
- * One deadline shared by every React tree rendered for a route.
- *
- * @remarks
- * `warned` keeps the timeout warning to one per budget when several trees run past the deadline.
- */
-type RenderBudget = {
-	deadline: number;
-	timeoutMs: number;
-	label: string;
-	warned: boolean;
-};
-
-const renderBudgetStorage = new AsyncLocalStorage<RenderBudget>();
-
-/**
- * Runs `render` with one Suspense deadline shared by every {@link renderReactHtml} call inside it.
- *
- * @remarks
- * A route render makes several sequential React renders (the Page tree, queued children, each
- * component). Without a shared deadline each would wait the full limit, so a route could wait a
- * multiple of it.
- */
-export function runWithRenderBudget<T>(
-	options: Pick<RenderReactHtmlOptions, 'timeoutMs' | 'label'>,
-	render: () => Promise<T>,
-): Promise<T> {
-	return renderBudgetStorage.run(
-		{ deadline: Date.now() + options.timeoutMs, timeoutMs: options.timeoutMs, label: options.label, warned: false },
-		render,
-	);
-}
 
 export type ReactRuntimeModules = {
 	react: ReactRuntime;
@@ -147,25 +116,23 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  * Renders a React tree to complete HTML, waiting for every Suspense boundary to resolve.
  *
  * @remarks
- * - An error inside a Suspense boundary serves that boundary's fallback for the browser to retry, and is logged with
- *   `console.error` when the render ends. An AbortError is ignored only after this render's timeout has fired, so an
- *   aborted fetch still logs. Abort from the render timeout is the warning below, not a logged error.
+ * - An error inside a Suspense boundary serves that boundary's fallback, and goes to `onError` when the render ends.
+ *   Without `onError` it is logged with `console.error`, unless a server component threw it, whose own render logged
+ *   it. An AbortError is a failure like any other until this render's timeout has fired.
+ * - Boundaries that the abort left unfinished go to `onError` as one failure, the reason of the abort.
  * - A redirect or a 404 thrown inside a boundary, also by a server component, answers nothing: a boundary is for what
- *   the Page can do without. It gives a warning in place of the error, as core does for a streamed Page.
+ *   the Page can do without. Without `onError` it gives a warning in place of the error.
  * - An error outside every boundary rejects the render as it was thrown, also by a server component, and its log is the
- *   caller's. What else was thrown is logged then only when it is a failure, and no redirect or 404.
- * - An error of a server component is not logged here, since its own render did.
+ *   caller's. What else was thrown is reported then only when it is a failure, and no redirect or 404.
  * - An unbounded `progressiveChunkSize` keeps resolved boundaries inline. With the default,
  *   React moves a large boundary after its fallback and reveals it with an inline script.
  *   React still moves a boundary with an eager image inside a `ViewTransition` and, in 19.2 only, one with a
  *   `precedence` stylesheet; that HTML fails the render.
  * - React prefixes an `<html>` root with a doctype; the document shell writes its own, so
  *   the prefix is dropped.
- * - Waiting is bounded by `signal` when it is given, else by the active {@link runWithRenderBudget}
- *   deadline, or by `timeoutMs` from now outside one. Past the deadline the tree still renders what needs no waiting. When the
- *   signal fires, unfinished boundaries stay in their fallback and the rest of the tree is served,
- *   the same outcome as a boundary that throws.
- * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing,
+ * - Waiting ends with the signal of {@link followRenderSignal}. When it aborts, unfinished boundaries stay in their
+ *   fallback and the rest of the tree is served, the same outcome as a boundary that throws.
+ * - When the client leaves, nobody waits for the HTML, so the render fails with its reason and logs nothing,
  *   also when it waited for nothing.
  * - A component reads the signal that ends the waiting with `getRenderSignal`, so work it started stops with the
  *   render. In the second render below it has aborted already, so nothing starts again.
@@ -186,18 +153,11 @@ export async function renderReactHtml(
 	element: ReactNode,
 	options: RenderReactHtmlOptions,
 ): Promise<string> {
-	const budget = renderBudgetStorage.getStore() ?? {
-		deadline: Date.now() + options.timeoutMs,
-		timeoutMs: options.timeoutMs,
-		label: options.label,
-		warned: false,
-	};
-	const { clientSignal } = options;
-	const { signal, stop } = options.signal
-		? { signal: options.signal, stop: () => {} }
-		: startWaiting(budget.deadline, clientSignal);
+	const { clientSignal } = options.delivery ?? {};
+	const { signal, stop } = followRenderSignal(options.delivery);
 	let stopListening = () => {};
-	const failures: unknown[] = [];
+	const failures: BoundaryFailure[] = [];
+	let leftUnfinished = false;
 
 	try {
 		const { prelude } = await runWithRenderSignal(signal, () => {
@@ -209,10 +169,11 @@ export async function renderReactHtml(
 				signal: rendering.signal,
 				onError(error) {
 					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
+						leftUnfinished = true;
 						return;
 					}
 					const thrown = getThrownError(signal, error);
-					if (thrown === error || !shouldLogPageFailure(thrown)) failures.push(thrown);
+					failures.push({ error: thrown, isLogged: thrown !== error && shouldLogPageFailure(thrown) });
 				},
 			});
 		});
@@ -224,37 +185,39 @@ export async function renderReactHtml(
 		const html =
 			timedOut && prerendered === ''
 				? runWithRenderSignal(signal, () =>
-						renderFallbackHtml(
-							runtime,
-							element,
-							options.label,
-							options.signal
-								? 'time limit of the streamed Page'
-								: `${budget.timeoutMs}ms render time limit`,
-							options.identifierPrefix,
-						),
+						renderFallbackHtml(runtime, element, options.label, signal.reason, options.identifierPrefix),
 					)
 				: prerendered;
-		if (timedOut && !options.signal && !budget.warned) {
-			budget.warned = true;
-			appLogger.warn(
-				`React server rendering of ${budget.label} stopped after ${budget.timeoutMs}ms: a Suspense boundary did not settle in time.`,
-			);
-		}
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
-		logErrors(failures.filter(shouldLogPageFailure));
-		if (!failures.every(shouldLogPageFailure)) warnUnansweredThrow(budget.label);
+		reportFailures(failures, options);
+		if (leftUnfinished) options.onError?.(signal.reason, false);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} catch (error) {
 		const thrown = getThrownError(signal, error);
-		logErrors(failures.filter((failure) => failure !== thrown && shouldLogPageFailure(failure)));
+		reportFailures(
+			failures.filter((failure) => failure.error !== thrown && shouldLogPageFailure(failure.error)),
+			options,
+		);
 		throw thrown;
 	} finally {
 		stop();
 		stopListening();
 	}
+}
+
+type BoundaryFailure = { error: unknown; isLogged: boolean };
+
+function reportFailures(failures: readonly BoundaryFailure[], { onError, label }: RenderReactHtmlOptions): void {
+	if (onError) {
+		for (const { error, isLogged } of failures) onError(error, isLogged);
+		return;
+	}
+	for (const { error, isLogged } of failures) {
+		if (!isLogged && shouldLogPageFailure(error)) console.error(error);
+	}
+	if (!failures.every(({ error }) => shouldLogPageFailure(error))) warnUnansweredThrow(label);
 }
 
 /** Names no redirect target, whose query can hold a token. */
@@ -264,39 +227,19 @@ function warnUnansweredThrow(label: string): void {
 	);
 }
 
-const logErrors = (errors: readonly unknown[]): void => {
-	for (const error of errors) console.error(error);
-};
-
-/** A signal that aborts at `deadline`, or with the reason of `clientSignal`, until `stop` is called. */
-function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: AbortSignal; stop: () => void } {
-	const controller = new AbortController();
-	const leave = () => controller.abort(clientSignal?.reason);
-	const timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()));
-	if (clientSignal?.aborted) leave();
-	else clientSignal?.addEventListener('abort', leave, { once: true });
-	return {
-		signal: controller.signal,
-		stop() {
-			clearTimeout(timer);
-			clientSignal?.removeEventListener('abort', leave);
-		},
-	};
-}
-
 function renderFallbackHtml(
 	runtime: ReactRuntimeModules,
 	element: ReactNode,
 	label: string,
-	limit: string,
+	reason: unknown,
 	identifierPrefix: string | undefined,
 ): string {
 	try {
 		return runtime.reactDomServer.renderToString(element, { identifierPrefix });
 	} catch (error) {
 		throw new ReactRenderError(
-			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,
-			{ cause: error },
+			`React server rendering of ${label} produced no HTML: its shell did not finish before the render ended. Rendering it for its fallback failed with: ${String(error)}`,
+			{ cause: reason },
 		);
 	}
 }

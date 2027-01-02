@@ -24,7 +24,6 @@ class TestRenderer extends IntegrationRenderer<EcoPagesElement> {
 	override async renderComponent() {
 		return {
 			html: '<div>test</div>',
-			canAttachAttributes: true,
 			integrationName: this.name,
 		};
 	}

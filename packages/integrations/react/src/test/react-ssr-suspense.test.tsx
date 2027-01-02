@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
@@ -27,7 +28,7 @@ import {
 } from 'react';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
-import { renderReactHtml, resolveReactRuntimeModules, runWithRenderBudget } from '../render/react-runtime.ts';
+import { renderReactHtml, resolveReactRuntimeModules } from '../render/react-runtime.ts';
 
 class TestReactRenderer extends ReactRenderer {
 	protected override async getHtmlTemplate() {
@@ -50,6 +51,9 @@ const FALLBACK = renderToStaticMarkup(SUSPENSE_FALLBACK);
 function Suspended({ children }: { children?: ReactNode }) {
 	return <Suspense fallback={SUSPENSE_FALLBACK}>{children}</Suspense>;
 }
+
+/** The delivery of a render whose time limit passes after `ms`. */
+const limitedTo = (ms: number) => ({ signal: AbortSignal.timeout(ms) });
 
 /**
  * Narrows what `eco.page()`, `eco.layout()` and `eco.component()` return to the renderer's input type in one place.
@@ -331,7 +335,6 @@ describe('React server rendering waits for Suspense', () => {
 	it('renders suspended React children of a foreign component before the foreign component wraps them', async () => {
 		const renderer = await createRenderer(async (input) => ({
 			html: `<div data-host>${String(input.children ?? '')}</div>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}));
 		const LazyChild = lazyAfterTick(() => () => <p>lazy child of a foreign host</p>);
@@ -389,7 +392,6 @@ describe('React server rendering waits for Suspense', () => {
 	it('keeps foreign children of concurrent renders apart when they share a lazy component', async () => {
 		const renderer = await createRenderer(async (input) => ({
 			html: `<em>${String(input.props.label)}</em>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}));
 		const SharedLazy = lazyAfterTick(() => ({ label }: { label: string }) => <ForeignWidget label={label} />);
@@ -557,71 +559,6 @@ describe('React server rendering waits for Suspense', () => {
 		expect(html).not.toContain(FALLBACK);
 	});
 
-	it('serves the fallback when a lazy import never settles', async () => {
-		const NeverContent = lazyNever();
-		const pageFile = path.join(testDir, 'pages/index.tsx');
-		const Page = eco.page<Record<string, unknown>, JSX.Element>({
-			integration: 'react',
-			identity: { id: 'index', file: pageFile, integration: 'react' },
-			render: () => (
-				<main>
-					<p>rest of the page</p>
-					<Suspended>
-						<NeverContent />
-					</Suspended>
-				</main>
-			),
-		});
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-		const started = Date.now();
-
-		try {
-			const html = await renderPage(await createRenderer(undefined, { renderTimeoutMs: 50 }), Page);
-			const elapsed = Date.now() - started;
-
-			expect(elapsed).toBeGreaterThanOrEqual(50);
-			expect(elapsed).toBeLessThan(2_000);
-			expect(html).toContain('<p>rest of the page</p>');
-			expect(html).toContain(FALLBACK);
-			expect(html).not.toContain('never');
-			expect(html).not.toContain('<script');
-			expect(warn.mock.calls.flat().join(' ')).toContain(pageFile);
-			expect(warn.mock.calls.flat().join(' ')).toMatch(/did not settle in time/);
-			expect(error).not.toHaveBeenCalled();
-		} finally {
-			warn.mockRestore();
-			error.mockRestore();
-		}
-	});
-
-	it('fails the render when the shell does not finish within the render time limit', async () => {
-		const NeverContent = lazyNever();
-		const pageFile = path.join(testDir, 'pages/index.tsx');
-		const Page = eco.page<Record<string, unknown>, JSX.Element>({
-			integration: 'react',
-			identity: { id: 'index', file: pageFile, integration: 'react' },
-			render: () => (
-				<main>
-					<NeverContent />
-				</main>
-			),
-		});
-		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-		try {
-			const render = renderPage(await createRenderer(undefined, { renderTimeoutMs: 50 }), Page);
-
-			await expect(render).rejects.toHaveProperty('cause.name', 'ReactRenderError');
-			await expect(render).rejects.toHaveProperty(
-				'cause.message',
-				`React server rendering of ${pageFile} produced no HTML: its shell did not finish within the 50ms render time limit.`,
-			);
-		} finally {
-			error.mockRestore();
-		}
-	});
-
 	it('keeps the Island Host attributes of an island whose boundary timed out', async () => {
 		const NeverContent = lazyNever();
 		const Island = eco.component<Record<string, never>, JSX.Element>({
@@ -635,73 +572,134 @@ describe('React server rendering waits for Suspense', () => {
 				</section>
 			),
 		});
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const renderer = await createRenderer();
+		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(undefined);
+		const delivery = { renderId: 'eco-1', streams: false, onError: vi.fn(), ...limitedTo(50) };
+		const input = {
+			component: asEcoComponent(Island),
+			props: {},
+			integrationContext: { componentInstanceId: 'island-timed-out' },
+			delivery,
+		};
 
-		try {
-			const renderer = await createRenderer(undefined, { renderTimeoutMs: 50 });
-			const { value: result } = await runWithComponentRenderContext({ currentIntegration: 'kitajs' }, async () =>
-				renderer.renderComponent({
-					component: asEcoComponent(Island),
-					props: {},
-					integrationContext: { componentInstanceId: 'island-timed-out' },
-				}),
-			);
+		const { value: result } = await runWithComponentRenderContext({ currentIntegration: 'kitajs' }, async () =>
+			renderer.renderComponent(input),
+		);
 
-			expect(result.html).toContain(FALLBACK);
-			expect(result.html).not.toContain('<script');
-			expect(result.canAttachAttributes).toBe(true);
-			expect(result.rootAttributes).toBeDefined();
-		} finally {
-			warn.mockRestore();
-		}
+		expect(result.html).toContain(FALLBACK);
+		expect(result.html).not.toContain('<script');
+		expect(result.rootAttributes).toBeDefined();
+		expect(delivery.onError).toHaveBeenCalledExactlyOnceWith(delivery.signal.reason, {
+			retriesInBrowser: false,
+			isLogged: false,
+		});
 	});
 
-	it('waits 10 seconds by default', async () => {
-		const Page = eco.page<Record<string, unknown>, JSX.Element>({
+	it.each([
+		['hydrates', true, '/island.js', true],
+		['hydrates by its trigger', { 'on:idle': true }, '/island.js', true],
+		['stays server HTML', undefined, undefined, false],
+	] as const)('reports a failed boundary of an Island Host that %s', async (_name, island, moduleUrl, retries) => {
+		const failure = new Error('boom');
+		const LazyContent = lazyAfterTick(() => failure);
+		const Island = eco.component<Record<string, never>, JSX.Element>({
 			integration: 'react',
-			render: () => <main>ready</main>,
+			identity: { id: 'failing-island', file: 'components/failing-island.tsx', integration: 'react' },
+			island,
+			render: () => (
+				<section>
+					<Suspended>
+						<LazyContent />
+					</Suspended>
+				</section>
+			),
 		});
-		const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+		const renderer = await createRenderer();
+		vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue(moduleUrl);
+		const onError = vi.fn();
 
-		try {
-			await renderPage(await createRenderer(), Page);
-			const delays = setTimeoutSpy.mock.calls.map(([, delay]) => delay ?? 0);
+		await runWithComponentRenderContext({ currentIntegration: 'kitajs' }, async () =>
+			renderer.renderComponent({
+				component: asEcoComponent(Island),
+				props: {},
+				integrationContext: { componentInstanceId: 'island-failing' },
+				hydrates: true,
+				delivery: { renderId: 'eco-1', streams: false, onError, ...limitedTo(60_000) },
+			}),
+		);
 
-			expect(delays.some((delay) => delay > 9_000 && delay <= 10_000)).toBe(true);
-		} finally {
-			setTimeoutSpy.mockRestore();
-		}
+		expect(onError).toHaveBeenCalledExactlyOnceWith(failure, { retriesInBrowser: retries, isLogged: false });
+	});
+
+	it('reports a boundary that failed before the ones the time limit left unfinished', async () => {
+		const failure = new Error('boom');
+		const LazyFailing = lazyAfterTick(() => failure);
+		const NeverContent = lazyNever();
+		const delivery = limitedTo(50);
+		const onError = vi.fn();
+
+		await renderReactHtml(
+			resolveReactRuntimeModules(undefined),
+			<main>
+				<Suspended>
+					<LazyFailing />
+				</Suspended>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+			</main>,
+			{ delivery, label: 'two boundaries', onError },
+		);
+
+		expect(onError.mock.calls).toEqual([
+			[failure, false],
+			[delivery.signal.reason, false],
+		]);
+	});
+
+	it('reports a timed-out boundary at the root of a tree once', async () => {
+		const runtime = resolveReactRuntimeModules(undefined);
+		const NeverContent = lazyNever();
+		const delivery = limitedTo(50);
+		const onError = vi.fn();
+
+		await renderReactHtml(
+			runtime,
+			<>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+				<Suspended>
+					<NeverContent />
+				</Suspended>
+			</>,
+			{ delivery, label: 'root boundaries', onError },
+		);
+
+		expect(onError).toHaveBeenCalledExactlyOnceWith(delivery.signal.reason, false);
 	});
 
 	it('serves the fallback of a timed-out boundary at the root of a tree', async () => {
 		const runtime = resolveReactRuntimeModules(undefined);
 		const NeverContent = lazyNever();
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-		try {
-			const html = await renderReactHtml(
-				runtime,
-				<Suspended>
-					<NeverContent />
-				</Suspended>,
-				{ timeoutMs: 50, label: 'root boundary' },
-			);
+		const html = await renderReactHtml(
+			runtime,
+			<Suspended>
+				<NeverContent />
+			</Suspended>,
+			{ delivery: limitedTo(50), label: 'root boundary' },
+		);
 
-			expect(html).toContain(FALLBACK);
-			expect(html).toContain('<!--$!-->');
-			expect(html).not.toContain('<script');
-		} finally {
-			warn.mockRestore();
-		}
+		expect(html).toContain(FALLBACK);
+		expect(html).toContain('<!--$!-->');
+		expect(html).not.toContain('<script');
 	});
 
 	it.each([undefined, 'eco-1a2b3c4d-1'])(
 		'writes no script of its own for a document that shows a fallback, with the id prefix %s',
 		async (identifierPrefix) => {
 			const NeverContent = lazyNever();
-			const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-			onTestFinished(() => warn.mockRestore());
-
 			const html = await renderReactHtml(
 				resolveReactRuntimeModules(undefined),
 				<html>
@@ -711,7 +709,7 @@ describe('React server rendering waits for Suspense', () => {
 						</Suspended>
 					</body>
 				</html>,
-				{ timeoutMs: 50, label: 'document', identifierPrefix },
+				{ delivery: limitedTo(50), label: 'document', identifierPrefix },
 			);
 
 			expect(html).toContain(FALLBACK);
@@ -728,54 +726,20 @@ describe('React server rendering waits for Suspense', () => {
 			log.mockImplementation(() => undefined),
 		);
 		const client = new AbortController();
-		const removed = vi.spyOn(client.signal, 'removeEventListener');
 		const reason = new Error('left');
 
 		try {
 			const rendered = renderReactHtml(resolveReactRuntimeModules(undefined), tree(<NeverContent />), {
-				timeoutMs: 60_000,
-				clientSignal: client.signal,
+				delivery: { ...limitedTo(60_000), clientSignal: client.signal },
 				label: 'left tree',
 			});
 			setTimeout(() => client.abort(reason), 5);
 
 			await expect(rendered).rejects.toBe(reason);
 			for (const log of logs) expect(log).not.toHaveBeenCalled();
-			expect(removed).toHaveBeenCalled();
+			expect(getEventListeners(client.signal, 'abort')).toHaveLength(0);
 		} finally {
 			for (const log of logs) log.mockRestore();
-		}
-	});
-
-	it('shares one deadline and one warning across the React renders of one route', async () => {
-		const runtime = resolveReactRuntimeModules(undefined);
-		const NeverContent = lazyNever();
-		const tree = (label: string) => (
-			<div>
-				<p>{label}</p>
-				<Suspended>
-					<NeverContent />
-				</Suspended>
-			</div>
-		);
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-		const started = Date.now();
-
-		try {
-			const [first, second] = await runWithRenderBudget({ timeoutMs: 200, label: 'the route' }, async () => [
-				await renderReactHtml(runtime, tree('first tree'), { timeoutMs: 200, label: 'first' }),
-				await renderReactHtml(runtime, tree('second tree'), { timeoutMs: 200, label: 'second' }),
-			]);
-			const elapsed = Date.now() - started;
-
-			expect(elapsed).toBeLessThan(400);
-			expect(first).toContain('<p>first tree</p>');
-			expect(second).toContain('<p>second tree</p>');
-			expect(second).toContain(FALLBACK);
-			expect(warn).toHaveBeenCalledTimes(1);
-			expect(warn.mock.calls.flat().join(' ')).toContain('the route');
-		} finally {
-			warn.mockRestore();
 		}
 	});
 
@@ -837,7 +801,7 @@ describe('React server rendering waits for Suspense', () => {
 						</ViewTransition>
 					</Suspended>
 				</section>,
-				{ timeoutMs: 1000, label: 'photo.tsx', identifierPrefix: 'eco-7' },
+				{ label: 'photo.tsx', identifierPrefix: 'eco-7' },
 			);
 
 		await expect(render('eager')).rejects.toThrow(/React server rendering of photo\.tsx moved a Suspense boundary/);
@@ -894,7 +858,7 @@ describe('React server rendering waits for Suspense', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
-			const html = await renderPage(await createRenderer(undefined, { renderTimeoutMs: 500 }), Page);
+			const html = await renderPage(await createRenderer(), Page);
 
 			expect(html).toContain('<p>within limit</p>');
 			expect(html).not.toContain(FALLBACK);

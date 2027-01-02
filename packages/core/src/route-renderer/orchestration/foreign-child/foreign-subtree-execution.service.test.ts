@@ -204,7 +204,6 @@ describe('queued foreign-subtree resolution', () => {
 			if (input.component === childForeignSubtree) {
 				return {
 					html: `<span>${String(input.props.label ?? '')}</span>`,
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 					rootAttributes: {
 						'data-owner': 'child',
@@ -218,7 +217,6 @@ describe('queued foreign-subtree resolution', () => {
 
 			return {
 				html: `<section>${input.children ?? ''}</section>`,
-				canAttachAttributes: true,
 				integrationName: 'deferred',
 				rootAttributes: {
 					'data-owner': 'parent',
@@ -239,6 +237,36 @@ describe('queued foreign-subtree resolution', () => {
 			'<article><section data-owner="parent"><slot><span data-owner="child" data-instance="host_n_2">child</span></slot></section></article>',
 		);
 		expect(resolveForeignSubtree).toHaveBeenCalledTimes(2);
+	});
+
+	it('places a subtree with two root elements as its owner rendered it', async () => {
+		const runtimeContext: QueuedForeignSubtreeResolutionContext = {
+			rendererCache: new Map<string, unknown>(),
+			componentInstanceScope: 'host',
+			nextForeignSubtreeId: 1,
+			queuedResolutions: [
+				{
+					token: '__test_foreign_subtree__host__1__',
+					component: createComponent('foreign-subtree', 'deferred'),
+					props: {},
+					componentInstanceId: 'host_n_1',
+				},
+			],
+		};
+
+		const result = await resolveQueuedForeignSubtreeTokens({
+			html: '<article>__test_foreign_subtree__host__1__</article>',
+			runtimeContext,
+			integrationName: 'test',
+			renderQueuedChildren: async () => ({}),
+			resolveForeignSubtree: async () => ({
+				html: '<p>a</p><p>b</p>',
+				integrationName: 'deferred',
+				rootAttributes: { 'data-owner': 'child' },
+			}),
+		});
+
+		expect(result).toBe('<article><p>a</p><p>b</p></article>');
 	});
 
 	it('throws when queued foreign subtrees form a cycle', async () => {
@@ -273,7 +301,6 @@ describe('queued foreign-subtree resolution', () => {
 					children === undefined ? {} : { html: await resolveTokens(String(children)) },
 				resolveForeignSubtree: async (input) => ({
 					html: `<section>${input.children ?? ''}</section>`,
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 				}),
 			}),
@@ -299,7 +326,6 @@ describe('queued foreign-subtree resolution', () => {
 
 		const resolveForeignSubtree = vi.fn(async (input: ComponentRenderInput): Promise<ComponentRenderResult> => ({
 			html: `<section>${JSON.stringify(input.children)}</section>`,
-			canAttachAttributes: true,
 			integrationName: 'deferred',
 		}));
 
@@ -348,14 +374,12 @@ describe('queued foreign-subtree resolution', () => {
 
 				return {
 					html: '<section>__test_foreign_subtree__host__2__</section>',
-					canAttachAttributes: true,
 					integrationName: 'deferred',
 				};
 			}
 
 			return {
 				html: '<strong>child</strong>',
-				canAttachAttributes: true,
 				integrationName: 'deferred',
 			};
 		});
@@ -387,7 +411,6 @@ describe('executeComponentRender context', () => {
 				seenIntegration = getComponentRenderContext()?.currentIntegration;
 				return {
 					html: '<div data-component="page"></div>',
-					canAttachAttributes: true,
 					integrationName: 'react',
 				};
 			},
@@ -414,7 +437,6 @@ describe('executeComponentRender context', () => {
 					nestedIntegration = getComponentRenderContext()?.currentIntegration;
 					return {
 						html: '<div data-component="page"></div>',
-						canAttachAttributes: true,
 						integrationName: 'react',
 					};
 				},

@@ -48,7 +48,12 @@ describe('LedgerAssetResolver', () => {
 
 		await expect(
 			resolver.processDependencies([{ kind: 'script', source: 'file', filepath: '/app/src/late.ts' }], undefined),
-		).rejects.toThrow('The production build did not record the script src/late.ts. Run `ecopages build` again.');
+		).rejects.toThrow(
+			'The production build did not record the script src/late.ts. Run `ecopages build` again. If it is the browser module of a Component, import that Component from app.ts, an Endpoint or a Page.',
+		);
+		await expect(resolver.processDependencies([stylesheet], undefined)).rejects.toThrow(
+			/did not record the stylesheet src\/page\.css\. Run `ecopages build` again\.$/,
+		);
 	});
 
 	it('fails a recorded output that is gone from dist', async () => {

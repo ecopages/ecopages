@@ -4,9 +4,9 @@
  * @remarks
  * Translates `EcoBuildPlugin` instances (the runtime-agnostic plugin contract used by Ecopages
  * processors and integrations) into Rolldown plugins. Every handler a plugin registers becomes its
- * own Rolldown plugin, named after the `EcoBuildPlugin` and carrying the handler's filter as a native
- * hook filter: `onResolve` maps to `resolveId`, `onLoad` to `load`, `transform` to `transform`,
- * `onEnd` to `buildEnd`, and `module` to a `resolveId` and `load` pair for a `\0` virtual id.
+ * own Rolldown plugin, named after the `EcoBuildPlugin` and carrying the handler's filter, a transform's
+ * `code` included, as a native hook filter: `onResolve` maps to `resolveId`, `onLoad` to `load`, `transform`
+ * to `transform`, `onEnd` to `buildEnd`, and `module` to a `resolveId` and `load` pair for a `\0` virtual id.
  *
  * **Plugin ordering is semantically significant.**
  *
@@ -29,12 +29,20 @@ import type {
 	SourceMapInput,
 } from 'rolldown';
 import { fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
-import { exclude, id as idFilter, include, type TopLevelFilterExpression } from 'rolldown/filter';
+import {
+	and,
+	code as codeFilter,
+	exclude,
+	id as idFilter,
+	include,
+	type TopLevelFilterExpression,
+} from 'rolldown/filter';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import { realpathIfPresent } from '../../utils/realpath-if-present.ts';
 import { isUsableSourceMap } from '../source-maps.ts';
 import type {
 	EcoBuildFilter,
+	EcoBuildTransformFilter,
 	EcoBuildOnLoadResult,
 	EcoBuildOnResolveResult,
 	EcoBuildOnTransformResult,
@@ -196,10 +204,22 @@ async function attribute<T>(id: string | undefined, run: () => T | Promise<T>): 
 	}
 }
 
-function toHookFilter(options: EcoBuildFilter, cleanUrl = false): TopLevelFilterExpression[] {
+function toHookFilter(options: EcoBuildFilter): TopLevelFilterExpression[] {
+	return [...(options.exclude ? [exclude(idFilter(options.exclude))] : []), include(idFilter(options.filter))];
+}
+
+/**
+ * The hook filter of a `transform`.
+ *
+ * @remarks
+ * Rolldown runs a hook when any top-level `include` matches, so the id and the code go in one `and()`.
+ */
+function toTransformHookFilter(options: EcoBuildTransformFilter): TopLevelFilterExpression[] {
+	const id = idFilter(options.filter, { cleanUrl: true });
 	return [
-		...(options.exclude ? [exclude(idFilter(options.exclude, { cleanUrl }))] : []),
-		include(idFilter(options.filter, { cleanUrl })),
+		exclude(idFilter(VIRTUAL_MODULE_ID)),
+		...(options.exclude ? [exclude(idFilter(options.exclude, { cleanUrl: true }))] : []),
+		include(options.code === undefined ? id : and(id, codeFilter(options.code))),
 	];
 }
 
@@ -373,7 +393,7 @@ export async function createRolldownPluginBridge(
 				rolldownPlugins.push({
 					name,
 					transform: {
-						filter: [exclude(idFilter(VIRTUAL_MODULE_ID)), ...toHookFilter(filter, true)],
+						filter: toTransformHookFilter(filter),
 						async handler(code, rolldownId) {
 							const id = fromRolldownModuleId(rolldownId);
 							return toTransformResult(

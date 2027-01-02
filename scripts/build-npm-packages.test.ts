@@ -7,6 +7,7 @@ import {
 	createDistManifest,
 	findDeclarationClashes,
 	findFixtureFiles,
+	findRawTypeScriptFiles,
 	findTestRunnerImports,
 	findUnresolvedRelativeImports,
 	type PackageManifest,
@@ -34,6 +35,21 @@ test('findUnresolvedRelativeImports reports relative targets missing from the ta
 		'src/gone.js',
 		'src/missing-template-expression.js',
 	]);
+});
+
+test('findRawTypeScriptFiles reports TypeScript sources and leaves declarations and JavaScript', () => {
+	const files = [
+		'index.js',
+		'index.d.ts',
+		'a.d.mts',
+		'b.d.cts',
+		'src/leak.ts',
+		'view.tsx',
+		'c.mts',
+		'd.cts',
+		'e.json',
+	];
+	assert.deepEqual(findRawTypeScriptFiles(files), ['c.mts', 'd.cts', 'src/leak.ts', 'view.tsx']);
 });
 
 test('findTestRunnerImports ignores generated source strings', () => {

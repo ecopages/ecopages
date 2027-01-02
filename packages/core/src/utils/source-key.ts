@@ -172,6 +172,24 @@ export class SourceKeys {
 		return key;
 	}
 
+	/**
+	 * The absolute path of `filePath`, spelled from {@link rootDir} when it names the root by its real path.
+	 *
+	 * @remarks
+	 * A bundler reports a file by its real path, while the app's folders are spelled from the configured root, which may
+	 * be a link. Only the root's spelling changes, so a link below the root stays the path its file is reached by. The
+	 * bundler's real path reaches `compilePageModule` of every Integration, but only HTML Pages respells it so far.
+	 *
+	 * A sealed start reads no file, so it does not ask for the root's real path and respells nothing.
+	 */
+	toRootSpelledPath(filePath: string): string {
+		const absolute = path.resolve(this.rootDir, filePath);
+		if (this.sealed) return absolute;
+		const realRoot = this.realRoot();
+		if (realRoot === this.rootDir || !isPathInside(absolute, realRoot)) return absolute;
+		return path.join(this.rootDir, path.relative(realRoot, absolute));
+	}
+
 	/** Whether `filePath` is a project path: inside the root and not under a `node_modules` folder. */
 	isProjectPath(filePath: string): boolean {
 		return toProjectPath(this.rootDir, path.resolve(this.rootDir, filePath)) !== undefined;

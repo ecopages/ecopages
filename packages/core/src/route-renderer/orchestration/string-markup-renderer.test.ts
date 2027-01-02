@@ -3,7 +3,7 @@ import HtmlTemplate from '../../../__fixtures__/app/src/includes/html.ts';
 import { createFixtureAppConfig } from '../../../__fixtures__/app/test-app-config.ts';
 import { FIXTURE_APP_PROJECT_DIR } from '../../../__fixtures__/constants.ts';
 import { eco, type EcoComponent, type HtmlTemplateProps } from '../../index.ts';
-import type { InternalIntegrationRendererRenderOptions } from '../../types/contracts.ts';
+import type { DocumentRenderOptions } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/contracts.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { PageRenderError } from '../../errors/page-render-error.ts';
@@ -89,7 +89,7 @@ describe('StringMarkupRenderer', () => {
 			resolvedDependencies: [],
 			pageDependencyComponents: [resolvedContent],
 			HtmlTemplate,
-		} as InternalIntegrationRendererRenderOptions);
+		} as DocumentRenderOptions);
 
 		expect(renderPageShell).toHaveBeenCalledWith(expect.objectContaining({ foreignChildRoots: [resolvedContent] }));
 	});
@@ -234,7 +234,6 @@ describe('StringMarkupRenderer', () => {
 
 		expect(result).toEqual({
 			html: '<main>Foreign Subtree</main>',
-			canAttachAttributes: true,
 			integrationName: 'string',
 		});
 	});

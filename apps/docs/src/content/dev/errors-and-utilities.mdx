@@ -21,12 +21,13 @@ Error pages as a rendering feature are in [Route rendering](/dev/route-rendering
 
 ## Error classes
 
-`@ecopages/core/errors` exports `HttpError`, `LocalsAccessError` and `UndeclaredComponentDependencyError`. The others are internal.
+`@ecopages/core/errors` exports `HttpError`, `PageRenderError`, `PartialRenderError`, `LocalsAccessError` and `UndeclaredComponentDependencyError`. The others are internal.
 
 | Class | Thrown when | What the user sees |
 | --- | --- | --- |
 | `HttpError` | A Page, Endpoint or middleware throws one, usually through a factory: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `InternalServerError` (500). | An Endpoint answers `{ error, status, details? }` as JSON with that status. A Page renders the error page for the status. |
 | `PageRenderError` | A Page or a view fails to render with anything but an `HttpError` or a `Response`, which is its `cause`. It is no `HttpError`, since it repeats the message of the cause and an `HttpError`'s message is sent to the visitor. | The 500 page, also for a view a handler passed to `ctx.render()`. The reason is logged, and shown only in development. |
+| `PartialRenderError` | `ctx.renderPartial()` or `ctx.renderPartialData()` fails with anything but an `HttpError` or a `Response`. It is a `PageRenderError`. | A 500 error fragment from `partial-error-fragment.ts`, with no document. The reason is logged, and shown only in development. |
 | `DevServerRestartError` | The dev server graph interrupts a module import for a restart. An `HttpError`, so every layer that passes one through passes it too. | The request answers 503 with the restart reason and `Retry-After: 1`, which tells a dev tab waiting to reload that the next server will answer. |
 | `ClientDisconnectedError` | The client closes the connection before the response is finished. It is the `reason` of `request.signal` and of the render's `delivery.signal`, and fails the read of an interrupted upload. | Nothing: nobody is there to answer, and nothing is logged ([App runtime](/dev/app-runtime#request-order)). |
 | `LocalsAccessError` | A Page has file route middleware but does not itself declare `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). An app default of `'dynamic'` is not enough: it gives the Page's `props` and layout factories no request. | The message names the Page and the missing option; the request fails like any render error. |
@@ -71,8 +72,9 @@ A server failure is logged with `formatErrorChain`. A Generated File that fails 
 2. An error the request's own abort caused answers 499 and is not logged: the client left.
 3. The app's `onError` handler answers, for an `HttpError` too. When the handler itself throws, that is logged and the next step runs.
 4. An `HttpError` answers with `error.toResponse()`.
-5. A `PageRenderError`, from a view the handler rendered, answers as a failed Page does: logged, with the 500 page.
-6. Anything else is logged and answers a plain 500 `Internal Server Error`.
+5. A `PartialRenderError` is logged and answers a 500 HTML fragment, which `applyPartial()` hands to its caller on the rejection (`PartialResponseError`). An app that wants other markup returns it from `onError`.
+6. A `PageRenderError`, from a view the handler rendered, answers as a failed Page does: logged, with the 500 page.
+7. Anything else is logged and answers a plain 500 `Internal Server Error`.
 
 ## Utilities
 

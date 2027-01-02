@@ -2,6 +2,7 @@ import type { EcoComponent, EcoPageFile } from '@ecopages/core';
 import type { ComponentRenderInput, LateFrame, RenderDelivery, RouteRendererBody } from '@ecopages/core/integration';
 import {
 	createIntegrationRenderer,
+	followRenderSignal,
 	type IntegrationRendererHookFactory,
 	type IntegrationRendererHookFactoryOptions,
 	type IntegrationRendererOptions,
@@ -143,7 +144,7 @@ export function createEcopagesJsxRendererHookFactory(
 					delivery ? renderWithinTimeLimit(view, delivery) : renderToStringAsync(view),
 				);
 
-				return { html, canAttachAttributes: true, integrationName: ECOPAGES_JSX_PLUGIN_NAME };
+				return { html, integrationName: ECOPAGES_JSX_PLUGIN_NAME };
 			},
 			streamComponent: async (input: ComponentRenderInput, delivery: RenderDelivery) => {
 				const { shell, chunks } = await renderView(input, (view) => {
@@ -161,7 +162,6 @@ export function createEcopagesJsxRendererHookFactory(
 				return {
 					shell: await shell,
 					frames: toLateFrames(chunks, delivery.nonce),
-					canAttachAttributes: true,
 					integrationName: ECOPAGES_JSX_PLUGIN_NAME,
 				};
 			},
@@ -213,36 +213,21 @@ function reportTo(delivery: RenderDelivery): AsyncRenderOptions['onError'] {
 }
 
 /**
- * Renders a finished view, which follows the route's signal only once it has waited for a task.
+ * Renders a finished view.
  *
  * @remarks
- * Reading {@link RenderDelivery.signal} starts core's time limit, so a render that waits for nothing does not read it.
- * `@ecopages/jsx` also rejects a render given an aborted signal, one that waits for nothing included. A render that
- * starts after the limit, such as a Layout after a slow Page, gets the task to produce what is ready, and boundaries
- * still pending then fail with the route's reason.
+ * `@ecopages/jsx` rejects a render given an aborted signal, one that waits for nothing included, so it gets the signal
+ * of {@link followRenderSignal}. Boundaries still pending when that aborts fail with its reason.
  */
 async function renderWithinTimeLimit(
 	view: () => JsxRenderable | Promise<JsxRenderable>,
 	delivery: RenderDelivery,
 ): Promise<string> {
-	const controller = new AbortController();
-	let followed: AbortSignal | undefined;
-	const abort = () => controller.abort(followed?.reason);
-	const timer = setTimeout(() => {
-		followed = delivery.signal;
-		if (followed.aborted) abort();
-		else followed.addEventListener('abort', abort, { once: true });
-	});
-
+	const { signal, stop } = followRenderSignal(delivery);
 	try {
-		return await renderToStringAsync(view, {
-			signal: controller.signal,
-			onError: reportTo(delivery),
-			idPrefix: delivery.renderId,
-		});
+		return await renderToStringAsync(view, { signal, onError: reportTo(delivery), idPrefix: delivery.renderId });
 	} finally {
-		clearTimeout(timer);
-		followed?.removeEventListener('abort', abort);
+		stop();
 	}
 }
 

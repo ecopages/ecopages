@@ -68,6 +68,7 @@ describe('a browser build that reaches a denied file', () => {
 		['a file of the app', './.env.json', 'src/entry.ts imports src/.env.json', 'src/.env.json'],
 		['a file without an extension', '../.env', 'src/entry.ts imports .env', '.env'],
 		['a file named by a denied extension alone', './.pem', 'src/entry.ts imports src/.pem', 'src/.pem'],
+		['a file imported with a query', './.env.json?raw', 'src/entry.ts imports src/.env.json', 'src/.env.json'],
 		[
 			'a file a package exports',
 			'acme/env',

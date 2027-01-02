@@ -84,7 +84,7 @@ export type EcoBuildPlugin = {
 | `onResolve({ filter, exclude? }, cb)` | `resolveId` | Redirect or externalize a specifier. The callback gets `path`, `importer`, `isRequire` (set for a `require()`) and the import's `attributes`, which it can replace; an empty object removes them. A virtual module's path starts with `\0`. |
 | `onLoad({ filter, exclude? }, cb)` | `load` | Supply module contents as `js`, `jsx`, `ts` or `tsx`. |
 | `module(specifier, cb)` | `resolveId` + `load` | Declare a virtual module by name; it gets the id `\0<specifier>`. |
-| `transform({ filter, exclude? }, cb)` | `transform` | Rewrite source after load, optionally returning a source map. |
+| `transform({ filter, exclude?, code? }, cb)` | `transform` | Rewrite source after load, optionally returning a source map. `code` is text or a pattern the source must contain. |
 | `onEnd(cb)` | `buildEnd` | Check the finished build. Skipped when the build already failed; a throw fails it. |
 | `addWatchFile(path)` | `this.addWatchFile` | Declare a file the running `onResolve`, `onLoad` or `transform` callback read, so an edit to it rebuilds the module. |
 | `resolve(specifier, importer)` | `this.resolve` | Resolve a specifier the way the build does, from inside an `onResolve`, `onLoad` or `transform` callback. In `onResolve` it asks the other plugins, not the one that calls it. |
@@ -92,7 +92,7 @@ export type EcoBuildPlugin = {
 | `entrypoints` | (data) | The entry names and paths of this build request, the same map for every plugin of the build. |
 
 - **Register before `setup` ends.** A later call throws, because Rolldown reads hook filters when a plugin is registered.
-- **Filters are native.** Rolldown tests `filter` and `exclude` itself, against ids with `/` separators, so `exclude: /\/node_modules\//` works on every platform.
+- **Filters are native.** Rolldown tests `filter` and `exclude` itself, against ids with `/` separators, so `exclude: /\/node_modules\//` works on every platform. It tests a transform's `code` too, so a module whose source lacks it never crosses into JavaScript. A callback that returns early unless the source holds some text should name it in `code`: each call copies the module's source out of Rolldown, once per plugin.
 - **Prefer `transform` over `onLoad`** when a plugin only rewrites source. It then still runs on what another loader returned.
 
 ### `runsFirst`

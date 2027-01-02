@@ -23,7 +23,6 @@ describe('document-shell-render.service', () => {
 				const id = input.component.config?.identity?.id ?? 'unknown';
 				return {
 					html: input.children ? `<${id}>${String(input.children)}</${id}>` : `<${id} />`,
-					canAttachAttributes: true,
 					integrationName: 'test',
 				};
 			},
@@ -64,7 +63,6 @@ describe('document-shell-render.service', () => {
 				const id = input.component.config?.identity?.id ?? 'node';
 				return {
 					html: `<${id}>${input.children ?? ''}</${id}>`,
-					canAttachAttributes: true,
 					integrationName: 'test',
 				};
 			},
@@ -95,7 +93,6 @@ describe('document-shell-render.service', () => {
 		const composedPage = { component: stubComponent('composed'), props: { title: 'Hello' } };
 		const renderComponentWithForeignChildren = vi.fn(async (input: { component: EcoComponent }) => ({
 			html: `<${input.component.config?.identity?.id} />`,
-			canAttachAttributes: true,
 			integrationName: 'test',
 		}));
 
@@ -132,7 +129,6 @@ describe('document-shell-render.service', () => {
 		const rendererCache = new Map<string, unknown>();
 		const renderComponentWithForeignChildren = vi.fn(async (input: { children?: unknown }) => ({
 			html: `<layout>${String(input.children)}</layout>`,
-			canAttachAttributes: true,
 			integrationName: 'test',
 		}));
 		const Layout = stubComponent('layout');
@@ -161,7 +157,6 @@ describe('document-shell-render.service', () => {
 	describe('a layout that does not render its children', () => {
 		const renderWithoutChildren = vi.fn(async (input: { component: EcoComponent; children?: unknown }) => ({
 			html: input.component === Dropping ? '<aside />' : `<main>${String(input.children ?? '')}</main>`,
-			canAttachAttributes: true,
 			integrationName: 'test',
 		}));
 		const Dropping = stubComponent('dropping-layout');
@@ -198,7 +193,6 @@ describe('document-shell-render.service', () => {
 						rendererCache: new Map(),
 						renderComponentWithForeignChildren: async () => ({
 							html: '<aside />',
-							canAttachAttributes: true,
 							integrationName: 'test',
 						}),
 					},

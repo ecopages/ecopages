@@ -4,6 +4,7 @@ import {
 	ECO_ISLAND_HOST_ATTRIBUTE,
 	ECO_ISLAND_INTEGRATION_ATTRIBUTE,
 	finalizeIslandComponentRender,
+	stampIslandHost,
 } from './island-host.ts';
 
 describe('island host attributes', () => {
@@ -34,11 +35,21 @@ describe('island host attributes', () => {
 		expect(attributes['data-eco-props']).toBe('eyJsYWJlbCI6IjEwIOKCrCIsImNpdHkiOiLmnbHkuqwiLCJpY29uIjoi8J+ZgiJ9');
 	});
 
+	it('does not stamp a lone Foreign Subtree token as an Island Host', () => {
+		const render = { html: '__kitajs_foreign_subtree__root__1__', integrationName: 'lit' };
+
+		expect(
+			finalizeIslandComponentRender({ integrationContext: { componentInstanceId: 'host_n_1' } }, render, [
+				{ kind: 'script' },
+			]),
+		).toBe(render);
+	});
+
 	it('finalizes component renders that ship client scripts', () => {
 		const result = finalizeIslandComponentRender(
 			{ integrationContext: { componentInstanceId: 'host_n_2' } },
 			{
-				canAttachAttributes: true,
+				html: '<div></div>',
 				integrationName: 'lit',
 				rootAttributes: {} as Record<string, string>,
 			},
@@ -53,7 +64,7 @@ describe('island host attributes', () => {
 		const result = finalizeIslandComponentRender(
 			{ integrationContext: { componentInstanceId: 'host_n_3' } },
 			{
-				canAttachAttributes: true,
+				html: '<div></div>',
 				integrationName: 'lit',
 				rootAttributes: {} as Record<string, string>,
 			},
@@ -61,5 +72,34 @@ describe('island host attributes', () => {
 		);
 
 		expect(result.rootAttributes).toEqual({});
+	});
+
+	it('does not finalize a render with two root elements', () => {
+		const render = { html: '<p>a</p><p>b</p>', integrationName: 'lit' };
+
+		const result = finalizeIslandComponentRender(
+			{ integrationContext: { componentInstanceId: 'host_n_4' } },
+			render,
+			[{ kind: 'script' }],
+		);
+
+		expect(result).toBe(render);
+	});
+});
+
+describe('stampIslandHost', () => {
+	const stamp = (html: string) => {
+		const render = { html, integrationName: 'lit' };
+		return stampIslandHost({ integrationContext: { componentInstanceId: 'host_n_1' } }, render, true);
+	};
+
+	it('stamps a root that is no Island Host', () => {
+		expect(stamp('<div><p data-eco-island=""></p></div>')).toHaveProperty('rootAttributes');
+	});
+
+	it('leaves a root that is an Island Host already', () => {
+		expect(stamp('<div data-eco-island="" data-eco-component-id="inner"></div>')).not.toHaveProperty(
+			'rootAttributes',
+		);
 	});
 });

@@ -11,7 +11,7 @@
  */
 
 import { createElement, useState, type ComponentType } from 'react';
-import { isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
+import { getComponentOwner, isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
 import { REACT_PLUGIN_NAME } from '../../plugin/react.constants.ts';
 import {
 	FOREIGN_SUBTREE_DISPLAY,
@@ -99,7 +99,7 @@ function ForeignSubtree({ subtreeKey, component }: { subtreeKey: string; compone
 function isForeignEcoComponent(value: unknown): value is EcoComponent {
 	if (typeof value !== 'function') return false;
 	const config = (value as EcoComponent).config;
-	return config?.identity !== undefined && (config.integration ?? config.identity.integration) !== REACT_PLUGIN_NAME;
+	return config?.identity !== undefined && getComponentOwner(config) !== REACT_PLUGIN_NAME;
 }
 
 /**

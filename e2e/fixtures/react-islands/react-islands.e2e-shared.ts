@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { test as appTest } from '../../app-fixture';
+import { waitForSentRequests } from '../../utils/sent-requests';
 
 /** Collects what a broken page reports: page errors, and console errors and warnings. */
 function collectReports(page: Page): string[] {
@@ -179,7 +180,7 @@ export function registerIslandTests(
 			release();
 
 			await expect(page.getByTestId(`${name}-count`)).toHaveText('2');
-			await page.waitForTimeout(200);
+			await waitForSentRequests(page);
 			await expect(checkbox).toBeChecked();
 			expect(loads.sort()).toEqual([`?linked=${name}`, `?submitted=${name}`]);
 			expect(reports).toEqual([]);
@@ -473,6 +474,10 @@ export function registerIslandTests(
 				await route.continue();
 			});
 			await markDocument(page);
+			const visits: string[] = [];
+			page.on('request', (sent) => {
+				if (sent.url() === `${app.url}${url}`) visits.push(sent.url());
+			});
 			await page.evaluate(() => {
 				Object.assign(window, { swaps: 0 });
 				document.addEventListener('eco:after-swap', () => (window as unknown as { swaps: number }).swaps++);
@@ -483,10 +488,12 @@ export function registerIslandTests(
 			await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
 			const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === module);
 			release.resolve();
-			await loaded;
+			const islandModule = (await loaded).url();
+			await page.evaluate((url) => import(url).then(() => undefined), islandModule);
 
 			if (name === 'again') await expect(island).toHaveAttribute('data-mounts', '1');
-			await page.waitForTimeout(200);
+			await waitForSentRequests(page);
+			expect(visits, 'the island did not follow the link again').toHaveLength(1);
 			expect(await isSameDocument(page)).toBe(true);
 			expect(await page.evaluate(() => (window as unknown as { swaps: number }).swaps)).toBe(1);
 			expect(reports).toEqual([]);

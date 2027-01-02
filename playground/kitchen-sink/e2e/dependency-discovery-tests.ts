@@ -25,7 +25,7 @@ export function registerDependencyDiscoveryTests() {
 					const trigger = document.querySelector('.discovery-counter-host')?.getAttribute('data-eco-trigger');
 					const maps = [...document.querySelectorAll('script[type="ecopages/global-injector-map"]')];
 					const merged = Object.assign({}, ...maps.map((map) => JSON.parse(map.textContent ?? '{}')));
-					return (merged[trigger ?? '']?.['on:visible']?.scripts ?? []) as string[];
+					return (merged[trigger ?? '']?.['on:visible:true']?.scripts ?? []) as string[];
 				});
 				expect(lazyScripts).toHaveLength(1);
 				const scriptUrl = new URL(lazyScripts[0], page.url()).href;

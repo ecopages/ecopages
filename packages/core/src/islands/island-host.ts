@@ -1,3 +1,6 @@
+import { rewriteLeadingElement } from '../html/html-rewriter.ts';
+import { hasSingleRootElement } from '../html/single-root-element.ts';
+
 export const ECO_ISLAND_HOST_ATTRIBUTE = 'data-eco-island';
 export const ECO_ISLAND_INTEGRATION_ATTRIBUTE = 'data-eco-island-integration';
 export const ECO_ISLAND_COMPONENT_ID_ATTRIBUTE = 'data-eco-component-id';
@@ -63,7 +66,7 @@ export function componentRenderHasIslandBootstrap(assets: Array<{ kind: string }
 }
 
 type IslandHostRenderResult = {
-	canAttachAttributes: boolean;
+	html: string;
 	integrationName: string;
 	rootAttributes?: Record<string, string>;
 };
@@ -83,9 +86,21 @@ export function finalizeIslandComponentRender<T extends IslandHostRenderResult>(
 	return stampIslandHost(input, result, componentRenderHasIslandBootstrap(ownAssets));
 }
 
+function startsWithIslandHost(html: string): boolean {
+	let isHost = false;
+	rewriteLeadingElement(html, (element) => {
+		isHost = element.hasAttribute(ECO_ISLAND_HOST_ATTRIBUTE);
+	});
+	return isHost;
+}
+
 /**
  * Stamps the render result's root as an Island Host when `shipsScript` says the component ships its own client
- * script and the render carries a component instance id.
+ * script, the render carries a component instance id and its HTML has a single root element.
+ *
+ * @remarks
+ * An element carries at most one Island Host. A root that is one already, such as an island a component returns as it
+ * got it, belongs to the component that made it and is not stamped again.
  */
 export function stampIslandHost<T extends IslandHostRenderResult>(
 	input: { integrationContext?: { componentInstanceId?: string } },
@@ -93,7 +108,8 @@ export function stampIslandHost<T extends IslandHostRenderResult>(
 	shipsScript: boolean,
 ): T {
 	const componentInstanceId = input.integrationContext?.componentInstanceId;
-	if (!componentInstanceId || !result.canAttachAttributes || !shipsScript) {
+	const { html } = result;
+	if (!componentInstanceId || !shipsScript || !hasSingleRootElement(html) || startsWithIslandHost(html)) {
 		return result;
 	}
 

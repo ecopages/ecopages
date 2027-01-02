@@ -114,6 +114,16 @@ test.describe('Solid beside other Integrations', () => {
 		expect(reports).toEqual([]);
 	});
 
+	test('styles an HTML Page partial and runs its script', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/partial-delivery/');
+
+		await page.getByRole('button', { name: 'Load HTML' }).click();
+		await expect(page.getByTestId('partial-notes')).toHaveCSS('color', 'rgb(65, 43, 21)');
+		await expect(page.locator('html')).toHaveAttribute('data-notes-script', 'loaded');
+		expect(reports).toEqual([]);
+	});
+
 	test('hydrates the other islands while one module does not arrive', async ({ page, request }) => {
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));

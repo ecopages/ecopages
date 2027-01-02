@@ -52,7 +52,6 @@ async function createRenderer({ hydrates = false, htmlTemplate }: RenderOptions 
 				createDeferredIntegrationPlugin({
 					renderComponent: async ({ children }) => ({
 						html: `<b>${children ?? ''}</b>`,
-						canAttachAttributes: true,
 						integrationName: 'deferred',
 					}),
 				}),

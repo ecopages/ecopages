@@ -1444,11 +1444,29 @@ export type IntegrationRendererRenderOptions<C = EcoPagesElement> = RouteRendere
 	cacheStrategy?: CacheStrategy;
 };
 
-export type InternalIntegrationRendererRenderOptions<C = EcoPagesElement> = IntegrationRendererRenderOptions<C> & {
+export type InternalRouteRendererOptions = RouteRendererOptions &
+	Pick<InternalIntegrationRendererRenderOptions, 'partial'>;
+
+type InternalRenderState = {
 	sourceDependencyPaths?: readonly string[];
 	pageClientPlan?: PageClientPlan;
 	preparedGraphComponents?: ReadonlyMap<string, boolean>;
 };
+
+/** The options of a render of a whole document, the only ones Integration hooks receive. */
+export type DocumentRenderOptions<C = EcoPagesElement> = IntegrationRendererRenderOptions<C> &
+	InternalRenderState & { partial?: undefined };
+
+/** The options of a partial render, which has no Html template. */
+export type PartialRenderOptions<C = EcoPagesElement> = Omit<IntegrationRendererRenderOptions<C>, 'HtmlTemplate'> &
+	InternalRenderState & {
+		/** Renders the view's own fragment: no Layouts, Html template, Page Browser Graph or document finalization. */
+		partial: true;
+		HtmlTemplate?: undefined;
+	};
+
+export type InternalIntegrationRendererRenderOptions<C = EcoPagesElement> =
+	DocumentRenderOptions<C> | PartialRenderOptions<C>;
 
 /**
  * Structured page asset package produced after dependency resolution.
@@ -1589,6 +1607,16 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	delivery?: RenderDelivery;
 	/** The part of the document this renders, unset for any other Component. Only these parts can stream. */
 	documentPart?: 'page' | 'layout' | 'html';
+	/**
+	 * Whether the browser hydrates what this renders. Core sets it for each render of its own.
+	 *
+	 * @remarks
+	 * True for the Page and own Layouts of an Integration that declares `hydratesPages`, for every render core queues
+	 * as a Foreign Child (a declared Island included), and for a partial root declared `island`. False for the Html
+	 * template, a Layout of another Integration and any other partial root. The owning Integration decides whether a
+	 * Foreign Child gets a root: React renders one with children as static HTML.
+	 */
+	hydrates?: boolean;
 }
 
 /**
@@ -1598,8 +1626,8 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
  */
 export interface ComponentRenderResult {
 	html: string;
-	canAttachAttributes: boolean;
 	integrationName: string;
+	/** Attributes core sets on the root element of `html`. It drops them when `html` has no single root element. */
 	rootAttributes?: Record<string, string>;
 }
 

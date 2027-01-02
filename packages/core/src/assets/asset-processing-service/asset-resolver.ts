@@ -172,7 +172,11 @@ export class LedgerAssetResolver implements AssetResolver {
 		const recorded = lookupRecordedAsset(this.config, dep);
 		if (!recorded) {
 			throw new Error(
-				`The production build did not record the ${dep.kind} ${requireAppRuntime(this.config).processedAssets.describe(dep)}. Run \`ecopages build\` again.`,
+				`The production build did not record the ${dep.kind} ${requireAppRuntime(this.config).processedAssets.describe(dep)}. Run \`ecopages build\` again.${
+					dep.kind === 'script'
+						? ' If it is the browser module of a Component, import that Component from app.ts, an Endpoint or a Page.'
+						: ''
+				}`,
 			);
 		}
 		return finalizeProcessedAsset(recorded, (processed) => resolveProcessedAssetSrcUrl(this.config, processed));

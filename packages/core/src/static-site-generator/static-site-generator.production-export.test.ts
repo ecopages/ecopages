@@ -22,6 +22,7 @@ import {
 	testAssetService,
 } from '../route-renderer/orchestration/integration-renderer.test-fixtures.ts';
 import { attachBuildRuntime } from '../config/assembly/build-runtime.ts';
+import { useEmptyServerModules } from '../__fixtures__/runtime/empty-server-modules.ts';
 
 const shouldBuildPagesUnifiedGraphMock = vi.hoisted(() => vi.fn(() => false));
 
@@ -68,7 +69,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
 	attachBuildRuntime(config);
-	return config;
+	return useEmptyServerModules(config);
 };
 
 describe('StaticSiteGenerator production export', () => {

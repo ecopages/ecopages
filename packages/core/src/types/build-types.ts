@@ -66,6 +66,18 @@ export type EcoBuildFilter = {
 };
 
 /**
+ * Modules a `transform` callback runs for.
+ *
+ * @remarks
+ * The bundler tests `code` itself, as it tests the id, so a module whose source lacks it never reaches the callback.
+ * A callback that returns early unless the source holds some text should name that text here.
+ */
+export type EcoBuildTransformFilter = EcoBuildFilter & {
+	/** Text, or a pattern, the module's source must contain. */
+	code?: string | RegExp;
+};
+
+/**
  * Result returned by a build plugin `transform` callback.
  */
 export type EcoBuildOnTransformResult = {
@@ -105,7 +117,7 @@ export interface EcoBuildPluginBuilder {
 	 * it still runs on first-wins load results and can return a source map.
 	 */
 	transform(
-		options: EcoBuildFilter,
+		options: EcoBuildTransformFilter,
 		callback: (
 			code: string,
 			id: string,

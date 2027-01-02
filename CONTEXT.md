@@ -60,7 +60,7 @@ Rendering that happens when a request arrives at the server. The output depends 
 _Avoid_: Server-side rendering (use "dynamic page" for the cached variant), runtime rendering
 
 **HTML Page**:
-A Page authored as a plain `.html` file under `src/pages/`, rendered inside the Html shell with the app's default Cache Strategy. It has no props, data hooks, Layout, or hydration contract.
+A Page authored as a plain `.html` file, a route file under `src/pages/` or an imported view anywhere in the app, rendered inside the Html shell with the app's default Cache Strategy. It has no props, data hooks, Layout, or hydration contract.
 _Avoid_: Static HTML file, HTML template
 
 **Filesystem Route**:

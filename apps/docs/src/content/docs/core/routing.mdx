@@ -206,7 +206,7 @@ throw new Response(null, { status: 307, headers: { Location: withBasePath(toPage
 
 Ecopages adds no `basePath` or trailing slash to a `Location` you set, so build it with `withBasePath()` and, for a Page, `toPagePath()`. A Page that needs one has `cache: 'dynamic'`, since a static file cannot redirect and its build fails. When a Page with `revalidate` starts to throw a redirect or a 4xx, its stored HTML goes with the next revalidation, and later requests get the answer.
 
-An `HttpError` or a `Response` that a React Page throws inside a `<Suspense>` boundary answers nothing: the boundary shows its fallback and the status stays `200`. Check first, outside the boundary.
+An `HttpError` or a `Response` that a React Page throws inside a `<Suspense>` boundary answers nothing: the boundary shows its fallback and the status stays `200`. In a finished render whose HTML is cached and that the browser does not hydrate, the render fails instead. Check first, outside the boundary.
 
 ### Precedence
 

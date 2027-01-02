@@ -1,4 +1,4 @@
-import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
+import { buildIslandHostAttributes, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
 import type { ClientRouterOptions } from '@ecopages/core/client';
 import {
 	type BrowserImport,
@@ -13,7 +13,7 @@ import { renderPart } from '../compose-view.ts';
 import { createLazyModules, type LazyModules } from './lazy-modules.ts';
 import { isRootOfDocument, resolveModuleEntryImport, resolveRootModuleUrl } from '../root/root-assets.ts';
 import { renderRootElement, type Root, type RootPayload } from '../root/root-element.ts';
-import { COLLECTION_ENTRY_PREFIX } from '../solid.constants.ts';
+import { COLLECTION_ENTRY_PREFIX, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
 import { foreignSubtree, markup } from '../solid-internals/server-markup.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -31,6 +31,8 @@ export type PreparedView = {
 	lazy?: LazyModules;
 	/** Whether the root element is an Island Host. */
 	isIsland?: true;
+	/** The attributes that make the root element an Island Host, for a Component with an instance id. */
+	hostAttributes?: Record<string, string>;
 };
 
 /**
@@ -106,26 +108,31 @@ function prepareIsland(
 	const readChildren = hasChildren ? () => foreignSubtree(children) : undefined;
 	const payload: RootPayload = { props, ...(hasChildren && { hasChildren }) };
 	const { island } = input.component.config ?? {};
+	const componentInstanceId = input.integrationContext?.componentInstanceId;
+	const hostAttributes = componentInstanceId
+		? buildIslandHostAttributes({ integrationName: SOLID_PLUGIN_NAME, componentInstanceId })
+		: undefined;
 	return {
 		isIsland: true,
+		hostAttributes,
 		hydrates: true,
 		lazy: lazyModulesOf(app, { preload: typeof island !== 'object' }),
 		view: () => renderPart({ component: input.component, props }, readChildren),
 		...renderRootElement(
 			{ ...root, kind: 'component', payload },
-			{ trigger: typeof island === 'object' ? island : undefined },
+			{ trigger: typeof island === 'object' ? island : undefined, host: hostAttributes },
 		),
 	};
 }
 
 /**
- * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
+ * Prepares a Component that hydrates: a root when the app has a browser module for it, and HTML otherwise.
  *
  * @remarks
  * A declared `island` component must have a built browser module in production instead of silently downgrading to
- * static HTML. Non-island components that no document of the app shows as an island, such as one only
- * `ctx.renderPartial` renders, have no production browser module and render as static HTML. The dev server has a URL
- * for every file, so there such a Component gets a root, but takes any prop, as in production.
+ * static HTML. Non-island components that no document of the app shows as an island have no production browser module
+ * and render as static HTML. The dev server has a URL for every file, so there such a Component gets a root, but takes
+ * any prop, as in production.
  */
 async function prepareComponent(
 	app: AppConfig,
@@ -149,9 +156,8 @@ async function prepareComponent(
  * Prepares what one render of the document needs.
  *
  * @remarks
- * A Layout or Html template that is not in one render with the Page is static.
+ * What does not hydrate is static, as is a Layout that is not in one render with the Page.
  *
- * @param options.hydratePages - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
  * @param options.router - The options of the client router that runs the Page.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
@@ -160,17 +166,13 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{
-		composed,
-		hydratePages,
-		router,
-	}: { composed?: ComposedPageRoot; hydratePages: boolean; router?: ClientRouterOptions },
+	{ composed, router }: { composed?: ComposedPageRoot; router?: ClientRouterOptions },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
-	if (!identity) return prepareStatic(input);
+	if (!identity || !input.hydrates) return prepareStatic(input);
 	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
-	if (input.documentPart !== 'page' || !hydratePages) return prepareStatic(input);
+	if (input.documentPart !== 'page') return prepareStatic(input);
 	const { file, id: componentId } = identity;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);

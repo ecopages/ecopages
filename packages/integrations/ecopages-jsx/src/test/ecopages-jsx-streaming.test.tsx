@@ -82,7 +82,6 @@ declare module '@ecopages/jsx' {
 const UnlimitedRenderer = createIntegrationRenderer('unlimited', {
 	renderComponent: async ({ component, props }) => ({
 		html: await (component as unknown as (props: object) => Promise<string>)(props),
-		canAttachAttributes: true,
 		integrationName: 'unlimited',
 	}),
 });
@@ -143,6 +142,7 @@ async function execute(
 	Page: EcoComponent,
 	request: Request | null = new Request('http://localhost/page'),
 	nonce?: string,
+	signal?: AbortSignal,
 ) {
 	const renderer = await createRenderer();
 	return await renderer.execute({
@@ -150,6 +150,7 @@ async function execute(
 		pageModule: { default: Page } as unknown as EcoPageFile,
 		request: request ?? undefined,
 		nonce,
+		signal,
 	});
 }
 
@@ -496,6 +497,47 @@ describe('a finished Ecopages JSX Page', () => {
 		expect(ids).toHaveLength(2);
 		expect(new Set(ids).size).toBe(2);
 		expect(inputIds(await finished(Fields))).toEqual(ids);
+	});
+
+	it('fails with the reason of core when content outside every boundary waits past the time limit', async () => {
+		spyOnLogger();
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const started = vi.fn();
+		const Waiting = () => {
+			started();
+			return <Late content={never} />;
+		};
+		const failure = expect(finished(page(() => <Waiting />, { stream: false }))).rejects.toMatchObject({
+			cause: { name: 'RenderTimeLimitError' },
+		});
+
+		await vi.waitFor(() => expect(started).toHaveBeenCalled());
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+
+		await failure;
+	});
+
+	it('aborts a request-time render when the client leaves', async () => {
+		const started = vi.fn();
+		const Waiting = () => {
+			started();
+			return <Late content={never} />;
+		};
+		const client = new AbortController();
+		const reason = new Error('left');
+		const failure = expect(
+			execute(
+				page(() => <Waiting />, { stream: false }),
+				undefined,
+				undefined,
+				client.signal,
+			),
+		).rejects.toMatchObject({ cause: reason });
+
+		await vi.waitFor(() => expect(started).toHaveBeenCalled());
+		client.abort(reason);
+
+		await failure;
 	});
 
 	it('fails a build when a boundary fails, even with an error view', async () => {

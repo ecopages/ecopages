@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.19.0
+
+### Minor Changes
+
+- [#1743](https://github.com/ecopages/ecopages/pull/1743) [`2b6c54f`](https://github.com/ecopages/ecopages/commit/2b6c54fa17b5c43b626ebe424b9ba93a29cff2dc) Thanks [@andeeplus](https://github.com/andeeplus)! - Core applies root attributes, such as the Island Host markers, only to HTML with a single root element, and checks that itself. A Component that renders `<p>a</p><p>b</p>` is no longer stamped on its first element, and neither is a root followed by a comment, a `<script>` or a `<style>`. An element carries at most one Island Host, so a Component whose root is another Component's Island Host is not one itself, and editing it in dev reloads the page.
+
+    `canAttachAttributes` is removed from `ComponentRenderResult` and from the result of `streamComponent`. Delete the field from a custom Integration. The result passed to `finalizeIslandComponentRender` needs its `html`.
+
+- [#1761](https://github.com/ecopages/ecopages/pull/1761) [`74a2a61`](https://github.com/ecopages/ecopages/commit/74a2a616e1506d4513dc9a921d65d25d9f0da280) Thanks [@andeeplus](https://github.com/andeeplus)! - A build plugin's `transform` takes a `code` option: a string or `RegExp` the module's source must contain. The bundler tests it before calling into JavaScript, so a module without it never reaches the callback. `EcoBuildTransformFilter` is exported from `@ecopages/core/integration/build` and `@ecopages/core/processor`.
+
+    Solid's `lazy` plugins now run only for modules whose source contains `lazy`.
+
+### Patch Changes
+
+- [#1762](https://github.com/ecopages/ecopages/pull/1762) [`b364f22`](https://github.com/ecopages/ecopages/commit/b364f22aa3b78bc190cbae5cae6a6ee5ed2c3245) Thanks [@andeeplus](https://github.com/andeeplus)! - A browser build checks each module for denied files with one real-path lookup instead of two, and checks the disk for the module's file only when its id holds a `?` or `#`.
+
+- [#1738](https://github.com/ecopages/ecopages/pull/1738) [`6d0fe3a`](https://github.com/ecopages/ecopages/commit/6d0fe3a1b45a4fc8c137300c46a53cab7563f315) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `followRenderSignal()` to `@ecopages/core/integration`, which gives an Integration one `AbortSignal` for a render: it aborts when the client leaves or the render passes its time limit. `waitForContent()` uses it, and accepts the delivery's `clientSignal`.
+
+- [#1756](https://github.com/ecopages/ecopages/pull/1756) [`412b8d6`](https://github.com/ecopages/ecopages/commit/412b8d6742c3257002df094231c6ff1ed5c5c63c) Thanks [@andeeplus](https://github.com/andeeplus)! - Type `import page from './page.html'`: the default export is an HTML Page view with no props, which `ctx.render()` and `ctx.renderPartial()` take. Apps get it through `.eco/types.d.ts`.
+
+- [#1753](https://github.com/ecopages/ecopages/pull/1753) [`b63fb77`](https://github.com/ecopages/ecopages/commit/b63fb776913b6962281664d66a167401c34db489) Thanks [@andeeplus](https://github.com/andeeplus)! - A partial render of an HTML Page returns the body of the file, with the stylesheets and scripts of the file in its asset manifest, so `applyPartial()` loads them. It failed with a `TypeError` before.
+
+- [#1757](https://github.com/ecopages/ecopages/pull/1757) [`bab0fee`](https://github.com/ecopages/ecopages/commit/bab0feeba8932cb5f237f1d587b19c345f411627) Thanks [@andeeplus](https://github.com/andeeplus)! - An `.html` view can live anywhere under the app root, with its scripts and stylesheets under `src`. A package still cannot provide one. One outside `src/pages` failed to load, and the module script of a private one such as `src/pages/_card.html` failed to render after `ecopages build`. Both now build and render like any other HTML Page.
+
+- [#1737](https://github.com/ecopages/ecopages/pull/1737) [`e59df83`](https://github.com/ecopages/ecopages/commit/e59df833a828ade0ab212a0ea595baea0048aa2a) Thanks [@andeeplus](https://github.com/andeeplus)! - Fail a development `ctx.renderPartial()` that renders a Component its graph did not collect, with the error a Page render gives, instead of sending the fragment without that Component's stylesheets and scripts.
+
+- [#1740](https://github.com/ecopages/ecopages/pull/1740) [`64e4f2f`](https://github.com/ecopages/ecopages/commit/64e4f2fa775fd08c71205e93ac9021709ed16796) Thanks [@andeeplus](https://github.com/andeeplus)! - Fixed lazy scripts of a Component that only a partial renders never loading. A partial now ships its triggers, and `applyPartial()` registers them until the next client navigation.
+
+- [#1739](https://github.com/ecopages/ecopages/pull/1739) [`381c1d6`](https://github.com/ecopages/ecopages/commit/381c1d635a97e6fc2976b74979226fdfeaa6f7fb) Thanks [@andeeplus](https://github.com/andeeplus)! - Stop building an unused island module for a Layout of another Integration, such as a React Layout around a Kita Page. Islands declared inside that Layout still hydrate.
+
+- [#1735](https://github.com/ecopages/ecopages/pull/1735) [`70fd503`](https://github.com/ecopages/ecopages/commit/70fd50373b999e02652b2750281595c77c55fa13) Thanks [@andeeplus](https://github.com/andeeplus)! - Fixed lazy scripts loading on another Component's trigger, or never, when two triggers of one Component share a kind, or two Components in one file share a script. Each trigger now loads its own scripts.
+
+- [#1733](https://github.com/ecopages/ecopages/pull/1733) [`7e4c874`](https://github.com/ecopages/ecopages/commit/7e4c874b347b3c498f5af3b2d9f03ef9cbdd0c02) Thanks [@andeeplus](https://github.com/andeeplus)! - A view that throws inside `ctx.renderPartial()` or `ctx.renderPartialData()` now raises a `PartialRenderError`, a subclass of `PageRenderError`, with what the view threw as its `cause`. An `HttpError` or a `Response` the view throws passes through as it is. Without an `app.onError` handler, the Endpoint answers it with a small HTML error fragment instead of a plain-text `Internal Server Error`; the fragment names the error in development only. For any response without a 2xx status, `applyPartial()` now rejects with a `PartialResponseError` from `@ecopages/core/client`, which carries the status and, for HTML, the parsed fragment. `PageRenderError` and `PartialRenderError` are exported from `@ecopages/core/errors`.
+
+- [#1741](https://github.com/ecopages/ecopages/pull/1741) [`3716dc4`](https://github.com/ecopages/ecopages/commit/3716dc4b6839daca839cbc4018249705a8d5c492) Thanks [@andeeplus](https://github.com/andeeplus)! - Pass whether the browser hydrates a render as `hydrates` on `ComponentRenderInput`, and add the `hydratesPages` renderer hook. A custom Integration that hydrates its Pages sets `hydratesPages: true` to get `hydrates: true` for its Pages and its own Layouts of those Pages.
+
+- [#1755](https://github.com/ecopages/ecopages/pull/1755) [`7cdd661`](https://github.com/ecopages/ecopages/commit/7cdd661f5e154e326315fb6e86e520e84ff6457d) Thanks [@andeeplus](https://github.com/andeeplus)! - An element now carries at most one Island Host: a scripted Component never stamps a root that is already another Component's Island Host. A wrapper, such as a Kita Component around a React Island or `({ children }) => children`, no longer overwrites that Island's attributes, which made React's `useId` differ from the server HTML on hydration.
+
+    The `finalizeIslandComponentRender` function exported by `@ecopages/core` leaves a root that is already an Island Host untouched.
+
+- Updated dependencies [[`256a15a`](https://github.com/ecopages/ecopages/commit/256a15a23831da9d2f96fd321b1e2064181e9e20), [`6679894`](https://github.com/ecopages/ecopages/commit/6679894a30873ac680ddb1ba5c06cd2a7f71c95c)]:
+    - @ecopages/dev-toolbar@0.19.0
+    - @ecopages/file-system@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes

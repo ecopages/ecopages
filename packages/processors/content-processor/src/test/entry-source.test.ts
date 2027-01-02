@@ -8,6 +8,7 @@ import { CONTENT_PROCESSOR_NAME } from '../constants.ts';
 import { readContentEntrySource } from '../entry-source.ts';
 import { contentProcessorPlugin } from '../plugin.ts';
 import { testContentSchema } from './test-schema.ts';
+import { contentIntegration } from './content-integration.ts';
 
 const tempRoots: string[] = [];
 
@@ -26,6 +27,7 @@ async function createApp(files: Record<string, string>) {
 		options: { collections: { docs: { contentDir: 'content/docs', schema: testContentSchema } } },
 	});
 	const appConfig = await finalizeEcoPagesConfig({
+		integrations: [contentIntegration()],
 		rootDir,
 		baseUrl: 'http://localhost:3000',
 		processors: [plugin],

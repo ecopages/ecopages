@@ -72,6 +72,10 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 		this.mdxCompilerOptions = mdxCompilerOptions;
 	}
 
+	override contentExtensions(): readonly string[] {
+		return this.mdxCompilerOptions ? this.mdxExtensions : [];
+	}
+
 	/** Types the imports of MDX files as Components when MDX is enabled. */
 	override appTypes(): AppTypes {
 		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions) } : {};

@@ -17,6 +17,7 @@ export function resolveWikiContentRoot(contentRoot?: string): string {
 export function createWikiScanner(contentRoot: string) {
 	return new ContentScanner({
 		contentRoot,
+		extensions: ['.mdx'],
 		schema: wikiFrontmatterSchema,
 		orderBy: compareWikiEntries,
 	});

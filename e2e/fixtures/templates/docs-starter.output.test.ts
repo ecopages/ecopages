@@ -120,6 +120,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		const contentRoot = path.join(appDir, 'src', 'content', 'docs');
 		entries = await new ContentScanner<DocsFrontmatter>({
 			contentRoot,
+			extensions: ['.mdx'],
 			schema: docsFrontmatterSchema,
 		}).getManifest();
 		appConfig = await loadEcoPagesConfig({ cwd: appDir });

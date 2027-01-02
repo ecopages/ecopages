@@ -14,6 +14,9 @@ export { parseCollectionSpecifier } from './constants.ts';
 /** Resolves once the generated collection modules exist. */
 export type EnsureCollectionsGenerated = () => Promise<void>;
 
+/** Throws when a collection's entries cannot be rendered as components. */
+export type AssertRenderable = (collectionName: string) => void;
+
 /**
  * Resolves a collection specifier to its generated module path.
  *
@@ -50,12 +53,17 @@ function createContentResolvePlugin(
 	collectionBrowserModules: Record<string, string>,
 	ensureCollectionsGenerated: EnsureCollectionsGenerated | undefined,
 	graph: 'server' | 'browser',
+	assertRenderable: AssertRenderable | undefined,
 ): EcoBuildPlugin {
 	return {
 		name: 'ecopages:content',
 		setup(build) {
 			const resolveGeneratedModule = async (args: { path: string }) => {
 				await ensureCollectionsGenerated?.();
+				const parsed = parseCollectionSpecifier(args.path);
+				if (parsed?.variant === 'server' || parsed?.variant === 'component') {
+					assertRenderable?.(parsed.collectionName);
+				}
 				const modulePath = resolveCollectionPath(
 					args.path,
 					collectionModules,
@@ -89,6 +97,7 @@ export function createContentPlugin(
 	collectionModules: Record<string, string>,
 	collectionServerModules: Record<string, string>,
 	ensureCollectionsGenerated?: EnsureCollectionsGenerated,
+	assertRenderable?: AssertRenderable,
 ): EcoBuildPlugin {
 	return createContentResolvePlugin(
 		collectionModules,
@@ -96,6 +105,7 @@ export function createContentPlugin(
 		{},
 		ensureCollectionsGenerated,
 		'server',
+		assertRenderable,
 	);
 }
 
@@ -115,6 +125,7 @@ export function createContentPluginBundler(
 	collectionServerModules: Record<string, string>,
 	collectionBrowserModules: Record<string, string> = {},
 	ensureCollectionsGenerated?: EnsureCollectionsGenerated,
+	assertRenderable?: AssertRenderable,
 ): EcoBuildPlugin {
 	return createContentResolvePlugin(
 		collectionModules,
@@ -122,6 +133,7 @@ export function createContentPluginBundler(
 		collectionBrowserModules,
 		ensureCollectionsGenerated,
 		'browser',
+		assertRenderable,
 	);
 }
 

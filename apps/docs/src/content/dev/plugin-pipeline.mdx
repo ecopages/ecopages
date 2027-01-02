@@ -235,7 +235,7 @@ flowchart TD
 
 One browser build can serve the entries of several Integrations, and a module has one URL and so one compiled form, whichever entry reached it. A plugin therefore decides whether to handle a module from the module itself: its path, extension or specifier.
 
-Ownership is by extension. `findIntegrationForFile()` returns the Integration with the longest registered extension the path ends with, so `about.kita.tsx` belongs to the Integration that registers `.kita.tsx` even when another registers `.tsx`. A Generated File module has no owner. Plugins derive their filters from the same extensions.
+Ownership is by extension. `findIntegrationForFile()` returns the Integration with the longest registered extension the path ends with, so `about.kita.tsx` belongs to the Integration that registers `.kita.tsx` even when another registers `.tsx`. A Generated File module has no owner. Plugins derive their filters from the same extensions. `contentExtensions()` names the endings an Integration compiles as content documents, which [content collections](/dev/content-processor) read.
 
 **Loaders** filter on the extensions they compile, so the MDX loader never claims another Integration's files.
 

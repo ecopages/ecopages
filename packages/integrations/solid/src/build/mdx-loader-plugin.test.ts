@@ -291,3 +291,10 @@ describe('Solid MDX compilation pipeline', () => {
 		expect(Object.keys(customMdx.fileTypes ?? {})).toEqual(['.solid.mdx', '.md']);
 	});
 });
+
+describe('solidPlugin content extensions', () => {
+	it('names the MDX endings, and none without MDX', () => {
+		expect(solidPlugin({ mdx: { extensions: ['.mdx', '.md'] } }).contentExtensions()).toEqual(['.mdx', '.md']);
+		expect(solidPlugin().contentExtensions()).toEqual([]);
+	});
+});

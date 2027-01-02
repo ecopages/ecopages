@@ -257,3 +257,10 @@ describe('ReactPlugin', () => {
 		expect(filter?.test('/tmp/project/src/pages/docs.mdx')).toBe(false);
 	});
 });
+
+describe('reactPlugin content extensions', () => {
+	it('names the MDX endings, and none without MDX', () => {
+		expect(reactPlugin({ mdx: { extensions: ['.mdx', '.md'] } }).contentExtensions()).toEqual(['.mdx', '.md']);
+		expect(reactPlugin().contentExtensions()).toEqual([]);
+	});
+});

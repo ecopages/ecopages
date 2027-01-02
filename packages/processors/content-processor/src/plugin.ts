@@ -91,6 +91,9 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	/** Absolute paths to generated browser-safe component loader modules. */
 	public readonly collectionBrowserModules: Record<string, string> = {};
 
+	/** For each collection with entries no Integration compiles, the file of one of them. */
+	private readonly uncompiledEntries = new Map<string, string>();
+
 	/** A content file of each collection that names each image, by the image's path, for the error of a missing one. */
 	private readonly contentFilesByImage = new Map<string, ReadonlyMap<string, string>>();
 
@@ -116,6 +119,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 				this.collectionServerModules,
 				this.collectionBrowserModules,
 				() => this.ensureCollectionsGenerated(),
+				(collectionName) => this.assertRenderable(collectionName),
 			),
 		].map((plugin) => ({ ...plugin, environments: ['browser'] as Array<'browser'> }));
 	}
@@ -124,8 +128,11 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		const hasImages = Object.values(this.options?.collections ?? {}).some(({ images }) => images?.length);
 		return [
 			{
-				...createContentPlugin(this.collectionModules, this.collectionServerModules, () =>
-					this.ensureCollectionsGenerated(),
+				...createContentPlugin(
+					this.collectionModules,
+					this.collectionServerModules,
+					() => this.ensureCollectionsGenerated(),
+					(collectionName) => this.assertRenderable(collectionName),
 				),
 				environments: ['server'],
 			},
@@ -204,6 +211,50 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		return path.join(this.context.srcDir, contentDir);
 	}
 
+	/** The file endings the app's Integrations compile as content documents. */
+	private getCompiledExtensions(): string[] {
+		if (!this.context) {
+			throw new Error('Content processor requires context to be set');
+		}
+		return [...new Set(this.context.config.integrations.flatMap((integration) => integration.contentExtensions()))];
+	}
+
+	/**
+	 * The file endings of one collection's entries: its `extensions`, or else those the Integrations compile.
+	 *
+	 * @throws When neither names any, since the collection would then be empty.
+	 */
+	private getCollectionExtensions(collectionName: string): string[] {
+		const extensions = this.getCollectionsConfig()[collectionName]?.extensions ?? this.getCompiledExtensions();
+		if (extensions.length === 0) {
+			throw new Error(
+				`Content collection "${collectionName}" has no file endings to read: no Integration compiles any. Set \`mdx\` on ecopagesJsxPlugin(), reactPlugin() or solidPlugin(), or add mdxPlugin(), to render its entries, or set \`extensions\` on the collection to read them as data.`,
+			);
+		}
+		return extensions;
+	}
+
+	private assertRenderable(collectionName: string): void {
+		const file = this.uncompiledEntries.get(collectionName);
+		if (file === undefined) return;
+		throw new Error(
+			`[ecopages] Content collection "${collectionName}" renders its entries as components, and no Integration compiles ${this.toSourceKey(file)}. Add its ending to \`mdx.extensions\` of ecopagesJsxPlugin(), reactPlugin() or solidPlugin() (or \`extensions\` of mdxPlugin()), or leave it out of the collection's \`extensions\`.`,
+		);
+	}
+
+	/** Warns about the Markdown and MDX files of a collection's folder that it does not read. */
+	private async warnUnreadFiles(collectionName: string): Promise<void> {
+		const contentRoot = this.getCollectionContentRoot(this.getCollectionsConfig()[collectionName]!.contentDir);
+		const extensions = this.getCollectionExtensions(collectionName);
+		const unread = (await fileSystem.glob(['**/*.md', '**/*.mdx'], { cwd: contentRoot })).filter(
+			(file) => !extensions.some((extension) => file.endsWith(extension)),
+		);
+		if (unread.length === 0) return;
+		logger.warn(
+			`Content collection "${collectionName}" does not read ${unread.sort().join(', ')}: its endings are ${extensions.join(', ')}. To read them, add their ending to the Integration's \`mdx.extensions\` (or \`extensions\` of mdxPlugin()), or to the collection's \`extensions\`.`,
+		);
+	}
+
 	private writeGeneratedFile(filePath: string, content: string): void {
 		fileSystem.ensureDir(path.dirname(filePath));
 		if (fileSystem.exists(filePath) && fileSystem.readFileSync(filePath) === content) {
@@ -226,7 +277,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		const scanner = new ContentScanner({
 			contentRoot: this.getCollectionContentRoot(definition.contentDir),
 			orderBy: definition.orderBy ?? compareEntriesBySlug,
-			extensions: definition.extensions,
+			extensions: this.getCollectionExtensions(collectionName),
 			schema: definition.schema,
 		});
 		this.scanners.set(collectionName, scanner);
@@ -263,6 +314,14 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		scanner.clearCache();
 
 		const entrySources = await scanner.getEntrySources();
+		await this.warnUnreadFiles(collectionName);
+		const compiled = this.getCompiledExtensions();
+		const rendered = entrySources.filter(({ filePath }) =>
+			compiled.some((extension) => filePath.endsWith(extension)),
+		);
+		const uncompiled = entrySources.find((source) => !rendered.includes(source));
+		if (uncompiled) this.uncompiledEntries.set(collectionName, uncompiled.filePath);
+		else this.uncompiledEntries.delete(collectionName);
 		const outputFile = getCollectionCachePath(this.context.cache, collectionName);
 		const serverOutputFile = getCollectionServerCachePath(this.context.cache, collectionName);
 		const browserOutputFile = getCollectionBrowserCachePath(this.context.cache, collectionName);
@@ -272,14 +331,9 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 			collectionName,
 			outputDir,
 			this.context.rootDir,
-			entrySources,
+			rendered,
 		);
-		const browserOutput = renderCollectionBrowserModule(
-			collectionName,
-			outputDir,
-			this.context.rootDir,
-			entrySources,
-		);
+		const browserOutput = renderCollectionBrowserModule(collectionName, outputDir, this.context.rootDir, rendered);
 
 		this.writeGeneratedFile(outputFile, entriesOutput);
 		this.writeGeneratedFile(serverOutputFile, componentsOutput);
@@ -346,15 +400,8 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		await this.regenerateCollections(Object.keys(this.getCollectionsConfig()));
 	}
 
-	private isCollectionEntryPath(
-		normalizedPath: string,
-		configuredExtensions: readonly string[] | undefined,
-	): boolean {
-		const extensions = configuredExtensions ?? ['.mdx'];
-		return extensions.some((ext) => {
-			const dotted = ext.startsWith('.') ? ext : `.${ext}`;
-			return normalizedPath.endsWith(dotted);
-		});
+	private isCollectionEntryPath(normalizedPath: string, collectionName: string): boolean {
+		return this.getCollectionExtensions(collectionName).some((extension) => normalizedPath.endsWith(extension));
 	}
 
 	private async handleContentFileChanges({ created, changed, deleted }: ProcessorWatchChanges): Promise<void> {
@@ -392,7 +439,7 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 							changedEntries: [],
 						};
 						collectionChanges.set(collectionName, changes);
-						this.recordCollectionWatchChange(changes, normalizedPath, event, definition.extensions);
+						this.recordCollectionWatchChange(changes, collectionName, normalizedPath, event);
 					}
 				}
 			}
@@ -403,11 +450,11 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 
 	private recordCollectionWatchChange(
 		changes: ContentCollectionWatchChanges,
+		collectionName: string,
 		filePath: string,
 		event: 'change' | 'create' | 'delete',
-		configuredExtensions: readonly string[] | undefined,
 	): void {
-		if (!this.isCollectionEntryPath(filePath, configuredExtensions)) {
+		if (!this.isCollectionEntryPath(filePath, collectionName)) {
 			return;
 		}
 		if (event === 'change') {

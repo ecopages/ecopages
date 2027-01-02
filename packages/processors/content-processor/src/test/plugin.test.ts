@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { Logger } from '@ecopages/logger';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IClientBridge } from '@ecopages/core/integration';
 import { requireBuildRuntime } from '@ecopages/core/integration/build';
@@ -12,6 +13,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { contentProcessorPlugin, ContentProcessorPlugin } from '../plugin.ts';
 import { z } from 'zod';
 import { testContentSchema } from './test-schema.ts';
+import { contentIntegration } from './content-integration.ts';
 
 const tempRoots: string[] = [];
 const watchBridge = {} as unknown as IClientBridge;
@@ -92,6 +94,7 @@ order: 1
 		});
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -128,6 +131,7 @@ order: 1
 			docs: { contentDir: 'content/docs' },
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -156,6 +160,7 @@ order: 1
 			},
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -211,10 +216,11 @@ order: 1
 		);
 		const plugin = contentProcessorPlugin({
 			options: {
-				collections: { docs: { contentDir: 'content/docs', extensions: ['.js'], schema: z.object({}) } },
+				collections: { docs: { contentDir: 'content/docs', schema: z.object({}) } },
 			},
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration(['.js'])],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -257,6 +263,7 @@ order: 1
 			docs: { contentDir: 'content/docs' },
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -298,6 +305,7 @@ order: 1
 			docs: { contentDir: 'content/docs' },
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -338,6 +346,7 @@ order: 1
 		});
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -391,6 +400,7 @@ order: 1
 		});
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -453,6 +463,7 @@ order: 1
 		});
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -517,6 +528,7 @@ order: 1
 			docs: { contentDir: 'content/docs' },
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -569,9 +581,10 @@ order: 2
 		fileSystem.ensureDir(contentDir);
 		fileSystem.write(introPath, frontmatter);
 		const plugin = createContentProcessorPlugin({
-			docs: { contentDir: 'content/docs', extensions: ['.mdx', '.react.mdx', '.mdx'] },
+			docs: { contentDir: 'content/docs' },
 		});
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration(['.mdx', '.react.mdx'])],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -605,6 +618,7 @@ order: 2
 
 		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -649,6 +663,7 @@ order: 2
 		);
 		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -705,6 +720,7 @@ order: 2
 
 		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -782,6 +798,7 @@ order: 1
 		const userPaths = ['/'];
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -821,6 +838,7 @@ order: ${index}
 		});
 
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -850,6 +868,7 @@ order: ${index}
 
 		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs' } });
 		const appConfig = await finalizeEcoPagesConfig({
+			integrations: [contentIntegration()],
 			rootDir,
 			baseUrl: 'http://localhost:3000',
 			processors: [plugin],
@@ -871,5 +890,78 @@ order: ${index}
 		await applyWatchChanges(watchConfig, { changed: [draftPath] });
 
 		expect(fileSystem.readFileSync(cacheFile)).toContain('draft');
+	});
+
+	const frontmatter = '---\ntitle: Title\ndescription: Test\norder: 1\n---\n';
+
+	async function setupDocs(
+		definition: { extensions?: string[] },
+		integrations: ReturnType<typeof contentIntegration>[],
+	) {
+		const rootDir = createTempRoot('ecopages-content-processor-endings-');
+		tempRoots.push(rootDir);
+		const contentDir = path.join(rootDir, 'src', 'content', 'docs');
+		fileSystem.ensureDir(contentDir);
+		fileSystem.write(path.join(contentDir, 'markdown.md'), frontmatter);
+		fileSystem.write(path.join(contentDir, 'component.mdx'), frontmatter);
+		const plugin = createContentProcessorPlugin({ docs: { contentDir: 'content/docs', ...definition } });
+		const appConfig = await finalizeEcoPagesConfig({
+			integrations,
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		await setupContentProcessor(plugin, appConfig);
+		return { plugin, entries: () => fileSystem.readFileSync(plugin.collectionModules.docs!) };
+	}
+
+	/** Resolves one collection specifier as the server build does. */
+	async function resolveSpecifier(plugin: ContentProcessorPlugin, specifier: string): Promise<unknown> {
+		const resolvers: Array<{ filter: RegExp; callback: (args: { path: string }) => unknown }> = [];
+		await plugin
+			.plugins()
+			.find((candidate) => candidate.environments?.includes('server'))
+			?.setup({
+				onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) =>
+					resolvers.push({ filter: options.filter, callback }),
+			} as unknown as EcoBuildPluginBuilder);
+		return resolvers.find(({ filter }) => filter.test(specifier))?.callback({ path: specifier });
+	}
+
+	test('a collection reads every file ending the Integrations compile, and renders them', async () => {
+		const { plugin, entries } = await setupDocs({}, [contentIntegration(['.mdx', '.md'])]);
+
+		expect(entries()).toContain('"slug":"markdown"');
+		expect(entries()).toContain('"slug":"component"');
+		await expect(resolveSpecifier(plugin, 'ecopages:content/docs/server')).resolves.toBeDefined();
+	});
+
+	test('a collection that names its endings is read as data with no Integration, and cannot be rendered', async () => {
+		const { plugin, entries } = await setupDocs({ extensions: ['.md'] }, []);
+
+		expect(entries()).toContain('"slug":"markdown"');
+		await expect(plugin.readEntrySource('docs', 'markdown')).resolves.toMatchObject({ source: frontmatter });
+		await expect(resolveSpecifier(plugin, 'ecopages:content/docs')).resolves.toBeDefined();
+		for (const specifier of ['ecopages:content/docs/server', 'ecopages:content/docs/component']) {
+			await expect(resolveSpecifier(plugin, specifier)).rejects.toThrow(
+				/no Integration compiles src\/content\/docs\/markdown\.md\..*`mdx\.extensions`.*collection's `extensions`/u,
+			);
+		}
+		expect(fileSystem.readFileSync(plugin.collectionServerModules.docs!)).not.toContain('markdown.md');
+	});
+
+	test('warns about the Markdown files of its folder that a collection does not read', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		onTestFinished(() => warn.mockRestore());
+
+		await setupDocs({}, [contentIntegration(['.mdx'])]);
+
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringMatching(/"docs" does not read markdown\.md: its endings are \.mdx\..*`extensions`/u),
+		);
+	});
+
+	test('fails a collection with no endings when no Integration compiles any', async () => {
+		await expect(setupDocs({}, [])).rejects.toThrow(/no Integration compiles any.*`extensions` on the collection/u);
 	});
 });

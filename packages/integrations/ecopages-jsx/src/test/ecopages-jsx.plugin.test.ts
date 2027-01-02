@@ -367,3 +367,8 @@ test('EcopagesJsxPlugin contributes a complete server DOM surface when Radiant i
 	assert.equal(ecopagesJsxPlugin().serverDom?.kind, 'complete');
 	assert.equal(ecopagesJsxPlugin({ radiant: false }).serverDom, undefined);
 });
+
+test('EcopagesJsxPlugin names the MDX endings as content, and none without MDX', () => {
+	assert.deepEqual(ecopagesJsxPlugin({ mdx: { extensions: ['.mdx', '.md'] } }).contentExtensions(), ['.mdx', '.md']);
+	assert.deepEqual(ecopagesJsxPlugin().contentExtensions(), []);
+});

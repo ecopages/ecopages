@@ -25,10 +25,10 @@ flowchart LR
 
 ## Scanning
 
-One `ContentScanner` per collection reads `**/*<ext>` under `srcDir/<contentDir>`, for the collection's `extensions` (default `['.mdx']`). For each file it:
+One `ContentScanner` per collection reads `**/*<ext>` under `srcDir/<contentDir>`, for the collection's `extensions`, which default to the endings the app's Integrations compile (`IntegrationPlugin.contentExtensions()`). With neither the generation fails, and a `.md` or `.mdx` file the endings leave out is warned about. The server and browser modules import only the entries an Integration compiles, and resolving them fails for a collection with any other entry. For each file it:
 
 - parses the YAML frontmatter and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, and with it `ecopages build`, instead of the first request,
-- derives `slug`, the path below the content root without its extension, and `segments`, `slug.split('/')`. The longest matching extension wins, so `.react.mdx` is stripped whole when `.mdx` is declared too.
+- derives `slug`, the path below the content root without its extension, and `segments`, `slug.split('/')`. The longest matching extension wins, so `.react.mdx` is stripped whole when `.mdx` is compiled too.
 
 Two files whose slug is the same, such as `intro.mdx` and `intro.react.mdx`, fail the generation with an error that names both.
 

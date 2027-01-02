@@ -245,6 +245,16 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	}
 
 	/**
+	 * The file endings this Integration compiles as content documents, such as `.mdx`.
+	 *
+	 * @remarks
+	 * Content collections read exactly the files these name, so an app declares them once, on the Integration.
+	 */
+	contentExtensions(): readonly string[] {
+		return [];
+	}
+
+	/**
 	 * Source files this Integration needs in the production server graph besides its routes.
 	 *
 	 * @remarks

@@ -193,6 +193,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		return (...module) => serverComponents.replaceBrowserModule(appConfig, ...module);
 	}
 
+	override contentExtensions(): readonly string[] {
+		return this.mdxCompilerOptions ? this.mdxExtensions : [];
+	}
+
 	/** Types the imports of MDX files as React components when MDX is enabled. */
 	override appTypes(): AppTypes {
 		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, REACT_MDX_FILE_TYPE) } : {};

@@ -2,6 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
+import { waitForSentRequests } from '../../utils/sent-requests';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
 const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
@@ -343,8 +344,14 @@ test.describe('eco-commerce template', () => {
 		await min.fill('50');
 		await max.fill('1500');
 		await material.locator('summary').hover();
+		const searches: string[] = [];
+		page.on('request', (request) => {
+			if (request.url().includes('/search/?')) searches.push(request.url());
+		});
 		await page.mouse.down();
-		await page.waitForTimeout(500);
+		await expect(material.locator('summary')).toBeFocused();
+		await waitForSentRequests(page);
+		expect(searches, 'the prices wait for the click to end').toEqual([]);
 		await page.mouse.up();
 
 		await expect(page).toHaveURL(/min=50&max=1500&/);
@@ -377,11 +384,16 @@ test.describe('eco-commerce template', () => {
 	test('a visitor who types a price and follows a link gets the page of the link', async ({ page }) => {
 		const { min } = await openPrices(page);
 
+		const priceSearches: string[] = [];
+		page.on('request', (request) => {
+			if (request.url().includes('min=50')) priceSearches.push(request.url());
+		});
 		await min.fill('50');
 		await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Seating' }).click();
 
 		await expect(page.getByRole('heading', { level: 1, name: 'Seating' })).toBeVisible();
-		await page.waitForTimeout(500);
+		await waitForSentRequests(page);
+		expect(priceSearches).toEqual([]);
 		await expect(page).toHaveURL(/\/collections\/living\/seating\/$/);
 	});
 
@@ -652,11 +664,11 @@ test.describe('eco-commerce template', () => {
 		await line(lounger.title)
 			.getByRole('button', { name: `Remove ${lounger.title}` })
 			.click();
+		await page.clock.runFor(1_000);
 		await page.clock.resume();
-		await page.waitForTimeout(1_000);
 
+		await expect(line(lounger.title), 'the page renders once no change waits or rests').toHaveCount(0);
 		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);
-		await expect(line(lounger.title)).toHaveCount(0);
 	});
 
 	test('changes in the drawer over a slow order page keep the drawer open', async ({ page }) => {

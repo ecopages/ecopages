@@ -7,6 +7,7 @@ import { expect, test } from '../../app-fixture';
 import { watchForDocumentReload } from '../../utils/document-reload';
 import { trackHmrBatches, waitForHmrConnected } from '../../utils/hmr';
 import { gotoAndWait } from '../../utils/test-helpers';
+import { waitForSentRequests } from '../../utils/sent-requests';
 
 const PAGE_FILE = 'src/pages/index.tsx';
 const HMR_TIMEOUT_MS = 15_000;
@@ -215,9 +216,11 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await asked;
 		await save([[file, source.replace("'Clicks'", "'Knocks'")]]);
 		const refused = page.waitForResponse((response) => response.status() === 409);
+		const currentNamed = page.waitForResponse((response) => response.url().includes('/@build?url='));
 		saved.resolve();
 		await refused;
-		await page.waitForTimeout(1_000);
+		await (await currentNamed).finished();
+		await waitForSentRequests(page);
 
 		await expect(button).toHaveText('Knocks 2', { timeout: HMR_TIMEOUT_MS });
 		await expectNoReload();

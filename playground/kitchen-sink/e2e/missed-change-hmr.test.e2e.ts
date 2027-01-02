@@ -6,6 +6,7 @@ import { holdModule, trackHmrBatches, waitForHmrConnected, waitForHmrUpdate } fr
 import { getPrimaryLinkTestId } from '../src/data/primary-links';
 import { HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS } from './helpers';
 import { watchForDocumentReload } from './test-support';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 
 const timeout = HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS;
 
@@ -110,7 +111,9 @@ test.describe('A source change while a page is not connected @hmr', () => {
 		hold.release();
 
 		await expect(page.locator('main')).toContainText('MISSED', { timeout });
-		await page.waitForTimeout(500);
+		/** The module the page held has run by now, so the text below shows it did not put the earlier one back. */
+		await page.waitForLoadState('networkidle');
+		await waitForReactHydration(page.locator('main h1'));
 		await expect(page.locator('main')).toContainText('MISSED', { timeout });
 	});
 

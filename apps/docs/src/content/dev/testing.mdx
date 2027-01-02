@@ -29,6 +29,9 @@ sources:
   - scripts/check-portability.ts
   - scripts/check-ignored-files.ts
   - scripts/check-templates.ts
+  - scripts/page-audit.ts
+  - scripts/page-audit-cli.ts
+  - scripts/vitest-file-durations-reporter.ts
   - scripts/typecheck-fixtures.ts
   - .husky/pre-commit
   - .github/workflows/ci.yml
@@ -123,14 +126,23 @@ A helper moves into this package only after it proved stable across packages.
 | --- | --- | --- |
 | Fixtures in `e2e/fixtures` | `browser-router-*`, `base-path-*`, `core-hmr-*`, `endpoints-only-*`, `html-pages-*`, `response-headers-*`, `react-*`, `browser-build-*`, `browser-module-identity-*`, `module-identity-*`, `css-modules-*`, `web-workers-*`, `lazy-custom-element-*`, `imported-views-*`, `streaming-*`, `solid-*`, `recipe-*` | Small apps made for one purpose, under `ecopages dev`, `preview` or `start` as the project name says. |
 | Templates | `template-<id>-control-start-e2e`, `template-<id>-control-dev-e2e`, `template-<id>-dev-e2e`, `template-<id>-start-e2e` | An official template copied from `templates/<id>`; see [Template projects](#template-projects). |
-| Playground apps | `cross-integration-*`, `eco-blog-e2e`, `react-server-*` | The kitchen-sink playground and `playground/eco-blog`: every Integration on one site. `playground/react-server` holds the server components and server functions, and `no-router` runs it with islands alone. The suffix names the mode: `dev`, `rapid-navigation-dev`, `linked-package-dev`, `fresh-dev` (a copy with no `.eco`), `preview`, `moved-start`, `hmr-node`, and the Bun cells `bun-parity`, `bun-build` and `bun-start`. |
+| Playground apps | `cross-integration-*`, `eco-blog-e2e`, `react-server-*` | The kitchen-sink playground and `playground/eco-blog`: every Integration on one site. `playground/react-server` holds the server components and server functions, and `no-router` runs it with islands alone. The suffix names the mode: `dev`, `rapid-navigation-dev`, `linked-package-dev`, `fresh-dev` (a copy with no `.eco`), `preview`, `moved-start`, `hmr-node`, and the Bun cells `bun-parity` and `bun-start` ([Runtimes](#runtimes)). |
 | Serve closure | `start-closure-e2e`, `start-closure-bun-e2e` | Builds a kitchen-sink copy, runs `dist/server/app.mjs` with preloads that throw when the start loads a build-only package (`forbid-build-packages`) or a development module of core (`forbid-dev-modules`), and requests every route ([Overview](/dev#core-source-layers)). |
+
+### Runtimes
+
+A suite has one full runtime, Node. Bun runs parity smokes, and gets a cell of its own only where Bun behaves differently: a Bun cell that repeats a Node suite costs another build and server boot and finds nothing new.
+
+- **Core's own Bun branches**, in the server graph build and import resolution: `cross-integration-bun-parity-e2e`, `start-closure-bun-e2e`, `module-identity-bun-dev-e2e`, `module-identity-bun-start-e2e`, `template-electrobun-control-start-e2e` and `smoke:standalone`, beside the unit tests.
+- **Bun's implementation of Node APIs**, which is response streaming, the abort on a client disconnect and `AsyncLocalStorage`: `react-streaming-bun-start-e2e`, `solid-start-bun-e2e` (only `solid.streaming.test.e2e.ts`) and `react-server-bun-start-e2e`.
 
 ### Template projects
 
 The `control` projects run one test per template: a control of the home page responds, and responds again after a link, and the console has no error. Every template runs it from its production build, and one that uses React or Solid also in development. `visits` in `controls.test.e2e.ts` names the control and the link.
 
-The production builds also run `pages.test.e2e.ts`, which follows the links from the home page and the 404 page in the light and the dark scheme. It checks the status of each page, its width at 390 px, its keyboard access and its contrast. It does not measure text over an image, in an SVG or behind a sign-in, and it checks at most 12 pages of a folder. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, runs that too.
+The page audit, `pages.test.e2e.ts`, runs on the production builds too. It follows the links from the home page and the 404 page in the light and the dark scheme. It checks the status of each page, its width at 390 px, its keyboard access and its contrast. It does not measure text over an image, in an SVG or behind a sign-in, and it checks at most 12 pages of a folder. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, runs that too. Each of these projects runs on one worker, so it builds its template once.
+
+The audit crawls every page, so CI runs it for every template only when a change can reach one: a file under `templates/`, a workspace package a template depends on, the audit's spec, `e2e/app-fixture.ts` or the lockfile (`scripts/page-audit.ts`). It always runs for `main`, nightly on `next` and by hand. A run outside CI includes it; `ECOPAGES_E2E_PAGE_AUDIT=false` leaves it out. The controls run on every template for every change.
 
 `eco-commerce`, `ecoshop` and `docs-starter` have projects of their own for what only they do, such as the WebMCP tools, a cart without JavaScript and revalidation.
 
@@ -155,6 +167,8 @@ Tests of one worker share its server, so an edit must not outlive its test:
 - **Restore each file and wait until the dev server took it.** Call `trackHmrBatches(page)` before navigation, and pass the originals to the function it returns in `afterEach`, while the page is open. It writes only what changed and deletes a file whose original is `null`. Asserting the restored output is not enough after a broken save, since the server keeps answering with the last good output. A page loaded too early reloads to recover ([Dev server](/dev/dev-server#refusing-an-outdated-request)), which loses the next test's click.
 - **Before a click on server HTML, wait until the browser owns it**: `waitForReactHydration()`, `waitForLitHydration()` or `waitForNavigationOwner()`.
 - **A test that needs a cold vendor graph** gets a spec file and a project of its own, as the `browser-build-*-dev-e2e` projects do. With a `grep` on a title, a renamed test would run in no project.
+- **Wait for a condition, never for a fixed time**: a DOM state, a request or response, a held route, or `expect.poll`. To let a timer of the page end, install Playwright's clock and `runFor` it.
+- **To assert that a request was not sent**, wait for what would have made the page send it, such as an answer or a busy state, then call `waitForSentRequests(page)` from `e2e/utils/sent-requests.ts`, which returns once the test has heard of every earlier request.
 - **To assert that an update did not reload the page**, call `watchForDocumentReload(page)` just before the edit, and the function it returns after it.
 
 `trackRuntimeErrors(page).assertClean()` fails on every uncaught page error, on hydration errors, the minified ones of a production React included, and on every console error the Ecopages client code logs (`[ecopages]` or `[EcoRouter]`), since most of those are caught and reach no `pageerror`.
@@ -193,11 +207,11 @@ Static checks run beside them:
 ## What runs where
 
 - **Commit hook** (`.husky/pre-commit`): `lint-staged`, then `typecheck` and `test:vitest`. It runs no Playwright and no smoke script. A docs-only commit runs it too, unless committed with `--no-verify`.
-- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`; `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
+- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`; `unit` runs `test:vitest`, which prints the seconds of each test file (`scripts/vitest-file-durations-reporter.ts`, with no budget), then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
 - **`node-26`** (pull requests): `smoke:recipes` on Node 26.
-- **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
+- **`e2e`** (pull requests, pushes and nightly): the four-shard `pnpm test:e2e` matrix behind one required check, with the [page audit](#template-projects) when the change needs it; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
 - **`windows`** (pull requests): `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests delete their database folder in a global teardown that retries, because Windows refuses to delete a folder right after its database is closed.
 - **`standalone-macos`** and **`standalone-linux`** (pull requests into `main` and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads `dist/`. The Linux job starts it in a `node:24-slim` container and expects `/` to answer 200, so a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. Without an upload the Linux job is skipped.
 - **`docs`**: `test:e2e:docs`, only when `apps/docs`, a package it builds on, the docs specs, the shared e2e code, the lockfile, `package.json`, the Playwright config or `ci.yml` changed, and always in a run by hand.
 
-Pushes to `next` and `main` run only the `e2e` and `docs` jobs.
+Pushes to `next` and `main` run only the `e2e` and `docs` jobs, and the nightly run only `e2e`, on `next`.

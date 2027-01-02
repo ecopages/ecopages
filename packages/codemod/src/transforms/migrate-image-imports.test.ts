@@ -2,12 +2,14 @@ import { spawnSync } from 'node:child_process';
 import {
 	chmodSync,
 	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
@@ -15,17 +17,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import jscodeshift from 'jscodeshift';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { run as runCli } from '../cli.ts';
 import transform, { type ImageImportOptions } from './migrate-image-imports.ts';
 import { oldImageName } from './image-catalog.ts';
 import { findModulesImportingImages } from './images-imports.ts';
+
+vi.mock(import('node:child_process'), { spy: true });
 
 const fixturesDir = fileURLToPath(new URL('./__fixtures__/migrate-image-imports', import.meta.url));
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
 const j = jscodeshift.withParser('tsx');
 
-/** The command starts three processes in turn, which takes over 5 seconds on a busy machine. */
-const COMMAND_TIMEOUT_MS = 30_000;
+/** The command starts three processes in turn; the margin covers a busy machine, where one run has taken 27 seconds. */
+const COMMAND_TIMEOUT_MS = 60_000;
 
 const folders: string[] = [];
 
@@ -84,9 +89,84 @@ const listFiles = (directory: string) =>
 		.map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)))
 		.sort();
 
+/** The files jscodeshift would read for a path it is given. */
+function filesAt(target: string): string[] {
+	if (!existsSync(target)) return [];
+	if (!statSync(target).isDirectory()) return [target];
+	return listFiles(target).map((file) => path.join(target, file));
+}
+
+/** One jscodeshift run the command asked for: its options, and the paths it was given. */
+type Pass = { options: string[]; paths: string[] };
+
+/** What jscodeshift does with the arguments of a pass, with the transform applied in this process. */
+function applyPass(root: string, { options, paths }: Pass) {
+	if (options.includes('--dry')) return;
+	const flag = (name: string) => options.findLast((option) => option.startsWith(`${name}=`))?.slice(name.length + 1);
+	const extensions = flag('--extensions')!.split(',');
+	const phase = flag('--phase') as ImageImportOptions['phase'];
+	for (const file of paths.flatMap((target) => filesAt(path.resolve(root, target)))) {
+		if (!extensions.includes(path.extname(file).slice(1))) continue;
+		writeFileSync(file, migrate(root, path.relative(root, file), { phase }).output);
+	}
+}
+
+/**
+ * Runs the command in this process from `root`, with no jscodeshift process.
+ *
+ * @remarks
+ * The command decides which passes run, over which paths and with which options; each is applied by
+ * {@link applyPass}. The process runs below cover how jscodeshift reads those arguments and how it exits.
+ */
+function runCommand(root: string, ...args: string[]) {
+	const passes: Pass[] = [];
+	let stderr = '';
+	const spies = [
+		vi.spyOn(process, 'cwd').mockReturnValue(root),
+		vi.spyOn(process.stdout, 'write').mockReturnValue(true),
+		vi.spyOn(process.stderr, 'write').mockImplementation((text) => {
+			stderr += String(text);
+			return true;
+		}),
+	];
+	const spawn = vi.mocked(spawnSync).mockImplementation(((_command: string, argv: string[]) => {
+		const phaseAt = argv.findIndex((arg) => arg.startsWith('--phase='));
+		const pass = { options: argv.slice(1, phaseAt + 1), paths: argv.slice(phaseAt + 1) };
+		passes.push(pass);
+		applyPass(root, pass);
+		return { status: 0 };
+	}) as unknown as typeof spawnSync);
+	try {
+		return { status: runCli(['migrate-image-imports', ...args]), stderr, passes };
+	} finally {
+		for (const spy of [...spies, spawn]) spy.mockRestore();
+	}
+}
+
+/** Runs the command as a user does, in a process of its own. */
+const runProcess = (root: string, ...args: string[]) =>
+	spawnSync(process.execPath, [cli, 'migrate-image-imports', ...args, '--run-in-band'], {
+		cwd: root,
+		encoding: 'utf-8',
+	});
+
+/** An app made of the input of the fixture `name`. */
+function createFixtureApp(name: string, images: string[]): string {
+	const root = createApp({}, images);
+	cpSync(path.join(fixturesDir, name, 'input'), root, { recursive: true });
+	return root;
+}
+
+function expectFixtureOutput(root: string, name: string) {
+	const expected = path.join(fixturesDir, name, 'output');
+	const files = listFiles(path.join(fixturesDir, name, 'input'));
+	expect(Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')]))).toEqual(
+		Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
+	);
+}
+
 describe('migrate-image-imports', () => {
 	it.each([
-		['react', ['src/images/logo-on-gh-dark.png']],
 		['lit-jsx', ['src/images/logo-on-gh-dark.png']],
 		['react-better-auth', []],
 		[
@@ -98,25 +178,24 @@ describe('migrate-image-imports', () => {
 			],
 		],
 		['kitchen-sink', ['src/images/kita-kamakura.png']],
-	])(
-		'migrates the files of %s from the command line',
-		(app, images) => {
-			const root = createApp({}, images);
-			cpSync(path.join(fixturesDir, app, 'input'), root, { recursive: true });
+	])('migrates the files of %s', (app, images) => {
+		const root = createFixtureApp(app, images);
 
-			const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
-				cwd: root,
-				encoding: 'utf-8',
-			});
+		const run = runCommand(root);
+
+		expect(run.status, run.stderr).toBe(0);
+		expectFixtureOutput(root, app);
+	});
+
+	it(
+		'migrates the files of react from the command line',
+		() => {
+			const root = createFixtureApp('react', ['src/images/logo-on-gh-dark.png']);
+
+			const run = runProcess(root);
 
 			expect(run.status, run.stderr).toBe(0);
-			const expected = path.join(fixturesDir, app, 'output');
-			const files = listFiles(path.join(fixturesDir, app, 'input'));
-			expect(
-				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf-8')])),
-			).toEqual(
-				Object.fromEntries(files.map((file) => [file, readFileSync(path.join(expected, file), 'utf-8')])),
-			);
+			expectFixtureOutput(root, 'react');
 		},
 		COMMAND_TIMEOUT_MS,
 	);
@@ -451,12 +530,6 @@ export const own = () => plantJpg.attributes.src;
 		expect(reports.join('\n')).toContain('lostPng is left');
 	});
 
-	const runCommand = (root: string, ...args: string[]) =>
-		spawnSync(process.execPath, [cli, 'migrate-image-imports', ...args, '--run-in-band'], {
-			cwd: root,
-			encoding: 'utf-8',
-		});
-
 	const PAGE = "import { plantJpg } from 'ecopages:images';\n";
 	const pages = { 'src/pages/index.ts': PAGE, 'src/other.ts': PAGE };
 	const readConfig = (root: string) => readFileSync(path.join(root, 'eco.config.ts'), 'utf-8');
@@ -501,7 +574,6 @@ export const own = () => plantJpg.attributes.src;
 			expect(run.stderr).toContain(count);
 			expect(run.stderr).toContain(path.normalize(listed));
 		},
-		COMMAND_TIMEOUT_MS,
 	);
 
 	it.each([
@@ -523,44 +595,59 @@ export const own = () => plantJpg.attributes.src;
 			},
 			[],
 		],
-	])(
-		'migrates the config after %s',
-		(_case, files: Record<string, string>, args) => {
-			const root = createApp(files);
+	])('migrates the config after %s', (_case, files: Record<string, string>, args) => {
+		const root = createApp(files);
 
-			const run = runCommand(root, ...args);
+		const run = runCommand(root, ...args);
 
-			expect(run.status, run.stderr).toBe(0);
-			expect(readConfig(root)).not.toContain('sourceDir');
-			expect(run.stderr).not.toContain('The config is left');
-		},
-		COMMAND_TIMEOUT_MS,
-	);
+		expect(run.status, run.stderr).toBe(0);
+		expect(readConfig(root)).not.toContain('sourceDir');
+		expect(run.stderr).not.toContain('The config is left');
+	});
+
+	it.each([
+		['an option whose value is apart from it', ['src', '--ignore-pattern', '**/legacy/**'], '**/legacy/**'],
+		['the folder of the images apart from its option', ['--images', 'src/images'], 'src/images'],
+	])('takes no path from %s', (_case, args, value) => {
+		const { passes } = runCommand(createApp(pages), ...args);
+
+		expect(passes[0].paths).toEqual(['src']);
+		expect(passes[0].options).toContain(value);
+	});
+
+	it('migrates the config in the run that finishes the last module', () => {
+		const root = createApp(pages);
+
+		runCommand(root, 'src/pages/index.ts');
+		expect(readConfig(root)).toBe(CONFIG);
+		const run = runCommand(root, 'src/other.ts');
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(readConfig(root)).not.toContain('sourceDir');
+	});
+
+	it.each(['--dry', '--dry=true'])('says in a dry run that the config change does not show, with %s', (flag) => {
+		const root = createApp(pages);
+
+		const run = runCommand(root, flag);
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(run.passes).toHaveLength(1);
+		expect(run.passes[0].options).toContain('--dry');
+		expect(run.stderr).toContain('it does not show whether the config would change');
+		expect(readConfig(root)).toBe(CONFIG);
+	});
 
 	it(
-		'migrates the config in the run that finishes the last module',
+		'writes nothing in a dry run from the command line',
 		() => {
 			const root = createApp(pages);
 
-			runCommand(root, 'src/pages/index.ts');
-			expect(readConfig(root)).toBe(CONFIG);
-			const run = runCommand(root, 'src/other.ts');
-
-			expect(run.status, run.stderr).toBe(0);
-			expect(readConfig(root)).not.toContain('sourceDir');
-		},
-		COMMAND_TIMEOUT_MS,
-	);
-
-	it.each(['--dry', '--dry=true'])(
-		'says in a dry run that the config change does not show, with %s',
-		(flag) => {
-			const root = createApp(pages);
-
-			const run = runCommand(root, flag);
+			const run = runProcess(root, '--dry=true');
 
 			expect(run.status, run.stderr).toBe(0);
 			expect(run.stderr).toContain('it does not show whether the config would change');
+			expect(readFileSync(path.join(root, 'src/other.ts'), 'utf-8')).toBe(PAGE);
 			expect(readConfig(root)).toBe(CONFIG);
 		},
 		COMMAND_TIMEOUT_MS,
@@ -578,58 +665,46 @@ export const own = () => plantJpg.attributes.src;
 		);
 	});
 
-	it(
-		'does not count the modules of an app below the root, which has images of its own',
-		() => {
-			const root = createApp({ 'src/a.ts': PAGE, 'docs/eco.config.ts': CONFIG, 'docs/src/a.ts': PAGE });
+	it('does not count the modules of an app below the root, which has images of its own', () => {
+		const root = createApp({ 'src/a.ts': PAGE, 'docs/eco.config.ts': CONFIG, 'docs/src/a.ts': PAGE });
 
-			const run = runCommand(root);
+		const run = runCommand(root);
 
-			expect(run.status, run.stderr).toBe(0);
-			expect(readConfig(root)).not.toContain('sourceDir');
-			expect(run.stderr).not.toContain('The config is left');
-		},
-		COMMAND_TIMEOUT_MS,
-	);
+		expect(run.status, run.stderr).toBe(0);
+		expect(readConfig(root)).not.toContain('sourceDir');
+		expect(run.stderr).not.toContain('The config is left');
+	});
 
-	it(
-		'skips a symlink to itself, which holds no module',
-		() => {
-			const root = createApp({ 'src/a.ts': PAGE });
-			symlinkSync('loop', path.join(root, 'loop'));
+	it('skips a symlink to itself, which holds no module', () => {
+		const root = createApp({ 'src/a.ts': PAGE });
+		symlinkSync('loop', path.join(root, 'loop'));
 
-			const run = runCommand(root);
+		const run = runCommand(root);
 
-			expect(run.status, run.stderr).toBe(0);
-			expect(readConfig(root)).not.toContain('sourceDir');
-		},
-		COMMAND_TIMEOUT_MS,
-	);
+		expect(run.status, run.stderr).toBe(0);
+		expect(readConfig(root)).not.toContain('sourceDir');
+	});
 
 	it.for([
 		['cannot be listed', 0o000],
 		['can be listed but not entered', 0o444],
-	] as const)(
-		'leaves the config and names a folder that %s',
-		{ timeout: COMMAND_TIMEOUT_MS },
-		([, mode], { skip }) => {
-			const root = createApp({ 'src/a.ts': PAGE, 'data/b.ts': PAGE });
-			const locked = path.join(root, 'data');
-			chmodSync(locked, mode);
-			try {
-				skip(isReadable(path.join(locked, 'b.ts')), 'chmod has no effect here');
+	] as const)('leaves the config and names a folder that %s', ([, mode], { skip }) => {
+		const root = createApp({ 'src/a.ts': PAGE, 'data/b.ts': PAGE });
+		const locked = path.join(root, 'data');
+		chmodSync(locked, mode);
+		try {
+			skip(isReadable(path.join(locked, 'b.ts')), 'chmod has no effect here');
 
-				const run = runCommand(root);
+			const run = runCommand(root);
 
-				expect(run.status, run.stderr).toBe(0);
-				expect(readConfig(root)).toBe(CONFIG);
-				expect(run.stderr).toContain('The config is left as it was: data could not be read');
-				expect(run.stderr).not.toContain('    at ');
-			} finally {
-				chmodSync(locked, 0o755);
-			}
-		},
-	);
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).toBe(CONFIG);
+			expect(run.stderr).toContain('The config is left as it was: data could not be read');
+			expect(run.stderr).not.toContain('    at ');
+		} finally {
+			chmodSync(locked, 0o755);
+		}
+	});
 
 	it.each([
 		['an import', 'a.ts', PAGE, true],
@@ -656,22 +731,6 @@ export const own = () => plantJpg.attributes.src;
 			unread: [],
 		});
 	});
-
-	it(
-		'leaves the config when a file could not be transformed',
-		() => {
-			const root = createApp({
-				'src/pages/index.ts': "import { plantJpg } from 'ecopages:images';\nexport const broken = ;\n",
-			});
-
-			const run = runCommand(root);
-
-			expect(run.status).toBe(1);
-			expect(readFileSync(path.join(root, 'eco.config.ts'), 'utf-8')).toBe(CONFIG);
-			expect(run.stderr).toContain('since a file could not be transformed');
-		},
-		COMMAND_TIMEOUT_MS,
-	);
 
 	it('leaves a code block of an MDX file and reports it', () => {
 		const block = "```tsx\nimport { plantJpg } from 'ecopages:images';\n```\n";
@@ -887,18 +946,17 @@ export default defineConfig({
 	);
 
 	it(
-		'exits with an error when a file cannot be transformed',
+		'exits with an error and leaves the config when a file cannot be transformed',
 		() => {
 			const root = createApp({
 				'src/pages/broken.tsx': "import { plantJpg } from 'ecopages:images';\nconst = ;\n",
 			});
 
-			const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
-				cwd: root,
-				encoding: 'utf-8',
-			});
+			const run = runProcess(root);
 
 			expect(run.status, run.stdout).toBe(1);
+			expect(readConfig(root)).toBe(CONFIG);
+			expect(run.stderr).toContain('since a file could not be transformed');
 		},
 		COMMAND_TIMEOUT_MS,
 	);

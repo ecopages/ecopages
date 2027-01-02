@@ -53,7 +53,5 @@ describe('eco.page layout types', () => {
 		eco.page<{}, Element>({ layout: ComponentHeader, render: () => '' });
 		// @ts-expect-error a layout entry's component must accept LayoutProps too
 		eco.page<{}, Element>({ layout: [{ component: Header }], render: () => '' });
-
-		expect(true).toBe(true);
 	});
 });

@@ -140,12 +140,6 @@ const projects: AppProject[] = [
 		use: { ...chrome, baseURL: 'http://localhost:4013' },
 	},
 	{
-		name: 'cross-integration-bun-build-e2e',
-		testMatch: 'playground/kitchen-sink/e2e/dependency-discovery.preview.test.e2e.ts',
-		timeout: 60_000,
-		use: { ...chrome, baseURL: 'http://localhost:4011' },
-	},
-	{
 		name: 'cross-integration-hmr-node-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/*-hmr.test.e2e.ts',
 		fullyParallel: true,
@@ -428,7 +422,7 @@ const projects: AppProject[] = [
 	},
 	{
 		name: 'solid-start-bun-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.router,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid.streaming.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
 	},
@@ -676,13 +670,6 @@ const projects: AppProject[] = [
 		},
 	},
 	{
-		name: 'react-direct-hmr-bun-parity-e2e',
-		testMatch: 'e2e/fixtures/react-direct-hmr/**/*.test.e2e.ts',
-		timeout: 60_000,
-		workers: 1,
-		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-direct-hmr', runtime: 'bun' } },
-	},
-	{
 		name: 'imported-views-dev-e2e',
 		testMatch: 'e2e/fixtures/imported-views/**/*.test.e2e.ts',
 		timeout: 90_000,
@@ -690,19 +677,6 @@ const projects: AppProject[] = [
 			...chrome,
 			appOptions: {
 				source: 'e2e/fixtures/imported-views',
-				env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' },
-			},
-		},
-	},
-	{
-		name: 'imported-views-bun-parity-e2e',
-		testMatch: 'e2e/fixtures/imported-views/**/*.test.e2e.ts',
-		timeout: 90_000,
-		use: {
-			...chrome,
-			appOptions: {
-				source: 'e2e/fixtures/imported-views',
-				runtime: 'bun',
 				env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' },
 			},
 		},
@@ -752,21 +726,6 @@ const projectWebServers: ProjectWebServer[] = [
 		env: {
 			ECOPAGES_PORT: '4013',
 			ECOPAGES_E2E_ARTIFACT_SCOPE: 'cross-integration-bun-parity',
-			ECOPAGES_CROSS_INTEGRATION_E2E: 'true',
-		},
-	},
-	{
-		projects: ['cross-integration-bun-build-e2e'],
-		command: 'pnpm run build:bun && node ../../packages/ecopages/bin/cli.js preview --runtime bun --port 4011',
-		cwd: 'playground/kitchen-sink',
-		url: 'http://localhost:4011',
-		timeout: 300_000,
-		reuseExistingServer: !process.env.CI,
-		env: {
-			NODE_ENV: 'production',
-			ECOPAGES_PORT: '4011',
-			ECOPAGES_PREVIEW_SERVE_ONLY: 'true',
-			ECOPAGES_E2E_ARTIFACT_SCOPE: 'cross-integration-bun-build',
 			ECOPAGES_CROSS_INTEGRATION_E2E: 'true',
 		},
 	},

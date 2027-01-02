@@ -51,12 +51,7 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 	const judge = (id: string): Verdict => {
 		const known = verdicts.get(id);
 		if (known !== undefined) return known;
-		const file = findModuleFile(id);
-		const denied = file === undefined ? undefined : describeDeniedFile(root, file);
-		const verdict: Verdict =
-			file === undefined || denied !== undefined
-				? { denied, realId: id }
-				: { realId: `${toRolldownModuleId(realpathIfPresent(file))}${id.slice(file.length)}` };
+		const verdict = readVerdict(root, id);
 		verdicts.set(id, verdict);
 		if (verdict.denied === undefined) verdicts.set(verdict.realId, { realId: verdict.realId });
 		return verdict;
@@ -125,10 +120,27 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 /** What a module id leads to: the name of the denied file ({@link describeDeniedFile}), or the id of its real path. */
 type Verdict = { denied?: string; realId: string };
 
-/** The file of a module id: all of the id, since a folder's name can hold a `#`, or what comes before its query. */
+/** The {@link Verdict} of the module `id`, from the one real path of its file. */
+function readVerdict(root: string, id: string): Verdict {
+	const file = findModuleFile(id);
+	if (file === undefined) return { realId: id };
+	const realFile = realpathIfPresent(file);
+	const denied = describeDeniedFile(root, file, realFile);
+	return denied === undefined
+		? { realId: `${toRolldownModuleId(realFile)}${id.slice(file.length)}` }
+		: { denied, realId: id };
+}
+
+/**
+ * The file of a module id: all of the id, since a folder's name can hold a `#`, or what comes before its query.
+ *
+ * @remarks
+ * Only an id with a `?` or `#` needs the disk to tell the two apart.
+ */
 function findModuleFile(id: string): string | undefined {
 	const whole = fromRolldownModuleId(id);
-	return path.isAbsolute(whole) && fileSystem.exists(whole) ? whole : fileFromRolldownModuleId(id);
+	if (!path.isAbsolute(whole)) return undefined;
+	return /[?#]/u.test(whole) && !fileSystem.exists(whole) ? fileFromRolldownModuleId(id) : whole;
 }
 
 /** The files that import the module `id`. A module a plugin provides is none, and says nothing to who reads the error. */

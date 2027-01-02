@@ -16,9 +16,15 @@ export function displayAppFile(root: string, file: string): string {
 /**
  * The name of the denied file `file` leads to, for {@link formatDeniedBrowserFiles}, or `undefined` when it leads to
  * none ({@link findDeniedPath}).
+ *
+ * @param realFile - The real path of `file`, for a caller that already has it.
  */
-export function describeDeniedFile(root: string, file: string): string | undefined {
-	const denied = findDeniedPath(file, realpathIfPresent(file), root);
+export function describeDeniedFile(
+	root: string,
+	file: string,
+	realFile: string = realpathIfPresent(file),
+): string | undefined {
+	const denied = findDeniedPath(file, realFile, root);
 	if (denied === undefined) return undefined;
 	const name = displayAppFile(root, file);
 	return denied === file ? name : `${name}, which leads to ${displayAppFile(root, denied)}`;

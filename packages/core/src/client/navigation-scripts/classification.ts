@@ -13,20 +13,17 @@ const EXECUTABLE_SCRIPT_TYPES = new Set([
 	'text/javascript',
 ]);
 
+/** Returns whether the browser runs a `<script>` with this `type` attribute, which may be missing. */
+export function isExecutableScriptType(type: string | null): boolean {
+	const normalized = (type ?? '').trim().toLowerCase();
+	return normalized === '' || EXECUTABLE_SCRIPT_TYPES.has(normalized);
+}
+
 /**
  * Returns whether a script tag carries non-executable data (for example JSON-LD).
  */
 export function isNonExecutableHeadScript(element: Element): boolean {
-	if (element.tagName !== 'SCRIPT') {
-		return false;
-	}
-
-	const type = (element.getAttribute('type') ?? '').trim().toLowerCase();
-	if (!type) {
-		return false;
-	}
-
-	return !EXECUTABLE_SCRIPT_TYPES.has(type);
+	return element.tagName === 'SCRIPT' && !isExecutableScriptType(element.getAttribute('type'));
 }
 
 /**

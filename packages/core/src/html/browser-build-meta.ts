@@ -1,11 +1,31 @@
 import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
+import { isExecutableScriptType } from '../client/navigation-scripts/classification.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
+import { getAttribute, parseHtml, findElements } from './html-source-parser.ts';
 import { findCommentEnd, isWhitespaceCode, readTagName, scanTag } from './html-tokenizer.ts';
+
+/**
+ * Whether the document runs a script, which is what makes the browser build it came from matter.
+ *
+ * @remarks
+ * The text check keeps a document without scripts from being parsed.
+ */
+export function runsScripts(html: string): boolean {
+	if (!/<script[\s/>]/i.test(html)) return false;
+	return (
+		findElements(
+			parseHtml(html),
+			(element) =>
+				element.tagName === 'script' && isExecutableScriptType(getAttribute(element, 'type')?.value ?? null),
+		).length > 0
+	);
+}
 
 /**
  * Writes the identity of the browser build as the first element of `<head>`.
  *
  * @remarks
+ * Call it only for a document that runs scripts ({@link runsScripts}): without one, nothing reads the identity.
  * The routers read the first identity in a document and merge none, so a copy in Page or Html markup changes nothing. It is written
  * after the Integration has finalized the document, so nothing comes before it. In a document without a `<head>` tag
  * the meta opens an implicit head. Only the markup before the head is read, so the cost does not grow with the Page.

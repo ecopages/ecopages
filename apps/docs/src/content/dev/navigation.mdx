@@ -224,7 +224,7 @@ With the option on, `ensureRootViewTransitionStyles()` takes the document out of
 
 A tab can stay open through a deploy. Swapping in a page of the new build could load a second instance of a Browser Runtime, so such a page loads as a full document.
 
-`isSameBrowserBuild(next, current = document)` compares the `eco-browser-build` meta of the two documents. Two missing identities match. Production uses the identity of the app-wide browser build ([Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)), development the version of the current vendor graph.
+`isSameBrowserBuild(next, current = document)` compares the `eco-browser-build` meta of the two documents. Two missing identities match, and a next document with no identity and no script matches any, since it can load nothing twice. Production writes the meta only in a document that runs a script (`runsScripts()`), which is a reader: a router of another page compares it before swapping that page in. Production uses the identity of the app-wide browser build ([Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)), development the version of the current vendor graph.
 
 `commitNavigationPage()` checks it before it dispatches `eco:before-swap`. React Router checks the fetched document before it loads any of its modules or scripts.
 

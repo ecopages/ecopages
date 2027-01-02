@@ -11,7 +11,6 @@ import { isDynamicPage } from '../../eco/page-data-hooks.ts';
 import type { StaticGenerationRendererResolver } from '../route-renderer.ts';
 import { ERROR_PAGE_STATUS_BY_KIND, kindForStatus, type ErrorPageKind } from '../../errors/http-error-page-contract.ts';
 import { existingFile, sourcePublicErrorFile } from '../../build/public-error-pages.ts';
-import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import {
 	buildDefaultErrorHtml,
 	getDefaultServerErrorDetails,
@@ -183,10 +182,7 @@ export class ErrorPageRenderer {
 	renderBuiltIn(input: ErrorPageRenderInput): { body: string } {
 		const { status } = resolveRenderTarget(input);
 		const html = buildDefaultErrorHtml(status, this.getCustomPageProps(status, input.error));
-		const browserBuildId = this.appConfig.appRuntime?.processedAssets.browserBuildId;
-		return {
-			body: browserBuildId === undefined ? html : stampBrowserBuildMeta(html, browserBuildId),
-		};
+		return { body: html };
 	}
 
 	private resolveCustomSource(kind: ErrorPageKind): CustomErrorPageSource | undefined {

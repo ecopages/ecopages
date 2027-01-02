@@ -19,11 +19,19 @@ const chrome = devices['Desktop Chrome'];
 type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
 
 /**
+ * Whether the production builds of the templates have every page checked. CI turns it off for a change that cannot
+ * reach a template (`scripts/page-audit.ts`).
+ */
+const auditsTemplatePages = process.env.ECOPAGES_E2E_PAGE_AUDIT !== 'false';
+
+/**
  * Opens every template: from its production build, and also in development when it uses React or Solid, whose hydration
- * differs between the two. The production build also has every page checked for its width and its contrast.
+ * differs between the two. The production build also has every page checked for its width and its contrast, see
+ * {@link auditsTemplatePages}.
  *
  * @remarks
- * The projects come from the template manifest, so a new template is tested without a change here.
+ * The projects come from the template manifest, so a new template is tested without a change here. Each runs on one
+ * worker, which builds the template once: more workers would each build it again for a few short tests.
  */
 const templateProjects = readTemplateManifest().templates.flatMap((template) => {
 	const serves = template.integrations.some((integration) => ['react', 'solid'].includes(integration))
@@ -34,9 +42,10 @@ const templateProjects = readTemplateManifest().templates.flatMap((template) => 
 		testMatch: [
 			'e2e/fixtures/templates/controls.test.e2e.ts',
 			`e2e/fixtures/templates/${template.id}.test.e2e.ts`,
-			...(serve === 'moved-start' ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
+			...(serve === 'moved-start' && auditsTemplatePages ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
 		],
 		timeout: 60_000,
+		workers: 1,
 		use: {
 			...chrome,
 			appOptions: {

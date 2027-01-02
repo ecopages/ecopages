@@ -29,6 +29,9 @@ sources:
   - scripts/check-portability.ts
   - scripts/check-ignored-files.ts
   - scripts/check-templates.ts
+  - scripts/page-audit.ts
+  - scripts/page-audit-cli.ts
+  - scripts/vitest-file-durations-reporter.ts
   - scripts/typecheck-fixtures.ts
   - .husky/pre-commit
   - .github/workflows/ci.yml
@@ -137,7 +140,9 @@ A suite has one full runtime, Node. Bun runs parity smokes, and gets a cell of i
 
 The `control` projects run one test per template: a control of the home page responds, and responds again after a link, and the console has no error. Every template runs it from its production build, and one that uses React or Solid also in development. `visits` in `controls.test.e2e.ts` names the control and the link.
 
-The production builds also run `pages.test.e2e.ts`, which follows the links from the home page and the 404 page in the light and the dark scheme. It checks the status of each page, its width at 390 px, its keyboard access and its contrast. It does not measure text over an image, in an SVG or behind a sign-in, and it checks at most 12 pages of a folder. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, runs that too.
+The page audit, `pages.test.e2e.ts`, runs on the production builds too. It follows the links from the home page and the 404 page in the light and the dark scheme. It checks the status of each page, its width at 390 px, its keyboard access and its contrast. It does not measure text over an image, in an SVG or behind a sign-in, and it checks at most 12 pages of a folder. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, runs that too. Each of these projects runs on one worker, so it builds its template once.
+
+The audit crawls every page, so CI runs it for every template only when a change can reach one: a file under `templates/`, a workspace package a template depends on, the audit's spec, `e2e/app-fixture.ts` or the lockfile (`scripts/page-audit.ts`). It always runs for `main`, nightly on `next` and by hand. A run outside CI includes it; `ECOPAGES_E2E_PAGE_AUDIT=false` leaves it out. The controls run on every template for every change.
 
 `eco-commerce`, `ecoshop` and `docs-starter` have projects of their own for what only they do, such as the WebMCP tools, a cart without JavaScript and revalidation.
 
@@ -202,11 +207,11 @@ Static checks run beside them:
 ## What runs where
 
 - **Commit hook** (`.husky/pre-commit`): `lint-staged`, then `typecheck` and `test:vitest`. It runs no Playwright and no smoke script. A docs-only commit runs it too, unless committed with `--no-verify`.
-- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`; `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
+- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`; `unit` runs `test:vitest`, which prints the seconds of each test file (`scripts/vitest-file-durations-reporter.ts`, with no budget), then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
 - **`node-26`** (pull requests): `smoke:recipes` on Node 26.
-- **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
+- **`e2e`** (pull requests, pushes and nightly): the four-shard `pnpm test:e2e` matrix behind one required check, with the [page audit](#template-projects) when the change needs it; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
 - **`windows`** (pull requests): `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests delete their database folder in a global teardown that retries, because Windows refuses to delete a folder right after its database is closed.
 - **`standalone-macos`** and **`standalone-linux`** (pull requests into `main` and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads `dist/`. The Linux job starts it in a `node:24-slim` container and expects `/` to answer 200, so a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. Without an upload the Linux job is skipped.
 - **`docs`**: `test:e2e:docs`, only when `apps/docs`, a package it builds on, the docs specs, the shared e2e code, the lockfile, `package.json`, the Playwright config or `ci.yml` changed, and always in a run by hand.
 
-Pushes to `next` and `main` run only the `e2e` and `docs` jobs.
+Pushes to `next` and `main` run only the `e2e` and `docs` jobs, and the nightly run only `e2e`, on `next`.

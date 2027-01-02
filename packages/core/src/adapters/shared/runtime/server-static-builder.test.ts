@@ -84,7 +84,7 @@ function createMockDependencies() {
 		srcDir: 'src',
 		publicDir: 'public',
 		distDir: 'dist',
-		build: { standalone: false, output: 'auto' },
+		build: { standalone: false, output: 'auto', inlineStylesheets: 'auto' },
 		integrations: [mockIntegration],
 		processors: new Map([['image-processor', mockProcessor]]),
 		loaders: new Map(),

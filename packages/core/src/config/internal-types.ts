@@ -1,3 +1,4 @@
+import type { InlineStylesheetsMode } from '../types/asset-types.ts';
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
@@ -230,7 +231,11 @@ export type EcoPagesAppConfig = {
 	 */
 	appRuntime?: AppRuntime;
 	/** How `ecopages build` packages the server, with the defaults applied. */
-	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static' };
+	build: {
+		standalone: false | { include: readonly string[] };
+		output: 'auto' | 'static';
+		inlineStylesheets: InlineStylesheetsMode;
+	};
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */

@@ -1,3 +1,4 @@
+import type { InlineStylesheetsMode } from '../types/asset-types.ts';
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { AnyProcessor } from '../plugins/processor.ts';
@@ -294,6 +295,15 @@ export type EcoPagesUserConfig = {
 		 * @default 'auto'
 		 */
 		output?: 'auto' | 'static';
+		/**
+		 * Which stylesheets a production build writes in a `<style>` element instead of linking. `'auto'` inlines one
+		 * under 4096 bytes, `'always'` every one, and `'never'` none. An inlined stylesheet saves a request on a cold
+		 * load; a linked one is cached across pages. Development always links. Set `'never'` when a Content Security
+		 * Policy without a nonce forbids inline styles.
+		 *
+		 * @default 'auto'
+		 */
+		inlineStylesheets?: InlineStylesheetsMode;
 	};
 };
 

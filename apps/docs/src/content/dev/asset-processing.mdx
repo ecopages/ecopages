@@ -107,6 +107,10 @@ A file outside `srcDir` has no source-relative path that stays inside `dist/`, w
 
 One rule makes every URL (`distPublicUrl`): the output's path from `dist/client`, joined once with the Base Path. The files on disk carry no Base Path. A `rootDir` that begins with the same text as the Base Path therefore cannot be mistaken for an emitted URL.
 
+## Inlined stylesheets
+
+A production build turns a linked stylesheet into an inline one when `build.inlineStylesheets` picks it (`stylesheet-inlining.ts`): `'auto'` takes those under 4096 bytes. A declaration that sets `inline` keeps its choice, as does one with an attribute only a `<link>` has, and CSS with a relative reference stays linked. The asset keeps its written file, whose URL an HTML Page links in its own markup, and holds the content with root-relative references. The document and a partial's template get a `<style>`; the partial's asset manifest lists only linked URLs. Development always links, so CSS HMR swaps a `<link>`.
+
 ## Grouped script bundles
 
 Scripts that carry a `groupedBundle`, such as Page Browser Graph scripts and lazy entries, build together, one build per group. In production they come from the app-wide browser build instead; see [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).

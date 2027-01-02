@@ -126,7 +126,7 @@ Native events for the same path are coalesced for 50 ms, so a change can be repo
 | `remove(path)`              | Remove file or directory (sync)      |
 | `removeAsync(path)`         | Remove file or directory (async)     |
 | `hash(path)`                | SHA-256 hex digest of file contents  |
-| `gzipFile(path)`            | Gzip a single file                   |
+| `gzipFile(path)`            | Write `<path>.gz` for a file of 1024 bytes or more, if smaller; else remove it |
 | `gzipDir(path, extensions)` | Gzip files with these extensions, written without a dot |
 
 `ensureDir`, `copyDir`, `emptyDir`, `isDirectory`, `exists` and `copyFile` also have an `Async` variant that returns a promise, such as `existsAsync(path)`.

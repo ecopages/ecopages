@@ -207,10 +207,24 @@ describe('HtmlPageRenderer', () => {
 		expect(html).toContain('<meta property="og:title" content="About">');
 	});
 
+	it('leaves the browser build identity off a Page that runs no script', async () => {
+		const file = write('src/pages/about.html', '<head><title>About</title></head><main>About</main>');
+		requireAppRuntime(appConfig).processedAssets.restore({
+			entries: [],
+			browserOutputs: [],
+			browserBuildId: 'published-build',
+		});
+
+		const html = String((await createRenderer().execute({ file })).body);
+
+		expect(html).toContain('<title>About</title>');
+		expect(html).not.toContain('eco-browser-build');
+	});
+
 	it('stamps the browser build identity before a copy in the head of an HTML Page', async () => {
 		const file = write(
 			'src/pages/about.html',
-			'<head><meta content="stale" name="eco-browser-build"><title>About</title></head><main>About</main>',
+			'<head><meta content="stale" name="eco-browser-build"><title>About</title><script>go()</script></head><main>About</main>',
 		);
 		const ledger = requireAppRuntime(appConfig).processedAssets;
 		const build = { entries: [], browserOutputs: [], browserBuildId: 'published-build' };

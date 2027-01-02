@@ -126,11 +126,9 @@ describe('Scenario: A view imported only by an Endpoint file is planned and buil
 			expect(fullResponse.status).toBe(200);
 			const fullHtml = await fullResponse.text();
 			expect(fullHtml).toContain('Preview full');
-			const cssHref = fullHtml.match(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/)?.[1];
 			const scriptSrc = fullHtml.match(/<script\b[^>]*src="([^"]+)"/)?.[1];
-			expect(cssHref).toMatch(/^\/assets\/.+\.css$/);
 			expect(scriptSrc).toMatch(/^\/assets\/.+\.js$/);
-			expect(readFileSync(path.join(distDir, 'client', cssHref!), 'utf8')).toContain('.preview-banner');
+			expect(fullHtml).toMatch(/<style>[^<]*\.preview-banner/);
 			expect(readFileSync(path.join(distDir, 'client', scriptSrc!), 'utf8')).toContain('previewLoaded');
 
 			const partialResponse = await app.fetch(

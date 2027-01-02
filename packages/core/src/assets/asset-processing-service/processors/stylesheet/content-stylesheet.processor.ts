@@ -4,6 +4,7 @@ import type { ContentStylesheetAsset, ProcessedAsset } from '../../assets.types.
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
 import { BaseProcessor } from '../base/base-processor.ts';
 import { applyStylesheetProcessors } from './stylesheet-processor-pipeline.ts';
+import { keepsMeaningInStyleElement, selectsInlining } from './stylesheet-inlining.ts';
 
 export class ContentStylesheetProcessor extends BaseProcessor<ContentStylesheetAsset> {
 	async process(dep: ContentStylesheetAsset): Promise<ProcessedAsset> {
@@ -26,13 +27,20 @@ export class ContentStylesheetProcessor extends BaseProcessor<ContentStylesheetA
 			}
 		}
 
+		const inline =
+			this.isProduction &&
+			selectsInlining(this.appConfig.build.inlineStylesheets, dep, processedContent) &&
+			keepsMeaningInStyleElement(processedContent)
+				? true
+				: dep.inline;
+
 		return {
 			filepath,
-			content: dep.inline ? processedContent : undefined,
+			content: inline ? processedContent : undefined,
 			kind: 'stylesheet',
 			position: dep.position,
 			attributes: dep.attributes,
-			inline: dep.inline,
+			inline,
 			packageRole: dep.packageRole,
 			bundledSourceKeys: this.toSourceKeys(dep.bundledSourceFilepaths),
 		};

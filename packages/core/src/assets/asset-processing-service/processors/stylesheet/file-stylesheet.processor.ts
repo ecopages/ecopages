@@ -19,6 +19,7 @@ import {
 	writeSourceRelativeStylesheet,
 } from './source-relative-stylesheet.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../../../client/navigation-attributes.ts';
+import { keepsMeaningInStyleElement, selectsInlining } from './stylesheet-inlining.ts';
 import { assertBrowserScriptAllowed } from '../../../../utils/denied-browser-files.ts';
 
 /**
@@ -42,21 +43,11 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 
 	async process(dep: ResolvedFileStylesheetAsset): Promise<ProcessedAsset> {
 		assertBrowserScriptAllowed(this.appConfig.rootDir, dep.filepath);
-		const directory = this.getAssetsDir();
-		const distDir = this.appConfig.absolutePaths.distDir;
-		const output: StylesheetReferenceOutput = {
-			assetsDir: directory,
-			toReference: (emitted) =>
-				dep.inline
-					? distPublicUrl(this.appConfig.basePath, distDir, emitted)
-					: path.relative(directory, emitted),
-			onRead: (file) => recordStylesheetReads(this.appConfig, [file]),
-		};
 		recordStylesheetReads(this.appConfig, [dep.filepath]);
 
 		const isCssModule = getStylesheetKinds(this.appConfig).isCssModule(dep.filepath);
 		if (dep.fromPackage && !isCssModule) {
-			return this.toProcessedAsset(dep, preparePackageStylesheet(dep.filepath, output));
+			return this.toEmittedAsset(dep, (output) => preparePackageStylesheet(dep.filepath, output));
 		}
 
 		const { css, dependencies } = await applyStylesheetProcessors(
@@ -75,7 +66,37 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 		if (sourceRelativePath) return this.toProcessedAsset(processed, undefined, sourceRelativePath);
 
 		const emit = dep.fromPackage ? emitPackageStylesheetReferences : emitStylesheetReferences;
-		return this.toProcessedAsset(this.withHmrHref(processed), emit(css, dep.filepath, output));
+		return this.toEmittedAsset(this.withHmrHref(processed), (output) => emit(css, dep.filepath, output));
+	}
+
+	/**
+	 * The asset of the content `render` returns, which names the files it references as the place it is read from
+	 * needs: relative to the written stylesheet, or root-relative in a `<style>`.
+	 *
+	 * @remarks
+	 * A production build also inlines the stylesheets `build.inlineStylesheets` picks ({@link selectsInlining}).
+	 * Such an asset keeps its written file, whose URL an HTML Page links in its own markup.
+	 */
+	private toEmittedAsset(
+		dep: ResolvedFileStylesheetAsset,
+		render: (output: StylesheetReferenceOutput) => string,
+	): ProcessedAsset {
+		const content = render(this.referenceOutput(Boolean(dep.inline)));
+		const asset = this.toProcessedAsset(dep, content);
+		if (!this.isProduction || !selectsInlining(this.appConfig.build.inlineStylesheets, dep, content)) return asset;
+		const inlined = render(this.referenceOutput(true));
+		return keepsMeaningInStyleElement(inlined) ? { ...asset, inline: true, content: inlined } : asset;
+	}
+
+	private referenceOutput(inline: boolean): StylesheetReferenceOutput {
+		const directory = this.getAssetsDir();
+		const { distDir } = this.appConfig.absolutePaths;
+		return {
+			assetsDir: directory,
+			toReference: (emitted) =>
+				inline ? distPublicUrl(this.appConfig.basePath, distDir, emitted) : path.relative(directory, emitted),
+			onRead: (file) => recordStylesheetReads(this.appConfig, [file]),
+		};
 	}
 
 	/** Names the development href of an inline stylesheet on its `<style>`, so CSS HMR finds it without a `<link>`. */

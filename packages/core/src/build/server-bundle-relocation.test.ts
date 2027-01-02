@@ -196,7 +196,7 @@ function writeApp(appDir: string): void {
 	);
 	writeFileSync(
 		path.join(appDir, 'eco.config.ts'),
-		"import { defineConfig } from '@ecopages/core/config';\n\nexport default defineConfig({ rootDir: import.meta.dirname, build: { standalone: false } });\n",
+		"import { defineConfig } from '@ecopages/core/config';\n\nexport default defineConfig({ rootDir: import.meta.dirname, build: { standalone: false, inlineStylesheets: 'never' } });\n",
 	);
 	writeFileSync(
 		path.join(appDir, 'app.ts'),
@@ -369,7 +369,7 @@ function writeStyledApp(appDir: string, integration: StyledAppIntegration): void
 			"import { defineConfig } from '@ecopages/core/config';",
 			integration.configImport,
 			'',
-			`export default defineConfig({ rootDir: import.meta.dirname, integrations: [${integration.pluginCall}] });`,
+			`export default defineConfig({ rootDir: import.meta.dirname, build: { inlineStylesheets: 'never' }, integrations: [${integration.pluginCall}] });`,
 			'',
 		].join('\n'),
 	);

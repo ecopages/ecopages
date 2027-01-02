@@ -550,50 +550,57 @@ describe('ServerRequestPipeline endpoint files', () => {
 	}
 
 	test.each([
-		{ name: 'a Dynamic Page', url: '/dynamic/', status: 200, text: '<p>Dynamic Page</p>' },
-		{ name: 'an app.static() Page', url: '/explicit/', status: 200, text: '<p>Explicit Route</p>' },
-		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>' },
-		{ name: 'a default error Page', url: '/broken/', status: 500, text: 'Something went wrong' },
-	])('uses the restored browser build for $name', async ({ url, status, text }) => {
-		vi.stubEnv('NODE_ENV', 'production');
-		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
-		const explicitPage = eco.page({ integration: 'string', render: () => '<p>Explicit Route</p>' });
-		const app = await createEndpointApp(
-			{
-				'dynamic.string.ts': `import { eco } from '@ecopages/core';
-					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p>' });`,
-				'404.string.ts': `import { eco } from '@ecopages/core';
-					export default eco.page({ render: () => '<p>Custom not found</p>' });`,
-				'broken.string.ts': `import { eco } from '@ecopages/core';
+		{ name: 'a Dynamic Page', url: '/dynamic/', status: 200, text: '<p>Dynamic Page</p>', stamped: true },
+		{ name: 'an app.static() Page', url: '/explicit/', status: 200, text: '<p>Explicit Route</p>', stamped: true },
+		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>', stamped: true },
+		{ name: 'a default error Page', url: '/broken/', status: 500, text: 'Something went wrong', stamped: false },
+	])(
+		'names the restored browser build in $name only when it runs a script',
+		async ({ url, status, text, stamped }) => {
+			vi.stubEnv('NODE_ENV', 'production');
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const explicitPage = eco.page({
+				integration: 'string',
+				render: () => '<p>Explicit Route</p><script>go()</script>',
+			});
+			const app = await createEndpointApp(
+				{
+					'dynamic.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ cache: 'dynamic', render: () => '<p>Dynamic Page</p><script>go()</script>' });`,
+					'404.string.ts': `import { eco } from '@ecopages/core';
+					export default eco.page({ render: () => '<p>Custom not found</p><script>go()</script>' });`,
+					'broken.string.ts': `import { eco } from '@ecopages/core';
 					export default eco.page({ render: () => { throw new Error('test failure'); } });`,
-			},
-			{
-				prepareProductionBuild: true,
-				staticRoutes: [{ path: '/explicit', loader: async () => ({ default: explicitPage }) }],
-			},
-		);
-		const ledger = app.appConfig.appRuntime!.processedAssets;
-		await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
-		await prebuildProductionPageBrowserGraphs(
-			useEmptyServerModules(app.appConfig),
-			['dynamic', '404', 'broken'].map((file) => ({
-				routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
-			})),
-			app.pipeline.getStaticBuildContext().routeRendererFactory,
-		);
-		ledger.clearBuildOutputs();
-		await restoreProductionBrowserBuild(app.appConfig, { seal: false });
+				},
+				{
+					prepareProductionBuild: true,
+					staticRoutes: [{ path: '/explicit', loader: async () => ({ default: explicitPage }) }],
+				},
+			);
+			const ledger = app.appConfig.appRuntime!.processedAssets;
+			await setupAppRuntimeIntegrations({ appConfig: app.appConfig });
+			await prebuildProductionPageBrowserGraphs(
+				useEmptyServerModules(app.appConfig),
+				['dynamic', '404', 'broken'].map((file) => ({
+					routeFile: path.join(app.rootDir, 'src/pages', `${file}.string.ts`),
+				})),
+				app.pipeline.getStaticBuildContext().routeRendererFactory,
+			);
+			ledger.clearBuildOutputs();
+			await restoreProductionBrowserBuild(app.appConfig, { seal: false });
 
-		vi.unstubAllEnvs();
-		const response = await app.fetch(url);
-		const html = await response.text();
+			vi.unstubAllEnvs();
+			const response = await app.fetch(url);
+			const html = await response.text();
 
-		assert.equal(response.status, status, html);
-		assert.ok(html.includes(text), html);
-		assert.deepEqual(html.match(/<meta name="eco-browser-build"[^>]*>/g), [
-			`<meta name="eco-browser-build" content="${contentHash('')}">`,
-		]);
-	});
+			assert.equal(response.status, status, html);
+			assert.ok(html.includes(text), html);
+			assert.deepEqual(
+				html.match(/<meta name="eco-browser-build"[^>]*>/g),
+				stamped ? [`<meta name="eco-browser-build" content="${contentHash('')}">`] : null,
+			);
+		},
+	);
 
 	test('answers a request with the handler exported for its method', async () => {
 		const app = await createEndpointApp({

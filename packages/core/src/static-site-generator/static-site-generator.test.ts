@@ -924,6 +924,21 @@ describe('StaticSiteGenerator', () => {
 			);
 		});
 
+		test("writes only the 404 page by default with build.output: 'static'", () => {
+			const ssg = new StaticSiteGenerator({
+				appConfig: createMockConfig({
+					build: { standalone: false, output: 'static', inlineStylesheets: 'auto' },
+				}),
+			});
+
+			ssg.writeDefaults();
+
+			const pages = writeMock.mock.calls
+				.map((call: unknown[]) => String(call[0]))
+				.filter((file: string) => file.endsWith('.html'));
+			expect(pages).toEqual(['/test/project/dist/client/404.html']);
+		});
+
 		test('should emit registered semantic error views through the explicit renderer', async () => {
 			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
 			const view = Object.assign(() => null, {

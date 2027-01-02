@@ -188,10 +188,11 @@ type Layout = { srcDir: string; configFile: string; standalone?: boolean; runtim
 
 /**
  * The fixture's config, with `srcDir` set when the source folder is not the default `src`, and opting out of the
- * standalone build unless `standalone` says otherwise.
+ * standalone build unless `standalone` says otherwise. Stylesheets stay linked, since these tests follow their URLs.
  */
 function ecoConfig({ srcDir, configFile, standalone }: Layout): string {
-	const options = `${srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`}${standalone ? '' : ' build: { standalone: false },'}`;
+	const build = `inlineStylesheets: 'never'${standalone ? '' : ', standalone: false'}`;
+	const options = `${srcDir === 'src' ? '' : ` srcDir: '${srcDir}',`} build: { ${build} },`;
 	const rootDir = path.dirname(configFile) === '.' ? 'import.meta.dirname' : '`${import.meta.dirname}/..`';
 	return [
 		"import { defineConfig } from '@ecopages/core/config';",

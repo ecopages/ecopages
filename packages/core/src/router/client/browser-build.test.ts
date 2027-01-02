@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { isSameBrowserBuild, readBrowserBuild } from './browser-build.ts';
 
-function documentWithBrowserBuild(content: string | null): Document {
+function documentWithBrowserBuild(content: string | null, runsScript = true): Document {
 	return {
+		querySelectorAll: () => (runsScript ? [{ getAttribute: () => 'module' }] : []),
 		querySelector(selector: string) {
 			return selector === 'meta[name="eco-browser-build"]' && content !== null
 				? { getAttribute: (name: string) => (name === 'content' ? content : null) }
@@ -25,5 +26,9 @@ describe('browser build identity', () => {
 		{ current: null, next: null, matches: true },
 	])('matches $next with $current only when their identities agree', ({ current, next, matches }) => {
 		expect(isSameBrowserBuild(documentWithBrowserBuild(next), documentWithBrowserBuild(current))).toBe(matches);
+	});
+
+	it('matches a next document with neither identity nor script, which can load nothing twice', () => {
+		expect(isSameBrowserBuild(documentWithBrowserBuild(null, false), documentWithBrowserBuild('app-a'))).toBe(true);
 	});
 });

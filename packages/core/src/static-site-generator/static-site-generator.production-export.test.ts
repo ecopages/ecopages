@@ -65,7 +65,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		loaders: new Map(),
 		integrations: [],
 		processors: new Map(),
-		build: { standalone: false, output: 'auto' },
+		build: { standalone: false, output: 'auto', inlineStylesheets: 'auto' },
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
 	attachBuildRuntime(config);
@@ -79,7 +79,7 @@ describe('StaticSiteGenerator production export', () => {
 		vi.restoreAllMocks();
 	});
 
-	test('stamps the exported default error documents even in a build with no Pages', async () => {
+	test('leaves the exported default error documents, which run no script, without a build identity', async () => {
 		writes.length = 0;
 		fileSystem.ensureDir = () => {};
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
@@ -101,9 +101,8 @@ describe('StaticSiteGenerator production export', () => {
 
 		for (const status of [404, 500]) {
 			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/${status}.html`);
-			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
-				`<meta name="eco-browser-build" content="${contentHash('')}">`,
-			]);
+			expect(output?.contents).toContain('<!DOCTYPE html>');
+			expect(output?.contents).not.toContain('eco-browser-build');
 		}
 	});
 
@@ -143,6 +142,7 @@ describe('StaticSiteGenerator production export', () => {
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (({ children }: HtmlTemplateProps) =>
 			`<html><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 		const routes = ['first', 'second'].map((slug) => ({
@@ -225,7 +225,8 @@ describe('StaticSiteGenerator production export', () => {
 		fileSystem.write = (filePath, contents) => writes.push({ filePath, contents });
 		const routeFile = '/test/project/src/pages/blog/[slug].tsx';
 		type PageProps = { slug: string | string[] | undefined };
-		const Page = (({ slug }: PageProps) => `<p>${slug}</p>`) as StaticEcoPageComponent<PageProps>;
+		const Page = (({ slug }: PageProps) =>
+			`<p>${slug}</p><script>go()</script>`) as StaticEcoPageComponent<PageProps>;
 		Page.props = async ({ params }) => {
 			if (params.slug === 'broken') throw new Error('broken static props');
 			return { slug: params.slug };
@@ -254,6 +255,7 @@ describe('StaticSiteGenerator production export', () => {
 			const appConfig = createMockConfig();
 			const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 			renderer.PageModule = { default: Page };
+			renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 			renderer.HtmlTemplate = (({ children }: HtmlTemplateProps) =>
 				`<html><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 			return new StaticSiteGenerator({ appConfig }).run({
@@ -308,6 +310,7 @@ describe('StaticSiteGenerator production export', () => {
 		const appConfig = createMockConfig();
 		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		vi.stubEnv('NODE_ENV', 'production');
 		const warn = vi.spyOn(appLogger, 'warn');
@@ -366,6 +369,7 @@ describe('StaticSiteGenerator production export', () => {
 		const appConfig = createMockConfig();
 		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
 			pathname: '/products/[slug]',
@@ -429,6 +433,7 @@ describe('StaticSiteGenerator production export', () => {
 		const appConfig = createMockConfig();
 		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
 			pathname: '/posts/[slug]',
@@ -486,6 +491,7 @@ describe('StaticSiteGenerator production export', () => {
 		const appConfig = createMockConfig();
 		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
 			pathname: '/dashboard',
@@ -547,6 +553,7 @@ describe('StaticSiteGenerator production export', () => {
 		const appConfig = createMockConfig();
 		const renderer = new StaticExportRenderer({ appConfig, assetResolver: testAssetService });
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (() => '<html></html>') as EcoComponent<HtmlTemplateProps>;
 		const templateRoute = {
 			pathname: '/posts/[slug]',
@@ -629,6 +636,7 @@ describe('StaticSiteGenerator production export', () => {
 		});
 		const planProductionRoutes = vi.spyOn(renderer, 'planProductionRoutes');
 		renderer.PageModule = { default: Page };
+		renderer.RenderedBody = '<html><body>Test Page<script>go()</script></body></html>';
 		renderer.HtmlTemplate = (({ children }: HtmlTemplateProps) =>
 			`<html><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 		const ssg = new StaticSiteGenerator({ appConfig });

@@ -42,6 +42,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 	const userConfig: EcoPagesUserConfig = {
 		distDir,
 		workDir,
+		build: { inlineStylesheets: 'never' },
 		integrations: [
 			kitajsPlugin(),
 			ecopagesJsxPlugin({ extensions: ['.eco.tsx'] }),

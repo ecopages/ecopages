@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.19.0
+
+### Minor Changes
+
+- [#1744](https://github.com/ecopages/ecopages/pull/1744) [`03efa8a`](https://github.com/ecopages/ecopages/commit/03efa8ac8201745a0294709dbb77c85e874acd2c) Thanks [@andeeplus](https://github.com/andeeplus)! - **Breaking:** a build, and a render whose result is cached, now fails when a `<Suspense>` boundary of a finished React render throws, or is still pending at the time limit, where the browser does not retry it. Before, the fallback was stored and nothing replaced it. This covers a Page that does not hydrate, the HTML template, a Component in a Page of another Integration that is no island, and the `children` of another Integration's component. What the browser hydrates, a hydrating Page with its Layouts or an island, still serves the fallback. To migrate, fix what the error names, catch it in the component and render what should be stored, or hydrate the Page. Failures of finished renders are now logged by Ecopages under the name of the Page, as those of streamed Pages are.
+
+- [#1738](https://github.com/ecopages/ecopages/pull/1738) [`6d0fe3a`](https://github.com/ecopages/ecopages/commit/6d0fe3a1b45a4fc8c137300c46a53cab7563f315) Thanks [@andeeplus](https://github.com/andeeplus)! - **Breaking:** remove the `renderTimeoutMs` option of `reactPlugin()`. To migrate, delete the option: every React render of a route, streamed or not, has the 10-second time limit of Ecopages, which cannot be changed. One limit covers the whole route, React components in a Page of another Integration included, which used to get the full limit each. A finished render that passes it keeps the fallback of each unfinished `<Suspense>` boundary, and fails when content outside every boundary is still waiting, or when its HTML is cached and the browser does not hydrate the boundary.
+
+### Patch Changes
+
+- [#1743](https://github.com/ecopages/ecopages/pull/1743) [`2b6c54f`](https://github.com/ecopages/ecopages/commit/2b6c54fa17b5c43b626ebe424b9ba93a29cff2dc) Thanks [@andeeplus](https://github.com/andeeplus)! - Match `@ecopages/core`, which removes `canAttachAttributes` and checks for a single root element itself.
+
+- [#1732](https://github.com/ecopages/ecopages/pull/1732) [`c528403`](https://github.com/ecopages/ecopages/commit/c528403b6a1ee4f02bc3bf1e97884e4aa3f1e08c) Thanks [@andeeplus](https://github.com/andeeplus)! - Stop wrapping the Foreign Subtrees of a React tree that never hydrates in `<eco-foreign-subtree>`: a view returned by `ctx.renderPartial()`, and a React Layout around another Integration's Page. A `<tr>` or `<option>` now stays in its table or select.
+
+- [#1732](https://github.com/ecopages/ecopages/pull/1732) [`624821b`](https://github.com/ecopages/ecopages/commit/624821b2d181189d78a4be17557a35310ec7bf49) Thanks [@andeeplus](https://github.com/andeeplus)! - Stop counting tag-like text in a script, style or comment when React checks that a component renders one root element. A declared Island with an inline script or JSON-LD that holds `</div>` no longer fails with "does not render one root element", and an implicit Island with such content now gets its Island Host and hydrates instead of staying static HTML.
+- Updated dependencies [[`2b6c54f`](https://github.com/ecopages/ecopages/commit/2b6c54fa17b5c43b626ebe424b9ba93a29cff2dc), [`b364f22`](https://github.com/ecopages/ecopages/commit/b364f22aa3b78bc190cbae5cae6a6ee5ed2c3245), [`6d0fe3a`](https://github.com/ecopages/ecopages/commit/6d0fe3a1b45a4fc8c137300c46a53cab7563f315), [`412b8d6`](https://github.com/ecopages/ecopages/commit/412b8d6742c3257002df094231c6ff1ed5c5c63c), [`b63fb77`](https://github.com/ecopages/ecopages/commit/b63fb776913b6962281664d66a167401c34db489), [`bab0fee`](https://github.com/ecopages/ecopages/commit/bab0feeba8932cb5f237f1d587b19c345f411627), [`e59df83`](https://github.com/ecopages/ecopages/commit/e59df833a828ade0ab212a0ea595baea0048aa2a), [`64e4f2f`](https://github.com/ecopages/ecopages/commit/64e4f2fa775fd08c71205e93ac9021709ed16796), [`381c1d6`](https://github.com/ecopages/ecopages/commit/381c1d635a97e6fc2976b74979226fdfeaa6f7fb), [`70fd503`](https://github.com/ecopages/ecopages/commit/70fd50373b999e02652b2750281595c77c55fa13), [`7e4c874`](https://github.com/ecopages/ecopages/commit/7e4c874b347b3c498f5af3b2d9f03ef9cbdd0c02), [`3716dc4`](https://github.com/ecopages/ecopages/commit/3716dc4b6839daca839cbc4018249705a8d5c492), [`74a2a61`](https://github.com/ecopages/ecopages/commit/74a2a616e1506d4513dc9a921d65d25d9f0da280), [`7cdd661`](https://github.com/ecopages/ecopages/commit/7cdd661f5e154e326315fb6e86e520e84ff6457d)]:
+    - @ecopages/core@0.19.0
+    - @ecopages/mdx@0.19.0
+    - @ecopages/file-system@0.19.0
+
 ## 0.18.1
 
 ### Patch Changes

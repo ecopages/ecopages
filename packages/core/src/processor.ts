@@ -22,6 +22,7 @@ export { resolveProjectImportPath, resolvePackageStylesheetPath } from './plugin
 export type { AssetDefinition, ProcessedAsset } from './types/asset-types.ts';
 export {
 	type EcoBuildFilter,
+	type EcoBuildTransformFilter,
 	type EcoBuildOnLoadResult,
 	type EcoBuildOnResolveArgs,
 	type EcoBuildPlugin,

@@ -26,6 +26,7 @@ export {
 export type { AppTypes, AppTypesContext } from '../plugins/app-types.ts';
 export {
 	type EcoBuildFilter,
+	type EcoBuildTransformFilter,
 	type EcoBuildOnLoadArgs,
 	type EcoBuildOnLoadResult,
 	type EcoBuildOnResolveArgs,

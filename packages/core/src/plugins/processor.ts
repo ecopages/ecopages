@@ -20,6 +20,7 @@ export type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 	EcoBuildResolvedId,
+	EcoBuildTransformFilter,
 } from '../build/contracts/build-types.ts';
 
 export const PROCESSOR_ERRORS = {

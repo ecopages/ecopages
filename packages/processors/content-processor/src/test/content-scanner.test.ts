@@ -22,6 +22,7 @@ describe('ContentScanner updateEntryForPath', () => {
 		});
 
 		const scanner = new ContentScanner({
+			extensions: ['.mdx'],
 			contentRoot,
 			schema: {
 				'~standard': {
@@ -75,6 +76,7 @@ describe('ContentScanner cache', () => {
 		vi.spyOn(fileSystem, 'readFile').mockImplementation(async () => body);
 
 		const scanner = new ContentScanner({
+			extensions: ['.mdx'],
 			contentRoot,
 			schema: {
 				'~standard': {

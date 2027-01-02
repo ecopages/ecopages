@@ -124,6 +124,8 @@ The asset carries data and no plugin object. A sealed start can therefore comput
 
 Only the build turns a profile into plugins. `getBundleProfilePlugins` asks the Integration the profile names for `bundleProfiles(profile)`, and passes each plugin once, deduplicated by identity. A profile of an unregistered Integration, or one the Integration does not know, fails the build. `IntegrationPlugin.bundleProfiles` knows no profile by default.
 
+What an Integration compiles is not part of asset processing: `IntegrationPlugin.contentExtensions()` names the endings of its content documents, none by default, which [content collections](/dev/content-processor) read.
+
 React has two: `react-page` for a Page module and `react-island` for an island module. See [React](/dev/react#client-graph-boundary) for the plugins they stand for.
 
 ## Failures

@@ -25,7 +25,7 @@ describe('ContentScanner with Windows content paths', () => {
 		vi.spyOn(fileSystem, 'glob').mockResolvedValue(files);
 		const readFile = vi.spyOn(fileSystem, 'readFile').mockResolvedValue('---\ntitle: Entry\n---\n# Entry');
 		const { ContentScanner } = await import('../content-scanner.ts');
-		return { scanner: new ContentScanner({ contentRoot, schema }), readFile };
+		return { scanner: new ContentScanner({ extensions: ['.mdx'], contentRoot, schema }), readFile };
 	}
 
 	afterEach(() => {

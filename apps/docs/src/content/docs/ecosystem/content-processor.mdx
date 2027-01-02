@@ -104,9 +104,19 @@ Front matter the schema rejects fails `ecopages build`. In development the error
 | `schema` | yes | Standard Schema validator for the front matter |
 | `entryType` | no | Type of the front matter in the generated types: `./path/to/file#TypeName`, relative to the app root, or `package/subpath#TypeName` |
 | `orderBy` | no | Comparator for the order of `entries`. Default: by slug. `compareEntriesByField('order')` sorts by one field |
-| `extensions` | no | File endings to scan. Default: `['.mdx']`. The slug is the path without the longest ending that matches, and two files with one slug, such as `intro.mdx` and `intro.react.mdx`, are an error |
+| `extensions` | no | File endings to read. Default: the endings your Integrations compile |
 | `routePrefix` | no | Public URL prefix of the entries, such as `/docs`, for `devPrewarm` |
 | `devPrewarm` | no | Entries to render in advance in development: see [Dev prewarm](#dev-prewarm) |
+
+A collection reads the files your app's Integrations compile: every ending in their `mdx.extensions` (default `.mdx`), or `extensions` of `mdxPlugin()`. To read and render `.md` entries, add `.md` there:
+
+```typescript
+ecopagesJsxPlugin({ mdx: { extensions: ['.mdx', '.md'] } });
+```
+
+Set `extensions` on a collection only when it differs, such as a collection of `.md` files you read as data (`entries`, `readContentEntrySource()`) in an app with no MDX. Rendering an entry no Integration compiles fails the build with an error that names both settings. A `.md` or `.mdx` file that a collection's endings leave out is warned about.
+
+The slug is the path without the longest ending that matches, and two files with one slug, such as `intro.mdx` and `intro.react.mdx`, are an error.
 
 Collection keys must be kebab-case. Each key becomes `ecopages:content/<key>`.
 
@@ -202,7 +212,7 @@ export const nav = entries.map((entry) => ({ title: entry.title, href: `/docs/${
 
 ### Entries of another Integration
 
-The Integration that compiles an entry renders it. On a page of another Integration the entry is rendered as a Foreign Child. When two Integrations compile MDX, give each its own file endings, such as `mdx: { extensions: ['.react.mdx'] }` for React, and list both in the collection's `extensions`.
+The Integration that compiles an entry renders it. On a page of another Integration the entry is rendered as a Foreign Child. When two Integrations compile MDX, give each its own file endings, such as `mdx: { extensions: ['.react.mdx'] }` for React. A collection reads both.
 
 ## Virtual module API
 

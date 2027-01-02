@@ -22,6 +22,7 @@ describe('validateStandardSchema', () => {
 describe('ContentScanner schema validation', () => {
 	test('rejects invalid frontmatter', async () => {
 		const scanner = new ContentScanner({
+			extensions: ['.mdx'],
 			contentRoot: '/tmp',
 			schema: z.object({ title: z.string() }),
 		});

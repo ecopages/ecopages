@@ -19,7 +19,7 @@ export type ContentScannerConfig<T extends Record<string, unknown> = Record<stri
 	 * `.radiant.mdx` and `.react.mdx` strip cleanly even when a plain `.mdx`
 	 * entry is also declared in the same collection.
 	 */
-	extensions?: string[];
+	extensions: string[];
 	orderBy?: EntryComparator<T>;
 	schema: StandardSchema<unknown, T>;
 };
@@ -60,7 +60,7 @@ export class ContentScanner<T extends Record<string, unknown> = Record<string, u
 
 	constructor(config: ContentScannerConfig<T>) {
 		this.contentRoot = config.contentRoot;
-		this.extensions = [...(config.extensions ?? ['.mdx'])].sort((left, right) => right.length - left.length);
+		this.extensions = [...config.extensions].sort((left, right) => right.length - left.length);
 		this.orderBy = config.orderBy ?? compareEntriesBySlug;
 		this.schema = config.schema;
 	}

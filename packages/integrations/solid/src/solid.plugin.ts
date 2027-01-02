@@ -106,6 +106,10 @@ export class SolidPlugin extends IntegrationPlugin {
 		this.mdxCompilerOptions = mdxCompilerOptions;
 	}
 
+	override contentExtensions(): readonly string[] {
+		return this.mdxCompilerOptions ? this.mdxExtensions : [];
+	}
+
 	/** Types the imports of MDX files as Solid Components when MDX is enabled. */
 	override appTypes(): AppTypes {
 		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, SOLID_MDX_FILE_TYPE) } : {};

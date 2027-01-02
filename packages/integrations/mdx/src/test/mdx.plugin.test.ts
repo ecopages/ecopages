@@ -169,3 +169,14 @@ describe('MDXPlugin', () => {
 		);
 	});
 });
+
+describe('mdxPlugin content extensions', () => {
+	it('names its extensions', () => {
+		const plugin = mdxPlugin({
+			extensions: ['.mdx', '.md'],
+			compilerOptions: { jsxImportSource: '@kitajs/html' },
+		});
+
+		expect(plugin.contentExtensions()).toEqual(['.mdx', '.md']);
+	});
+});

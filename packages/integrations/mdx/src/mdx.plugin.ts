@@ -135,6 +135,10 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 		return { fileTypes: mdxFileTypes(this.extensions) };
 	}
 
+	override contentExtensions(): readonly string[] {
+		return this.extensions;
+	}
+
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		return [
 			createMdxLoaderPlugin({

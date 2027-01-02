@@ -20,8 +20,6 @@ export type ContentCollectionDefinition<TFrontmatter extends Record<string, unkn
 	 * is sound because `schema` validates every entry before it reaches the comparator.
 	 */
 	orderBy?(a: ContentEntry<TFrontmatter>, b: ContentEntry<TFrontmatter>): number;
-	/** File extensions treated as content. Defaults to `['.mdx']`. */
-	extensions?: string[];
 	/**
 	 * Frontmatter type for generated `ecopages:content/<collection>` modules.
 	 * The processor wraps it with {@link ContentEntry} (`slug` and `segments` come from the library).
@@ -29,6 +27,15 @@ export type ContentCollectionDefinition<TFrontmatter extends Record<string, unkn
 	 * `@ecopages/docs-kit/config#DocsFrontmatter`.
 	 */
 	entryType?: string;
+	/**
+	 * File endings of the collection's entries. Defaults to the endings the app's Integrations compile.
+	 *
+	 * @remarks
+	 * Set it for a collection that is only read as data in an app that compiles none of its endings. An entry whose
+	 * ending no Integration compiles has no component, so importing the collection's `/server` or `/component`
+	 * module fails.
+	 */
+	extensions?: string[];
 	/**
 	 * Frontmatter fields that name an image, such as `['image']` for `image: ./cover.jpg`. The path is relative to the
 	 * content file.

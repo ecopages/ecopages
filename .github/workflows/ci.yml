@@ -351,7 +351,8 @@ jobs:
               run: pnpm test:e2e --shard=${{ matrix.shard }}/4
               env:
                   # Playwright cuts the projects, in config order, into shards of equal test counts. These weights give a
-                  # shard of slow tests fewer of them. Tune them when the shard times drift apart.
+                  # shard of slow tests fewer of them. Tune them when the shard times drift apart. Playwright reads this
+                  # variable but does not document it: after an upgrade, check the shards are still weighted.
                   PWTEST_SHARD_WEIGHTS: '21:27:31:21'
                   ECOPAGES_LOGGER_DEBUG: false
                   ECOPAGES_E2E_TIMING: true
